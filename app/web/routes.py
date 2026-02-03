@@ -1,0 +1,662 @@
+from __future__ import annotations
+
+import calendar
+import csv
+import io
+import json
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.models import (
+    EarningsEvent,
+    FundamentalsSnapshot,
+    ScoreSnapshot,
+    SettingsKV,
+    SocialPost,
+    SubredditConfig,
+    Ticker,
+    TickerDailyAgg,
+    TickerMention,
+    WatchlistItem,
+)
+from app.db.session import get_db
+from app.services.finance_provider import (
+    get_analyst_forecast,
+    get_earnings_calendar,
+    get_company_profile,
+    get_ratios_and_financials,
+)
+from app.services.ticker_validator import verify_ticker
+
+router = APIRouter()
+templates = Jinja2Templates(directory="app/web/templates")
+
+
+def _sentiment_label(value: float | None) -> str:
+    if value is None:
+        return "neutral"
+    if value >= 0.05:
+        return "positive"
+    if value <= -0.05:
+        return "negative"
+    return "neutral"
+
+
+def _load_kv(db: Session, key: str) -> dict | None:
+    row = db.get(SettingsKV, key)
+    if not row:
+        return None
+    try:
+        return json.loads(row.value)
+    except Exception:
+        return {"value": row.value}
+
+
+def _get_kv_value(db: Session, key: str, default):
+    row = db.get(SettingsKV, key)
+    if not row or row.value is None:
+        return default
+    return row.value
+
+
+def _scoreboard(db: Session, days: int, min_mentions: int, source: str) -> list[dict]:
+    now = datetime.now(tz=timezone.utc)
+    since_dt = now - timedelta(days=days)
+    since_date = since_dt.date()
+
+    subq = (
+        select(
+            ScoreSnapshot.symbol,
+            func.max(ScoreSnapshot.as_of_ts).label("max_ts"),
+        )
+        .where(ScoreSnapshot.as_of_ts >= since_dt)
+        .group_by(ScoreSnapshot.symbol)
+        .subquery()
+    )
+
+    snapshots = (
+        db.execute(
+            select(ScoreSnapshot)
+            .join(
+                subq,
+                and_(
+                    ScoreSnapshot.symbol == subq.c.symbol,
+                    ScoreSnapshot.as_of_ts == subq.c.max_ts,
+                ),
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    mentions_map = {
+        row[0]: int(row[1])
+        for row in db.execute(
+            select(TickerDailyAgg.symbol, func.sum(TickerDailyAgg.mentions_count))
+            .where(TickerDailyAgg.date >= since_date)
+            .group_by(TickerDailyAgg.symbol)
+        ).all()
+    }
+
+    source_symbols: set[str] | None = None
+    if source and source != "all":
+        source_symbols = {
+            row[0]
+            for row in db.execute(
+                select(TickerMention.symbol)
+                .where(
+                    TickerMention.source == source,
+                    TickerMention.created_utc >= since_dt,
+                )
+                .distinct()
+            ).all()
+        }
+
+    watchlist_symbols = {
+        row[0]
+        for row in db.execute(
+            select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))
+        ).all()
+    }
+
+    rows: list[dict] = []
+    for snapshot in snapshots:
+        symbol = snapshot.symbol
+        if source_symbols is not None and symbol not in source_symbols:
+            continue
+        mentions = mentions_map.get(symbol, 0)
+        if mentions < min_mentions:
+            continue
+        rows.append(
+            {
+                "symbol": symbol,
+                "total_score": snapshot.total_score,
+                "trend_score": snapshot.reddit_trend_score,
+                "sentiment_score": snapshot.reddit_sentiment_score,
+                "fundamental_score": snapshot.fundamental_score,
+                "mentions": mentions,
+                "as_of_ts": snapshot.as_of_ts,
+                "in_watchlist": symbol in watchlist_symbols,
+            }
+        )
+
+    rows.sort(key=lambda r: r.get("total_score") or 0.0, reverse=True)
+    return rows
+
+
+def _get_overview_data(db: Session) -> dict:
+    subreddits = db.execute(select(SubredditConfig).order_by(SubredditConfig.subreddit)).scalars().all()
+
+    posts_rows = (
+        db.execute(select(SocialPost).order_by(SocialPost.created_utc.desc()).limit(12)).scalars().all()
+    )
+
+    post_ids = [post.source_id for post in posts_rows]
+    ticker_map: dict[str, list[dict]] = {pid: [] for pid in post_ids}
+
+    if post_ids:
+        mentions_rows = (
+            db.execute(select(TickerMention).where(TickerMention.post_source_id.in_(post_ids))).scalars().all()
+        )
+        for mention in mentions_rows:
+            ticker_map[mention.post_source_id].append(
+                {
+                    "symbol": mention.symbol,
+                    "sentiment": _sentiment_label(mention.sentiment_compound),
+                }
+            )
+
+    posts = []
+    for post in posts_rows:
+        posts.append(
+            {
+                "id": post.source_id,
+                "subreddit": post.subreddit or "N/A",
+                "title": post.title,
+                "url": post.url,
+                "created_utc": post.created_utc,
+                "score": post.score,
+                "num_comments": post.num_comments,
+                "tickers": ticker_map.get(post.source_id, []),
+            }
+        )
+
+    return {
+        "subreddits": subreddits,
+        "posts": posts,
+    }
+
+
+def _latest_fundamentals(db: Session, symbol: str) -> FundamentalsSnapshot | None:
+    return (
+        db.execute(
+            select(FundamentalsSnapshot)
+            .where(FundamentalsSnapshot.symbol == symbol)
+            .order_by(FundamentalsSnapshot.as_of_date.desc())
+        )
+        .scalars()
+        .first()
+    )
+
+
+def _ensure_ticker(db: Session, symbol: str, warm_fundamentals: bool = True) -> None:
+    try:
+        verify_ticker(db, symbol)
+        if warm_fundamentals:
+            get_ratios_and_financials(db, symbol)
+    except Exception:
+        pass
+
+
+def _chart_series(db: Session, symbol: str) -> dict:
+    rows = (
+        db.execute(
+            select(TickerDailyAgg)
+            .where(TickerDailyAgg.symbol == symbol)
+            .order_by(TickerDailyAgg.date)
+        )
+        .scalars()
+        .all()
+    )
+    rows = rows[-14:]
+    return {
+        "dates": [row.date.isoformat() for row in rows],
+        "mentions": [row.mentions_count for row in rows],
+        "sentiment": [round(row.avg_sentiment or 0.0, 3) for row in rows],
+    }
+
+
+def _parse_settings_json(value: str) -> tuple[dict | list | None, str | None]:
+    try:
+        return json.loads(value), None
+    except Exception:
+        return None, "Invalid JSON"
+
+
+@router.get("/", response_class=HTMLResponse)
+def dashboard(
+    request: Request,
+    db: Session = Depends(get_db),
+    period: str = Query("7d"),
+    min_mentions: int = Query(1),
+    source: str = Query("all"),
+):
+    days = 1 if period == "1d" else 7
+    rows = _scoreboard(db, days=days, min_mentions=min_mentions, source=source)
+    overview = _get_overview_data(db)
+
+    return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "rows": rows,
+            "period": period,
+            "min_mentions": min_mentions,
+            "source": source,
+            **overview,
+        },
+    )
+
+
+@router.post("/watchlist/toggle", response_class=HTMLResponse)
+def watchlist_toggle(
+    request: Request,
+    symbol: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    symbol = symbol.strip().upper()
+    item = db.get(WatchlistItem, symbol)
+    if item:
+        item.active = not item.active
+        if item.active:
+            _ensure_ticker(db, symbol)
+    else:
+        item = WatchlistItem(symbol=symbol, active=True)
+        db.add(item)
+        _ensure_ticker(db, symbol)
+    db.commit()
+
+    return templates.TemplateResponse(
+        "partials/watchlist_button.html",
+        {
+            "request": request,
+            "symbol": symbol,
+            "in_watchlist": item.active,
+        },
+    )
+
+
+@router.get("/watchlist", response_class=HTMLResponse)
+def watchlist(request: Request, db: Session = Depends(get_db)):
+    items = (
+        db.execute(select(WatchlistItem).where(WatchlistItem.active.is_(True))).scalars().all()
+    )
+    return templates.TemplateResponse(
+        "watchlist.html",
+        {
+            "request": request,
+            "items": items,
+        },
+    )
+
+
+@router.post("/watchlist")
+def watchlist_post(
+    request: Request,
+    symbol: str = Form(...),
+    notes: str | None = Form(None),
+    action: str = Form("add"),
+    db: Session = Depends(get_db),
+):
+    symbol = symbol.strip().upper()
+    item = db.get(WatchlistItem, symbol)
+
+    if action == "remove":
+        if item:
+            item.active = False
+    else:
+        if not item:
+            item = WatchlistItem(symbol=symbol, active=True, notes=notes)
+            db.add(item)
+            _ensure_ticker(db, symbol)
+        else:
+            item.active = True
+            if notes is not None:
+                item.notes = notes
+            _ensure_ticker(db, symbol)
+
+    db.commit()
+    return RedirectResponse(url="/watchlist", status_code=303)
+
+
+@router.get("/ticker/{symbol}", response_class=HTMLResponse)
+def ticker_detail(request: Request, symbol: str, db: Session = Depends(get_db)):
+    symbol = symbol.strip().upper()
+    ticker = db.get(Ticker, symbol)
+
+    snapshot = (
+        db.execute(
+            select(ScoreSnapshot)
+            .where(ScoreSnapshot.symbol == symbol)
+            .order_by(ScoreSnapshot.as_of_ts.desc())
+        )
+        .scalars()
+        .first()
+    )
+
+    explanation = None
+    if snapshot and snapshot.explanation_json:
+        try:
+            explanation = json.loads(snapshot.explanation_json)
+        except Exception:
+            explanation = {"raw": snapshot.explanation_json}
+
+    fundamentals = _latest_fundamentals(db, symbol)
+    if fundamentals is None:
+        get_ratios_and_financials(db, symbol)
+        db.commit()
+        fundamentals = _latest_fundamentals(db, symbol)
+    profile = get_company_profile(symbol)
+    forecast = get_analyst_forecast(symbol)
+    earnings = get_earnings_calendar(db, symbol)
+
+    posts = (
+        db.execute(
+            select(SocialPost)
+            .join(TickerMention, TickerMention.post_source_id == SocialPost.source_id)
+            .where(TickerMention.symbol == symbol)
+            .order_by(SocialPost.created_utc.desc())
+            .limit(20)
+        )
+        .scalars()
+        .all()
+    )
+
+    charts = _chart_series(db, symbol)
+
+    return templates.TemplateResponse(
+        "ticker.html",
+        {
+            "request": request,
+            "symbol": symbol,
+            "ticker": ticker,
+            "snapshot": snapshot,
+            "explanation": explanation,
+            "fundamentals": fundamentals,
+            "profile": profile,
+            "forecast": forecast,
+            "earnings": earnings,
+            "posts": posts,
+            "charts": json.dumps(charts),
+        },
+    )
+
+
+@router.get("/calendar", response_class=HTMLResponse)
+def calendar_view(request: Request, db: Session = Depends(get_db), month: str | None = None):
+    now = datetime.now(tz=timezone.utc)
+    if month:
+        try:
+            year, mon = [int(x) for x in month.split("-")]
+            current = date(year, mon, 1)
+        except Exception:
+            current = date(now.year, now.month, 1)
+    else:
+        current = date(now.year, now.month, 1)
+
+    next_month = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
+    prev_month = (current.replace(day=1) - timedelta(days=1)).replace(day=1)
+
+    watchlist_symbols = [
+        row[0]
+        for row in db.execute(
+            select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))
+        ).all()
+    ]
+
+    events = []
+    if watchlist_symbols:
+        events = (
+            db.execute(
+                select(EarningsEvent)
+                .where(
+                    EarningsEvent.symbol.in_(watchlist_symbols),
+                    EarningsEvent.earnings_date >= current,
+                    EarningsEvent.earnings_date < next_month,
+                )
+                .order_by(EarningsEvent.earnings_date)
+            )
+            .scalars()
+            .all()
+        )
+
+    events_by_date: dict[str, list[dict]] = {}
+    for event in events:
+        day = event.earnings_date.isoformat()
+        events_by_date.setdefault(day, []).append(
+            {
+                "symbol": event.symbol,
+                "eps_estimate": event.eps_estimate,
+                "eps_reported": event.eps_reported,
+                "revenue_estimate": event.revenue_estimate,
+                "revenue_reported": event.revenue_reported,
+                "forecast": get_analyst_forecast(event.symbol),
+            }
+        )
+
+    weeks = calendar.monthcalendar(current.year, current.month)
+
+    return templates.TemplateResponse(
+        "calendar.html",
+        {
+            "request": request,
+            "current": current,
+            "prev_month": prev_month.isoformat()[:7],
+            "next_month": next_month.isoformat()[:7],
+            "weeks": weeks,
+            "events_by_date": json.dumps(events_by_date),
+        },
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_view(request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    sub_json = _get_kv_value(db, "ui.subreddits", None)
+    if not sub_json:
+        subreddits = db.execute(select(SubredditConfig).order_by(SubredditConfig.subreddit)).scalars().all()
+        sub_json = json.dumps(
+            [{"subreddit": s.subreddit, "enabled": s.enabled, "weight": s.weight} for s in subreddits],
+            indent=2,
+        )
+
+    weights_json = _get_kv_value(db, "ui.weights", None)
+    if not weights_json:
+        weights = {
+            "trend": float(_get_kv_value(db, "score.weight.trend", settings.SCORE_WEIGHT_TREND)),
+            "sentiment": float(_get_kv_value(db, "score.weight.sentiment", settings.SCORE_WEIGHT_SENTIMENT)),
+            "fundamental": float(_get_kv_value(db, "score.weight.fundamental", settings.SCORE_WEIGHT_FUNDAMENTAL)),
+        }
+        weights_json = json.dumps(weights, indent=2)
+
+    microcap = _get_kv_value(db, "ui.min_market_cap", None)
+    if microcap is None:
+        microcap = _get_kv_value(db, "score.microcap_threshold", settings.MICROCAP_THRESHOLD)
+
+    sorts = _get_kv_value(db, "ui.ingest_sorts", None)
+    if not sorts:
+        sorts = _get_kv_value(db, "reddit.sorts", settings.REDDIT_LISTING)
+
+    return templates.TemplateResponse(
+        "settings.html",
+        {
+            "request": request,
+            "subreddits_json": sub_json,
+            "weights_json": weights_json,
+            "microcap": microcap if isinstance(microcap, (int, float, str)) else settings.MICROCAP_THRESHOLD,
+            "sorts": sorts if isinstance(sorts, str) else settings.REDDIT_LISTING,
+            "message": None,
+            "error": None,
+        },
+    )
+
+
+@router.post("/settings", response_class=HTMLResponse)
+def settings_post(
+    request: Request,
+    subreddits_json: str = Form(...),
+    weights_json: str = Form(...),
+    min_market_cap: str = Form(...),
+    ingest_sorts: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    error = None
+
+    sub_data, err = _parse_settings_json(subreddits_json)
+    if err or not isinstance(sub_data, list):
+        error = "Invalid subreddits JSON"
+    else:
+        existing = {s.subreddit: s for s in db.execute(select(SubredditConfig)).scalars().all()}
+        incoming = set()
+        for item in sub_data:
+            name = str(item.get("subreddit", "")).strip()
+            if not name:
+                continue
+            incoming.add(name)
+            enabled = bool(item.get("enabled", True))
+            weight = float(item.get("weight", 1.0))
+            if name in existing:
+                existing[name].enabled = enabled
+                existing[name].weight = weight
+            else:
+                db.add(SubredditConfig(subreddit=name, enabled=enabled, weight=weight))
+        for name, obj in existing.items():
+            if name not in incoming:
+                obj.enabled = False
+
+    if error is None:
+        weights_data, err = _parse_settings_json(weights_json)
+        if err or not isinstance(weights_data, dict):
+            error = "Invalid weights JSON"
+        else:
+            for key, env_key in (
+                ("trend", "score.weight.trend"),
+                ("sentiment", "score.weight.sentiment"),
+                ("fundamental", "score.weight.fundamental"),
+            ):
+                if key in weights_data:
+                    db.merge(SettingsKV(key=env_key, value=str(weights_data[key])))
+
+    if error is None:
+        try:
+            microcap_value = float(min_market_cap)
+            db.merge(SettingsKV(key="score.microcap_threshold", value=str(microcap_value)))
+        except ValueError:
+            error = "Invalid min market cap"
+
+    if error is None and ingest_sorts:
+        db.merge(SettingsKV(key="reddit.sorts", value=ingest_sorts))
+        db.merge(SettingsKV(key="ui.ingest_sorts", value=ingest_sorts))
+
+    if error is None:
+        db.merge(SettingsKV(key="ui.subreddits", value=subreddits_json))
+        db.merge(SettingsKV(key="ui.weights", value=weights_json))
+        db.merge(SettingsKV(key="ui.min_market_cap", value=str(min_market_cap)))
+
+    if error is None:
+        db.commit()
+        message = "Settings saved"
+    else:
+        db.rollback()
+        message = None
+
+    return templates.TemplateResponse(
+        "settings.html",
+        {
+            "request": request,
+            "subreddits_json": subreddits_json,
+            "weights_json": weights_json,
+            "microcap": min_market_cap,
+            "sorts": ingest_sorts,
+            "message": message,
+            "error": error,
+        },
+    )
+
+
+@router.get("/export.csv")
+def export_csv(
+    db: Session = Depends(get_db),
+    period: str = Query("7d"),
+    min_mentions: int = Query(1),
+    source: str = Query("all"),
+):
+    days = 1 if period == "1d" else 7
+    rows = _scoreboard(db, days=days, min_mentions=min_mentions, source=source)
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "symbol",
+            "total_score",
+            "trend_score",
+            "sentiment_score",
+            "fundamental_score",
+            "mentions",
+            "link",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                row["symbol"],
+                row.get("total_score"),
+                row.get("trend_score"),
+                row.get("sentiment_score"),
+                row.get("fundamental_score"),
+                row.get("mentions"),
+                f"/ticker/{row['symbol']}",
+            ]
+        )
+
+    return Response(content=buf.getvalue(), media_type="text/csv")
+
+
+@router.get("/disclaimer", response_class=HTMLResponse)
+def disclaimer(request: Request):
+    return templates.TemplateResponse(
+        "disclaimer.html",
+        {
+            "request": request,
+        },
+    )
+
+
+@router.get("/admin/status", response_class=HTMLResponse)
+def admin_status(request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    data = {
+        "ingest_mode": settings.REDDIT_MODE,
+        "errors_429": _load_kv(db, "reddit_errors:429") or {"count": 0},
+        "errors_403": _load_kv(db, "reddit_errors:403") or {"count": 0},
+        "last_ingest": _load_kv(db, "job_last:ingest"),
+        "last_process": _load_kv(db, "job_last:process"),
+        "last_fundamentals": _load_kv(db, "job_last:fundamentals"),
+        "last_ranking": _load_kv(db, "job_last:ranking"),
+        "last_earnings": _load_kv(db, "job_last:earnings"),
+    }
+    return templates.TemplateResponse(
+        "admin_status.html",
+        {
+            "request": request,
+            **data,
+        },
+    )

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>Watchlist</h2>
+    <div class="section-sub">Tickere urmarite</div>
+  </div>
+
+  <div class="card">
+    <form class="inline-form" method="post" action="/watchlist">
+      <input type="hidden" name="action" value="add">
+      <input type="text" name="symbol" placeholder="Symbol" required>
+      <input type="text" name="notes" placeholder="Notes">
+      <button class="btn" type="submit">Add</button>
+    </form>
+  </div>
+
+  <div class="card">
+    {% if items %}
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Notes</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+          <tr>
+            <td class="mono"><a href="/ticker/{{ item.symbol }}">{{ item.symbol }}</a></td>
+            <td>
+              <form method="post" action="/watchlist" class="inline-form">
+                <input type="hidden" name="symbol" value="{{ item.symbol }}">
+                <input type="hidden" name="action" value="update">
+                <input type="text" name="notes" value="{{ item.notes or '' }}" placeholder="Notes">
+                <button class="btn ghost" type="submit">Update</button>
+              </form>
+            </td>
+            <td>
+              <form method="post" action="/watchlist" class="inline-form">
+                <input type="hidden" name="symbol" value="{{ item.symbol }}">
+                <input type="hidden" name="action" value="remove">
+                <button class="btn ghost" type="submit">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty">Nu exista tickere in watchlist.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

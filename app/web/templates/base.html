@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ro">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title or "Invest2" }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}">
+    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark">INV2</span>
+        <div>
+          <div class="brand-title">Invest2</div>
+          <div class="brand-sub">Reddit sentiment tracker</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <a href="/" class="nav-link">Overview</a>
+        <a href="/disclaimer" class="nav-link">Disclaimer</a>
+        <a href="/admin/status" class="nav-link">Admin</a>
+        <a href="/watchlist" class="nav-link">Watchlist</a>
+        <a href="/calendar" class="nav-link">Calendar</a>
+        <a href="/settings" class="nav-link">Settings</a>
+        <a href="/health" class="nav-link">Health</a>
+        <a href="/metrics" class="nav-link">Metrics</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+      <div>Disclaimer: nu este sfat financiar.</div>
+      <div>Datele provin din endpoint-urile JSON publice Reddit; respecta ToS si rate limits.</div>
+    </footer>
+  </body>
+</html>

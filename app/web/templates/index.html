@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero-card">
+    <div class="hero-label">Dashboard</div>
+    <h1>Top tickere scorate</h1>
+    <p>
+      Scoruri explicabile pe baza trendurilor Reddit + sentiment + fundamentals.
+      Nu este sfat financiar.
+    </p>
+  </div>
+  <div class="hero-panel">
+    <div class="panel-row">
+      <span class="panel-label">Subreddits</span>
+      <span class="panel-value">{{ subreddits | length }}</span>
+    </div>
+    <div class="panel-row">
+      <span class="panel-label">Postari recente</span>
+      <span class="panel-value">{{ posts | length }}</span>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Filtre</h2>
+    <div class="section-sub">Perioada + mentiuni + sursa</div>
+  </div>
+
+  <form class="filters" method="get" action="/">
+    <label>
+      Perioada
+      <select name="period">
+        <option value="1d" {% if period == '1d' %}selected{% endif %}>1d</option>
+        <option value="7d" {% if period != '1d' %}selected{% endif %}>7d</option>
+      </select>
+    </label>
+    <label>
+      Min mentions
+      <input type="number" name="min_mentions" min="0" value="{{ min_mentions }}">
+    </label>
+    <label>
+      Sursa
+      <select name="source">
+        <option value="all" {% if source == 'all' %}selected{% endif %}>all</option>
+        <option value="reddit_public_json" {% if source == 'reddit_public_json' %}selected{% endif %}>reddit_public_json</option>
+        <option value="reddit_rss" {% if source == 'reddit_rss' %}selected{% endif %}>reddit_rss</option>
+      </select>
+    </label>
+    <button class="btn" type="submit">Apply</button>
+    <a class="btn ghost" href="/export.csv?period={{ period }}&min_mentions={{ min_mentions }}&source={{ source }}">Export CSV</a>
+  </form>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Top tickere</h2>
+    <div class="section-sub">Latest ScoreSnapshot per simbol</div>
+  </div>
+
+  <div class="card">
+    {% if rows %}
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Total</th>
+            <th>Trend</th>
+            <th>Sentiment</th>
+            <th>Fundamental</th>
+            <th>Mentions</th>
+            <th>Watchlist</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td class="mono"><a href="/ticker/{{ row.symbol }}">{{ row.symbol }}</a></td>
+            <td>{{ '%.2f'|format(row.total_score or 0) }}</td>
+            <td>{{ '%.2f'|format(row.trend_score or 0) }}</td>
+            <td>{{ '%.2f'|format(row.sentiment_score or 0) }}</td>
+            <td>{{ '%.2f'|format(row.fundamental_score or 0) }}</td>
+            <td>{{ row.mentions }}</td>
+            <td>
+              {% set symbol = row.symbol %}
+              {% set in_watchlist = row.in_watchlist %}
+              {% include "partials/watchlist_button.html" %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty">Nu exista date inca.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Postari recente</h2>
+    <div class="section-sub">Ultimele postari ingestate</div>
+  </div>
+  <div class="card">
+    {% if posts %}
+      <div class="posts">
+        {% for post in posts %}
+        <article class="post">
+          <div class="post-meta">
+            <span class="badge">r/{{ post.subreddit }}</span>
+            <span class="meta">score: {{ post.score or 0 }}</span>
+            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
+            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
+          </div>
+          <h4 class="post-title">
+            {% if post.url %}
+              <a href="{{ post.url }}" target="_blank" rel="noopener">{{ post.title }}</a>
+            {% else %}
+              {{ post.title }}
+            {% endif %}
+          </h4>
+          {% if post.tickers %}
+            <div class="ticker-row">
+              {% for ticker in post.tickers %}
+                <span class="chip {{ ticker.sentiment }}">{{ ticker.symbol }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">Nu exista postari inca.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

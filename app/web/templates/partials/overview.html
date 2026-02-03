@@ -1,0 +1,61 @@
+<div class="overview-grid">
+  <div class="card">
+    <h3>Tickere top</h3>
+    {% if tickers %}
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Mentions</th>
+            <th>Avg sentiment</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tickers %}
+          <tr>
+            <td class="mono">{{ t.symbol }}</td>
+            <td>{{ t.mentions }}</td>
+            <td>{{ '%.2f'|format(t.avg_sentiment) if t.avg_sentiment is not none else 'N/A' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty">Nu exista date inca.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3>Postari recente</h3>
+    {% if posts %}
+      <div class="posts">
+        {% for post in posts %}
+        <article class="post">
+          <div class="post-meta">
+            <span class="badge">r/{{ post.subreddit }}</span>
+            <span class="meta">score: {{ post.score or 0 }}</span>
+            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
+            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
+          </div>
+          <h4 class="post-title">
+            {% if post.url %}
+              <a href="{{ post.url }}" target="_blank" rel="noopener">{{ post.title }}</a>
+            {% else %}
+              {{ post.title }}
+            {% endif %}
+          </h4>
+          {% if post.tickers %}
+            <div class="ticker-row">
+              {% for ticker in post.tickers %}
+                <span class="chip {{ ticker.sentiment }}">{{ ticker.symbol }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">Nu exista postari inca.</div>
+    {% endif %}
+  </div>
+</div>

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>Settings</h2>
+    <div class="section-sub">JSON edit pentru config</div>
+  </div>
+
+  {% if message %}
+    <div class="notice success">{{ message }}</div>
+  {% endif %}
+  {% if error %}
+    <div class="notice error">{{ error }}</div>
+  {% endif %}
+
+  <form class="settings-form" method="post" action="/settings">
+    <label>
+      Subreddits JSON (enabled + weight)
+      <textarea name="subreddits_json" rows="8">{{ subreddits_json }}</textarea>
+    </label>
+
+    <label>
+      Scoring weights JSON
+      <textarea name="weights_json" rows="5">{{ weights_json }}</textarea>
+    </label>
+
+    <label>
+      Min market cap (microcap threshold)
+      <input type="text" name="min_market_cap" value="{{ microcap }}">
+    </label>
+
+    <label>
+      Ingest sorts (csv: hot,new,top)
+      <input type="text" name="ingest_sorts" value="{{ sorts }}">
+    </label>
+
+    <button class="btn" type="submit">Save</button>
+  </form>
+</section>
+{% endblock %}

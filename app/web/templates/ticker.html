@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>{{ symbol }}</h2>
+    <div class="section-sub">Scoring + fundamentals + forecast</div>
+  </div>
+
+  <div class="overview-grid">
+    <div class="card">
+      <h3>Scoruri</h3>
+      {% if snapshot %}
+        <div class="score-grid">
+          <div class="score-item">
+            <div class="label">Total</div>
+            <div class="value">{{ '%.2f'|format(snapshot.total_score or 0) }}</div>
+          </div>
+          <div class="score-item">
+            <div class="label">Trend</div>
+            <div class="value">{{ '%.2f'|format(snapshot.reddit_trend_score or 0) }}</div>
+          </div>
+          <div class="score-item">
+            <div class="label">Sentiment</div>
+            <div class="value">{{ '%.2f'|format(snapshot.reddit_sentiment_score or 0) }}</div>
+          </div>
+          <div class="score-item">
+            <div class="label">Fundamental</div>
+            <div class="value">{{ '%.2f'|format(snapshot.fundamental_score or 0) }}</div>
+          </div>
+        </div>
+        <div class="meta">as of {{ snapshot.as_of_ts }}</div>
+      {% else %}
+        <div class="empty">Nu exista scoruri inca.</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h3>How scoring works</h3>
+      <p class="muted">Combina trendul mentionarilor, sentimentul mediu si scorul fundamental.</p>
+      {% if explanation %}
+        <pre class="pre">{{ explanation | tojson(indent=2) }}</pre>
+      {% else %}
+        <div class="empty">Fara explicatii disponibile.</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Fundamentals</h2>
+    <div class="section-sub">Snapshot din yfinance</div>
+  </div>
+
+  <div class="card">
+    {% if fundamentals %}
+      <table class="table">
+        <tbody>
+          <tr><th>PE</th><td>{{ fundamentals.pe or 'N/A' }}</td><th>PS</th><td>{{ fundamentals.ps or 'N/A' }}</td></tr>
+          <tr><th>EV/EBITDA</th><td>{{ fundamentals.ev_ebitda or 'N/A' }}</td><th>Gross margin</th><td>{{ fundamentals.gross_margin or 'N/A' }}</td></tr>
+          <tr><th>Operating margin</th><td>{{ fundamentals.operating_margin or 'N/A' }}</td><th>Net margin</th><td>{{ fundamentals.net_margin or 'N/A' }}</td></tr>
+          <tr><th>Revenue YoY</th><td>{{ fundamentals.revenue_growth_yoy or 'N/A' }}</td><th>Debt/Equity</th><td>{{ fundamentals.debt_to_equity or 'N/A' }}</td></tr>
+          <tr><th>FCF</th><td>{{ fundamentals.fcf or 'N/A' }}</td><th>ROE</th><td>{{ fundamentals.roe or 'N/A' }}</td></tr>
+          <tr><th>ROA</th><td>{{ fundamentals.roa or 'N/A' }}</td><th>PEG</th><td>{{ fundamentals.peg or 'N/A' }}</td></tr>
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty">N/A</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Forecast panel</h2>
+    <div class="section-sub">Public data (yfinance)</div>
+  </div>
+  <div class="overview-grid">
+    <div class="card">
+      <h3>Analyst targets</h3>
+      <div class="meta">mean: {{ forecast.target_mean or 'N/A' }}</div>
+      <div class="meta">high: {{ forecast.target_high or 'N/A' }}</div>
+      <div class="meta">low: {{ forecast.target_low or 'N/A' }}</div>
+      <div class="meta">rec: {{ forecast.recommendation_key or 'N/A' }}</div>
+      <div class="meta">analysts: {{ forecast.analyst_count or 'N/A' }}</div>
+    </div>
+    <div class="card">
+      <h3>Upcoming earnings</h3>
+      {% if earnings %}
+        <ul class="list">
+          {% for event in earnings %}
+          <li>{{ event.earnings_date }} | EPS est: {{ event.eps_estimate or 'N/A' }} | EPS rep: {{ event.eps_reported or 'N/A' }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="empty">N/A</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Charts</h2>
+    <div class="section-sub">Mentions + sentiment in timp</div>
+  </div>
+  <div class="overview-grid">
+    <div class="card">
+      <h3>Mentions</h3>
+      <canvas id="mentions-chart" width="480" height="200"></canvas>
+    </div>
+    <div class="card">
+      <h3>Sentiment</h3>
+      <canvas id="sentiment-chart" width="480" height="200"></canvas>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Postari relevante</h2>
+    <div class="section-sub">Ultimele mentionari</div>
+  </div>
+  <div class="card">
+    {% if posts %}
+      <div class="posts">
+        {% for post in posts %}
+        <article class="post">
+          <div class="post-meta">
+            <span class="badge">r/{{ post.subreddit or 'N/A' }}</span>
+            <span class="meta">score: {{ post.score or 0 }}</span>
+            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
+            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
+          </div>
+          <h4 class="post-title">
+            {% if post.url %}
+              <a href="{{ post.url }}" target="_blank" rel="noopener">{{ post.title }}</a>
+            {% else %}
+              {{ post.title }}
+            {% endif %}
+          </h4>
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">N/A</div>
+    {% endif %}
+  </div>
+</section>
+
+<script>
+  const chartData = {{ charts | safe }};
+
+  function drawLine(canvasId, values, label) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const maxVal = Math.max(...values, 1);
+    const minVal = Math.min(...values, 0);
+    const range = maxVal - minVal || 1;
+
+    ctx.strokeStyle = '#ffb347';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    values.forEach((val, idx) => {
+      const x = (idx / (values.length - 1 || 1)) * (w - 20) + 10;
+      const y = h - ((val - minVal) / range) * (h - 20) - 10;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = '#9fb0c1';
+    ctx.font = '12px sans-serif';
+    ctx.fillText(label, 10, 16);
+  }
+
+  drawLine('mentions-chart', chartData.mentions || [], 'Mentions');
+  drawLine('sentiment-chart', chartData.sentiment || [], 'Sentiment');
+</script>
+{% endblock %}

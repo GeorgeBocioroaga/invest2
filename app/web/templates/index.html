@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero-card">
+    <div class="hero-label">Dashboard</div>
+    <h1>Top tickere scorate</h1>
+    <p>
+      Scoruri explicabile pe baza trendurilor Reddit + sentiment + fundamentals.
+      Nu este sfat financiar.
+    </p>
+  </div>
+  <div class="hero-panel">
+    <div class="panel-row">
+      <span class="panel-label">Subreddits</span>
+      <span class="panel-value">{{ subreddits | length }}</span>
+    </div>
+    <div class="panel-row">
+      <span class="panel-label">Postari recente</span>
+      <span class="panel-value">{{ posts | length }}</span>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Filtre</h2>
+    <div class="section-sub">Perioada + mentiuni + sursa</div>
+  </div>
+
+  <form class="filters" method="get" action="/">
+    <label>
+      Perioada
+      <select name="period">
+        <option value="1d"  {% if period == '1d'  %}selected{% endif %}>1 zi</option>
+        <option value="7d"  {% if period == '7d'  %}selected{% endif %}>7 zile</option>
+        <option value="14d" {% if period == '14d' %}selected{% endif %}>14 zile</option>
+        <option value="30d" {% if period == '30d' or not period %}selected{% endif %}>30 zile</option>
+      </select>
+    </label>
+    <label>
+      Min mentions
+      <input type="number" name="min_mentions" min="0" value="{{ min_mentions }}">
+    </label>
+    <label>
+      Sursa
+      <select name="source">
+        <option value="all" {% if source == 'all' %}selected{% endif %}>all</option>
+        <option value="reddit_public_json" {% if source == 'reddit_public_json' %}selected{% endif %}>reddit_public_json</option>
+        <option value="reddit_rss" {% if source == 'reddit_rss' %}selected{% endif %}>reddit_rss</option>
+      </select>
+    </label>
+    <button class="btn" type="submit">Apply</button>
+    <a class="btn ghost" href="/export.csv?period={{ period }}&min_mentions={{ min_mentions }}&source={{ source }}">Export CSV</a>
+  </form>
+</section>
+
+<section class="section">
+  <div id="movers-section" style="margin-bottom:18px;display:none">
+    <div id="movers-cards" style="display:flex;gap:14px;flex-wrap:wrap"></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Top tickere</h2>
+    <div class="section-sub">Latest ScoreSnapshot per simbol</div>
+  </div>
+
+  <div class="card" style="overflow-x:auto;">
+    {% if rows %}
+      <table class="table sortable-table" id="main-table">
+        <thead>
+          <tr>
+            <th class="sortable" data-col="0">Symbol <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="1">Companie <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="2">Pret <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="3">Zi% <span class="sort-icon">↕</span></th>
+            <th>Sector</th>
+            <th class="sortable" data-col="5">Mkt Cap <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="6">Total <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="7">Future <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="8">Trend <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="9">Sentiment <span class="sort-icon">↕</span></th>
+            <th class="sortable" data-col="10">Mentions <span class="sort-icon">↕</span></th>
+            <th>Watchlist</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td class="mono"><a href="/ticker/{{ row.symbol }}">{{ row.symbol }}</a></td>
+            <td style="font-size:12px;color:var(--text-muted);">
+              {{ row.company_name or '—' }}
+            </td>
+            <td data-sort="{{ row.current_price or -1 }}">
+              {% if row.current_price is not none %}
+                ${{ '%.2f'|format(row.current_price) }}
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td data-sort="{{ row.price_change_pct or 0 }}">
+              {% if row.price_change_pct is not none %}
+                {% set pct = row.price_change_pct %}
+                <span class="{% if pct >= 0 %}pos{% else %}neg{% endif %}">
+                  {% if pct >= 0 %}+{% endif %}{{ '%.2f'|format(pct) }}%
+                </span>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td>
+              {% if row.sector %}<span class="chip neutral" style="font-size:11px;">{{ row.sector }}</span>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td data-sort="{{ row.market_cap or 0 }}">
+              {% if row.market_cap is not none %}
+                {% set mc = row.market_cap %}
+                {% if mc >= 1000000000000 %}${{ '%.1f'|format(mc/1000000000000) }}T
+                {% elif mc >= 1000000000 %}${{ '%.1f'|format(mc/1000000000) }}B
+                {% elif mc >= 1000000 %}${{ '%.1f'|format(mc/1000000) }}M
+                {% else %}${{ '%.0f'|format(mc) }}{% endif %}
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td data-sort="{{ row.total_score or 0 }}"><strong>{{ '%.1f'|format(row.total_score or 0) }}</strong></td>
+            <td data-sort="{{ row.fundamental_score or 0 }}" style="color:{% if (row.fundamental_score or 0) >= 60 %}#3ddc97{% elif (row.fundamental_score or 0) >= 40 %}#ffb347{% else %}#e17055{% endif %}">
+              {{ '%.1f'|format(row.fundamental_score or 0) }}
+            </td>
+            <td data-sort="{{ row.trend_score or 0 }}">{{ '%.1f'|format(row.trend_score or 0) }}</td>
+            <td data-sort="{{ row.sentiment_score or 0 }}">{{ '%.1f'|format(row.sentiment_score or 0) }}</td>
+            <td data-sort="{{ row.mentions }}">{{ row.mentions }}</td>
+            <td>
+              {% set symbol = row.symbol %}
+              {% set in_watchlist = row.in_watchlist %}
+              {% include "partials/watchlist_button.html" %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty">Nu exista date inca.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Future Score — calculul detaliat</h2>
+    <div class="section-sub">Ce cumparaturi viitoare justifica fiecare actiune</div>
+  </div>
+  <div class="card future-table-wrap">
+    {% if rows %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Companie</th>
+          <th>Future</th>
+          <th colspan="2">Upside analist</th>
+          <th colspan="2">Crestere EPS</th>
+          <th colspan="2">Crestere Rev.</th>
+          <th>Consens</th>
+          <th>PEG</th>
+          <th>Analisti</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="mono"><a href="/ticker/{{ row.symbol }}">{{ row.symbol }}</a></td>
+          <td style="font-size:12px;color:var(--muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;">{{ row.company_name or '—' }}</td>
+          <td>
+            <div class="bar-cell">
+              <div class="mini-bar-wrap">
+                <div class="mini-bar" style="width:{{ row.fundamental_score or 0 }}%;background:{% if (row.fundamental_score or 0) >= 65 %}#3ddc97{% elif (row.fundamental_score or 0) >= 45 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              </div>
+              <strong style="color:{% if (row.fundamental_score or 0) >= 65 %}#3ddc97{% elif (row.fundamental_score or 0) >= 45 %}#ffb347{% else %}#e17055{% endif %}">{{ '%.0f'|format(row.fundamental_score or 0) }}</strong>
+            </div>
+          </td>
+          <td class="{% if row.upside_pct is not none and row.upside_pct >= 0 %}pos{% elif row.upside_pct is not none %}neg{% endif %}">
+            {% if row.upside_pct is not none %}{% if row.upside_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.upside_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td>
+            <div class="mini-bar-wrap" style="width:50px;">
+              {% if row.upside_pct is not none %}
+              <div class="mini-bar" style="width:{{ [0, [(row.upside_pct + 20) / 60 * 100, 100]|min]|max }}%;background:#3ddc97;"></div>
+              {% endif %}
+            </div>
+          </td>
+          <td class="{% if row.earnings_growth_pct is not none and row.earnings_growth_pct >= 0 %}pos{% elif row.earnings_growth_pct is not none %}neg{% endif %}">
+            {% if row.earnings_growth_pct is not none %}{% if row.earnings_growth_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.earnings_growth_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td>
+            <div class="mini-bar-wrap" style="width:50px;">
+              {% if row.earnings_growth_pct is not none %}
+              <div class="mini-bar" style="width:{{ [0, [(row.earnings_growth_pct + 30) / 80 * 100, 100]|min]|max }}%;background:#ffb347;"></div>
+              {% endif %}
+            </div>
+          </td>
+          <td class="{% if row.revenue_growth_pct is not none and row.revenue_growth_pct >= 0 %}pos{% elif row.revenue_growth_pct is not none %}neg{% endif %}">
+            {% if row.revenue_growth_pct is not none %}{% if row.revenue_growth_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.revenue_growth_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td>
+            <div class="mini-bar-wrap" style="width:50px;">
+              {% if row.revenue_growth_pct is not none %}
+              <div class="mini-bar" style="width:{{ [0, [(row.revenue_growth_pct + 15) / 50 * 100, 100]|min]|max }}%;background:#74b9ff;"></div>
+              {% endif %}
+            </div>
+          </td>
+          <td>
+            {% if row.analyst_label %}
+              <span class="chip {% if row.analyst_label in ['Strong Buy','Buy'] %}positive{% elif row.analyst_label in ['Sell','Underperform'] %}negative{% else %}neutral{% endif %}" style="font-size:11px;">
+                {{ row.analyst_label }}
+              </span>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="mono">{{ '%.2f'|format(row.peg) if row.peg is not none else '—' }}</td>
+          <td style="color:var(--muted);font-size:12px;">{{ row.analyst_count or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <div class="empty">Nu exista date inca. Ruleaza un refresh.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2>Postari recente</h2>
+    <div class="section-sub">Ultimele postari ingestate</div>
+  </div>
+  <div class="card">
+    {% if posts %}
+      <div class="posts">
+        {% for post in posts %}
+        <article class="post">
+          <div class="post-meta">
+            <span class="badge">r/{{ post.subreddit }}</span>
+            <span class="meta">score: {{ post.score or 0 }}</span>
+            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
+            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
+          </div>
+          <h4 class="post-title">
+            {% if post.url %}
+              <a href="{{ post.url }}" target="_blank" rel="noopener">{{ post.title }}</a>
+            {% else %}
+              {{ post.title }}
+            {% endif %}
+          </h4>
+          {% if post.tickers %}
+            <div class="ticker-row">
+              {% for ticker in post.tickers %}
+                <span class="chip {{ ticker.sentiment }}">{{ ticker.symbol }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">Nu exista postari inca.</div>
+    {% endif %}
+  </div>
+</section>
+<script>
+(function() {
+  fetch('/api/movers?limit=5').then(r => r.json()).then(d => {
+    const fmt = (items, title, color) => {
+      if (!items || !items.length) return '';
+      return `<div style="flex:1;min-width:220px;border:1px solid #ddd;border-radius:8px;padding:10px">
+        <strong>${title}</strong>
+        ${items.map(i => `<div style="display:flex;justify-content:space-between;margin-top:6px">
+          <a href="/ticker/${i.symbol}">${i.symbol}</a>
+          <span style="color:${color}">${i.delta !== undefined ? (i.delta > 0 ? '+' : '') + i.delta.toFixed(1) : i.score_now.toFixed(1)}</span>
+        </div>`).join('')}
+      </div>`;
+    };
+    const html = fmt(d.risers, '▲ Creșteri 24h', 'green') +
+                 fmt(d.fallers, '▼ Scăderi 24h', 'red') +
+                 fmt(d.fresh, '✦ Noi în ranking', '#666');
+    if (html) {
+      document.getElementById('movers-cards').innerHTML = html;
+      document.getElementById('movers-section').style.display = 'block';
+    }
+  }).catch(() => {});
+})();
+</script>
+<style>
+.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.sortable:hover { color: var(--accent); }
+.sortable.asc .sort-icon::after  { content: ' ▲'; color: var(--accent); }
+.sortable.desc .sort-icon::after { content: ' ▼'; color: var(--accent); }
+.sort-icon { font-size: 10px; color: var(--muted); }
+</style>
+<script>
+(function() {
+  const table = document.getElementById('main-table');
+  if (!table) return;
+  let sortCol = 6, sortAsc = false; // default: Total desc
+
+  function cellVal(row, col) {
+    const td = row.cells[col];
+    if (!td) return '';
+    const raw = td.dataset.sort || td.innerText.trim();
+    const num = parseFloat(raw.replace(/[$%+,BT]/g, ''));
+    return isNaN(num) ? raw.toLowerCase() : num;
+  }
+
+  function sortTable(col) {
+    const tbody = table.tBodies[0];
+    const rows = Array.from(tbody.rows);
+    if (sortCol === col) sortAsc = !sortAsc;
+    else { sortCol = col; sortAsc = false; }
+
+    rows.sort((a, b) => {
+      const av = cellVal(a, col), bv = cellVal(b, col);
+      if (typeof av === 'number' && typeof bv === 'number')
+        return sortAsc ? av - bv : bv - av;
+      return sortAsc ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+    });
+    rows.forEach(r => tbody.appendChild(r));
+
+    table.querySelectorAll('th.sortable').forEach(th => {
+      th.classList.remove('asc', 'desc');
+      if (parseInt(th.dataset.col) === col)
+        th.classList.add(sortAsc ? 'asc' : 'desc');
+    });
+  }
+
+  table.querySelectorAll('th.sortable').forEach(th => {
+    th.addEventListener('click', () => sortTable(parseInt(th.dataset.col)));
+  });
+
+  sortTable(6); // sort by Total on load
+})();
+</script>
+{% endblock %}

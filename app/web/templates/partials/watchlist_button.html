@@ -1,0 +1,15 @@
+<form
+  id="watch-btn-{{ symbol }}"
+  method="post"
+  action="/watchlist/toggle"
+  hx-post="/watchlist/toggle"
+  hx-target="#watch-btn-{{ symbol }}"
+  hx-swap="outerHTML"
+>
+  <input type="hidden" name="symbol" value="{{ symbol }}">
+  {% if in_watchlist %}
+    <button class="btn ghost" type="submit">Remove</button>
+  {% else %}
+    <button class="btn" type="submit">Add</button>
+  {% endif %}
+</form>

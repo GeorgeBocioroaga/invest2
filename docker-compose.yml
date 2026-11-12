@@ -1,0 +1,26 @@
+version: "3.9"
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      SCHEDULER_ENABLED: "0"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+
+  db:
+    image: postgres:16
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: invest2
+      POSTGRES_PASSWORD: invest2
+      POSTGRES_DB: invest2
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

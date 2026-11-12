@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>Admin status</h2>
+    <div class="section-sub">Scheduler + ingest</div>
+  </div>
+
+  <div class="card">
+    <p><strong>Ingestion source:</strong> {{ ingest_mode }}</p>
+    <p><strong>Errors 429:</strong> {{ errors_429.count or 0 }}</p>
+    <p><strong>Errors 403:</strong> {{ errors_403.count or 0 }}</p>
+  </div>
+
+  <div class="overview-grid">
+    <div class="card">
+      <h3>Last ingest</h3>
+      <pre>{{ last_ingest or {} }}</pre>
+    </div>
+    <div class="card">
+      <h3>Last process</h3>
+      <pre>{{ last_process or {} }}</pre>
+    </div>
+    <div class="card">
+      <h3>Last fundamentals</h3>
+      <pre>{{ last_fundamentals or {} }}</pre>
+    </div>
+    <div class="card">
+      <h3>Last ranking</h3>
+      <pre>{{ last_ranking or {} }}</pre>
+    </div>
+    <div class="card">
+      <h3>Last earnings</h3>
+      <pre>{{ last_earnings or {} }}</pre>
+    </div>
+  </div>
+</section>
+{% endblock %}

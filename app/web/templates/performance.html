@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>Performanță semnal (backtest)</h2>
+    <div class="section-sub">Randamentul prețului după ce a fost generat scorul — răspunde la „scorul prezice ceva?"</div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
+      <strong>Orizont:</strong>
+      <a class="nav-link" href="/performance?horizon=7"{% if horizon == 7 %} style="text-decoration:underline;"{% endif %}>+7 zile</a>
+      <a class="nav-link" href="/performance?horizon=30"{% if horizon == 30 %} style="text-decoration:underline;"{% endif %}>+30 zile</a>
+      <span style="margin-left:auto; opacity:.7;">
+        {{ perf.total_outcomes }} rezultate evaluate · {{ perf.pending_count }} în așteptare
+      </span>
+    </div>
+  </div>
+
+  {% if perf.total_outcomes == 0 %}
+  <div class="card">
+    <p>Încă nu există rezultate maturate pentru orizontul de {{ horizon }} zile.</p>
+    <p style="opacity:.75;">
+      Sistemul capturează zilnic scorurile + prețul de intrare, apoi calculează randamentul după
+      {{ horizon }} zile. Va trebui să ruleze cel puțin {{ horizon }} zile (sau declanșează manual
+      <code>POST /admin/backtest/now</code> după ce ai date istorice).
+    </p>
+  </div>
+  {% else %}
+
+  <div class="overview-grid">
+    <div class="card">
+      <h3>Randament mediu</h3>
+      <p style="font-size:1.6rem; margin:0;">{{ "%.2f"|format(perf.overall.avg) }}%</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">median {{ "%.2f"|format(perf.overall.median) }}%</p>
+    </div>
+    <div class="card">
+      <h3>Hit rate</h3>
+      <p style="font-size:1.6rem; margin:0;">{{ "%.1f"|format(perf.overall.hit_rate) }}%</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">% randamente pozitive</p>
+    </div>
+    <div class="card">
+      <h3>Randament în exces (vs SPY)</h3>
+      <p style="font-size:1.6rem; margin:0;">
+        {% if perf.overall.avg_excess is not none %}{{ "%.2f"|format(perf.overall.avg_excess) }}%{% else %}—{% endif %}
+      </p>
+      <p style="opacity:.7; margin:.2rem 0 0;">peste piață</p>
+    </div>
+    <div class="card">
+      <h3>Eșantion</h3>
+      <p style="font-size:1.6rem; margin:0;">{{ perf.overall.count }}</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">semnale evaluate</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Corelație scor → randament (Spearman)</h3>
+    <p style="opacity:.7; margin-top:0;">
+      &gt;0 = scor mai mare prezice randament mai mare. Aproape de 0 = fără putere predictivă.
+      Coloanele pe componente arată ce parte din scor merită ponderată mai mult.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Total</th><th>Trend</th><th>Sentiment</th><th>Fundamental</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}
+          {% set c = perf.correlations[key] %}
+          <td{% if c is not none and c > 0.1 %} style="color:#16a34a; font-weight:600;"{% elif c is not none and c < -0.1 %} style="color:#dc2626; font-weight:600;"{% endif %}>
+            {% if c is not none %}{{ "%.3f"|format(c) }}{% else %}—{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Randament pe quartile de scor</h3>
+    <p style="opacity:.7; margin-top:0;">
+      Dacă scorul funcționează, Q4 (scor mare) ar trebui să bată Q1 (scor mic).
+    </p>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Bucket</th><th>Interval scor</th><th>Randament mediu</th>
+          <th>Exces vs SPY</th><th>Hit rate</th><th>N</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in perf.buckets %}
+        <tr>
+          <td><strong>{{ b.bucket }}</strong></td>
+          <td>{{ b.score_min }} – {{ b.score_max }}</td>
+          <td{% if b.avg_return is not none and b.avg_return > 0 %} style="color:#16a34a;"{% elif b.avg_return is not none and b.avg_return < 0 %} style="color:#dc2626;"{% endif %}>
+            {{ "%.2f"|format(b.avg_return) }}%
+          </td>
+          <td>{% if b.avg_excess is not none %}{{ "%.2f"|format(b.avg_excess) }}%{% else %}—{% endif %}</td>
+          <td>{{ "%.1f"|format(b.hit_rate) }}%</td>
+          <td>{{ b.count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

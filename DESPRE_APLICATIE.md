@@ -140,8 +140,17 @@ apar acțiunile discutate, ordonate după fundamentale. Dacă `.env` fixează al
 |---|---|---|
 | `exchange` | `NYSE:IBM` | acceptat după validare |
 | `cashtag` | `$NVDA`, `$f` | acceptat după validare (și 1 literă, și litere mici) |
-| `plain` | `NVDA` | doar dacă nu e acronim/cuvânt ambiguu (NOW, ALL, IRA, EV, DYOR, CAPE, WISH…; „SI” = short interest); simbolurile din 2 litere doar pentru companii > $10B; ETF-urile doar dacă sunt populare (SPY, VTI, SCHD…) |
+| `plain` | `NVDA` | doar dacă nu e acronim/cuvânt ambiguu (NOW, ALL, IRA, EV, DYOR, CAPE, WISH…; „SI” = short interest; SBC = compensare în acțiuni; ES = futures; BYD, CATL = companiile chineze; BNY = banca, cu tickerul BK); „MA” nu după un număr / „day” / „the” (media mobilă); „CL” nu înainte de „A/B/C” (clasa de acțiuni); simbolurile din 2 litere doar pentru companii > $10B; ETF-urile doar dacă sunt populare (SPY, VTI, SCHD…) |
 | `shout` | `WHY I'M BUYING NVDA` | majuscule într-o frază „strigată": doar tickere deja confirmate, fără apel de rețea |
+
+Un sufix de bursă străină (`$WES.AX`, `RRU.DE`, `SHOP.TO`) nu e tickerul american; o literă după punct e clasa
+(`BRK.B`). O contracție după cashtag (`$py'd` = paid) e cuvânt; posesivul (`$NVDA's`) rămâne.
+
+**Precizia măsurată** (TKR-03): `eval/ticker_precision.jsonl` are 200 de mențiuni acceptate de aplicație
+(16–23.11, alese pe tipuri) etichetate manual. Erau corecte 94,6% (ponderat: majusculele simple sunt ~90% din
+mențiuni). Regulile de mai sus au venit din cele 12 greșeli; pe același set ajung la 99,9%, fără niciun ticker real
+pierdut — o cifră optimistă, pentru că regulile vin din aceste exemple. `python -m app.cli ticker-precision` reface
+măsurătoarea după orice schimbare de reguli; un test o verifică la fiecare rulare.
 
 **Validare** (yfinance, cache în tabela `tickers`): EQUITY sau ETF, bursă americană majoră
 (NYSE, Nasdaq, NYSE American, Arca, Cboe), preț ≥ $0.50, market cap ≥ $50M.

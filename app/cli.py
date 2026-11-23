@@ -8,6 +8,7 @@ Exemple:
     python -m app.cli show-config
     python -m app.cli quality          # cifre verzi / albastre / roșii pe setul de referință (fără rețea)
     python -m app.cli reddit-history   # importul istoric Arctic Shift (2 ani de titluri) + prețuri + backtest
+    python -m app.cli ticker-precision # precizia extragerii tickerelor pe setul etichetat (TKR-03, fără rețea)
 """
 
 from __future__ import annotations
@@ -20,6 +21,24 @@ from app.core.config import get_settings
 from app.db.session import SessionLocal, init_db
 from app.services.ticker_validator import revalidate_tickers
 from app.tasks.jobs import JOBS, run_job
+
+
+def print_ticker_precision() -> None:
+    """TKR-03: the extraction rules on the hand-labelled mentions (eval/ticker_precision.jsonl)."""
+    from app.services import ticker_precision as tp
+
+    result = tp.report(get_settings().ticker_exclusions_set)
+    pct = lambda v: "-" if v is None else f"{v:.1%}"  # noqa: E731
+    print(f"{'kind':<10}{'n':>5}{'labelled ok':>13}{'now':>8}{'kept':>8}")
+    for kind, v in result["per_kind"].items():
+        print(f"{kind:<10}{v['n']:>5}{pct(v['before']):>13}{pct(v['now']):>8}{pct(v['kept']):>8}")
+    print()
+    print(f"weighted by how common each kind is: {pct(result['before'])} as labelled, {pct(result['now'])} with the "
+          f"current rules (target {result['target']:.0%}); real tickers kept: {pct(result['kept'])}")
+    for title, rows in (("no longer extracted (wrong before):", result["rejected_false"]),
+                        ("REAL TICKERS LOST:", result["lost_true"])):
+        if rows:
+            print(title, ", ".join(f"#{r['n']} {r['symbol']}" for r in rows))
 
 
 def print_quality(symbols: list[str]) -> None:
@@ -97,6 +116,7 @@ def main() -> None:
     sub.add_parser("show-config", help="Afișează configurarea (fără secrete)")
     qual = sub.add_parser("quality", help="Calitatea rapoartelor salvate pe setul de referință (Q-01), fără rețea")
     qual.add_argument("symbols", nargs="*", help="Alte tickere decât setul de referință")
+    sub.add_parser("ticker-precision", help="Precizia extragerii tickerelor pe mențiunile etichetate (TKR-03)")
     hist = sub.add_parser("reddit-history", help="Import istoric din arhiva Arctic Shift (titluri de postări), apoi "
                                                  "prețurile zilnice și backtestul istoric")
     hist.add_argument("--since", default=None, help="Prima zi (implicit: acum 2 ani)")
@@ -106,6 +126,9 @@ def main() -> None:
     hist.add_argument("--skip-prices", action="store_true", help="Fără descărcarea prețurilor")
     args = parser.parse_args()
 
+    if args.command == "ticker-precision":
+        print_ticker_precision()
+        return
     if args.command == "show-config":
         data = get_settings().model_dump()
         for key in ("GEMINI_API_KEY", "REDDIT_CLIENT_SECRET"):

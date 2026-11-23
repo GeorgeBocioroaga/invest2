@@ -255,7 +255,7 @@ ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de
 
 ### 6.7 Teste
 
-333 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
+345 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
 - yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
 - `conftest.py` oprește cercetarea web și detectarea modelului local.
 

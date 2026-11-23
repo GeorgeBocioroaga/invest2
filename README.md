@@ -155,6 +155,7 @@ app/
     reddit_arctic.py      sursa Reddit implicită: postările noi și comentariile din arhiva Arctic Shift
     reddit_ingest.py      orchestrare ingestie pe moduri
     ticker_extractor.py   extragere simboluri ($cashtag / bursă / majuscule)
+    ticker_precision.py   precizia extragerii pe mențiunile etichetate (TKR-03)
     ticker_validator.py   validare yfinance + cache în tabela tickers
     sentiment.py          VADER + lexicon WSB, mediat cu FinTwitBERT (local, CPU); sentiment per ticker
     aggregations.py       mențiuni + agregate zilnice
@@ -208,6 +209,7 @@ app/
   web/static/js/shell.js  starea datelor din meniul lateral, meniul pe telefon, scurtăturile g + literă
   web/routes/             câte un router pe pagină + admin
 alembic/                  migrări schemă
+eval/                     seturi etichetate manual: ticker_precision.jsonl (200 de mențiuni, TKR-03)
 scripts/                  start_invest2.ps1 / stop_invest2.ps1 (pornire ascunsă + browser / oprire),
                           arctic_import.py + after_arctic_import.ps1 (importul istoric în fundal, apoi backtestul),
                           create_desktop_shortcut.ps1 (iconița de pe desktop), make_icon.py (iconița),

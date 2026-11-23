@@ -87,6 +87,9 @@ AMBIGUOUS_WORDS = {
     "NY", "SF", "TX", "CA", "FL", "NIM", "MSR", "FWD", "DYOR", "CAPE", "GLP", "ICE",
     "NXP", "IMC", "DTC", "RSU", "ESPP", "ROTH", "HYSA", "NII", "ARR", "TTM", "NTM",
     "BPS", "CPA", "MBA", "PHD", "USPS", "NASA", "UBI", "DOD", "DOE", "SPX", "NDX", "VIX",
+    # TKR-03 (eval/ticker_precision.jsonl): SBC = stock-based compensation, ES = the E-mini S&P futures, BYD and
+    # CATL = the Chinese companies (not Boyd Gaming / a US listing), BNY = the bank, whose ticker is BK
+    "SBC", "ES", "BYD", "CATL", "BNY",
 }
 
 # ETF-uri populare acceptate și fără $. Restul ETF-urilor (care au simboluri scurte
@@ -112,13 +115,30 @@ CASHTAG_EXCLUSIONS = {
     "A", "I",  # prea des greșeli de tastare; $F, $T, $C etc. rămân valide
     "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "CNH",
     "BTC", "ETH", "XRP", "SOL", "DOT", "ADA", "DOGE", "SHIB", "USDT", "USDC",
+    "XXX",  # "$xxx per year": a placeholder amount
 }
 
 _EXCHANGE_RE = re.compile(
     r"\b(?:" + "|".join(EXCHANGE_PREFIXES) + r")\s*[:\-]\s*([A-Za-z]{1,5}(?:\.[A-Za-z])?)\b"
 )
-_CASHTAG_RE = re.compile(r"(?<![\w$])\$([A-Za-z]{1,5}(?:\.[A-Za-z])?)\b")
-_PLAIN_RE = re.compile(r"(?<![\w$])([A-Z]{2,5}(?:\.[A-Z])?)\b")
+# A suffix of two or more letters is a foreign listing ($WES.AX, RRU.DE, SHOP.TO): not the US ticker; one letter is a
+# share class (BRK.B). A contraction after a cashtag ("$py'd" = paid) is a word; the possessive ($NVDA's) is kept.
+_FOREIGN_SUFFIX = r"(?!\.[A-Za-z]{2,})"
+_CASHTAG_RE = re.compile(r"(?<![\w$])\$([A-Za-z]{1,5}(?:\.[A-Za-z])?)\b" + _FOREIGN_SUFFIX + r"(?![’'][a-rt-z])")
+_PLAIN_RE = re.compile(r"(?<![\w$.])([A-Z]{2,5}(?:\.[A-Z])?)\b" + _FOREIGN_SUFFIX)  # not ".AX" in "$WES.AX"
+# Plain capitals that are a ticker only outside these contexts: "the 50-day MA" (moving average), "CL A" (share class)
+_NOT_A_TICKER = {
+    "MA": (re.compile(r"(?:\d|\bday|\bweek|\bhour|\bthe|\bits|\bEMA|\bSMA)\s*-?\s*$", re.IGNORECASE), None),
+    "CL": (None, re.compile(r"^\s+[A-C]\b")),
+}
+
+
+def _in_context_not_a_ticker(symbol: str, before: str, after: str) -> bool:
+    rule = _NOT_A_TICKER.get(symbol)
+    if rule is None:
+        return False
+    prefix, suffix = rule
+    return bool((prefix and prefix.search(before[-20:])) or (suffix and suffix.search(after[:6])))
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD_RE = re.compile(r"[A-Za-z]{2,}")
 
@@ -189,6 +209,8 @@ def extract_tickers(text: str, extra_exclusions: Iterable[str] | None = None) ->
             if symbol in explicit:
                 continue
             if symbol in exclusions or symbol in AMBIGUOUS_WORDS:
+                continue
+            if _in_context_not_a_ticker(symbol, sentence[:m.start()], sentence[m.end():]):
                 continue
             base = max(start, 0)
             _add(symbol, kind, base + m.start(1), base + m.end(1))

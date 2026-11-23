@@ -1,0 +1,119 @@
+"""Știri despre o companie din feed-uri RSS publice (titlu + link + sursă).
+
+- Google News RSS: agregă Reuters, Bloomberg, CNBC, WSJ, FT etc. (doar titluri și linkuri;
+  conținutul articolelor nu se descarcă — multe au paywall și interzic extragerea automată).
+- Yahoo Finance RSS per ticker.
+Sursele majore sunt puse primele; duplicatele (același titlu) sunt eliminate.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import quote_plus
+
+import httpx
+
+from app.services.rss_news import GOOGLE_NEWS_URL, YAHOO_URL, parse_google_news, parse_yahoo  # noqa: F401
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "invest2/1.0 (personal research app)"
+
+# Nivel 1: publicații financiare de referință; nivel 2: alte surse financiare cunoscute
+TIER_1 = {
+    "reuters", "bloomberg", "the wall street journal", "wsj", "financial times", "ft", "cnbc",
+    "barron's", "barrons", "marketwatch", "associated press", "ap news", "the information",
+    "the economist", "nikkei asia",
+}
+TIER_2 = {
+    "yahoo finance", "investor's business daily", "forbes", "fortune", "business insider",
+    "seeking alpha", "morningstar", "zacks", "the motley fool", "motley fool", "benzinga",
+    "tipranks", "nasdaq", "investing.com", "fox business", "axios", "techcrunch", "the verge",
+    "digitimes", "electronics weekly", "eetimes", "tom's hardware", "semafor",
+}
+
+
+
+def source_tier(source: str | None) -> int:
+    name = (source or "").strip().lower()
+    if name in TIER_1 or any(name.startswith(t) for t in ("reuters", "bloomberg", "cnbc")):
+        return 1
+    if name in TIER_2:
+        return 2
+    return 3
+
+
+def _short_company_name(name: str | None) -> str:
+    if not name:
+        return ""
+    cleaned = re.sub(r"[,.]?\s+(Inc|Corp|Corporation|Ltd|Limited|plc|N\.V|S\.A|Holdings?|Company|Co|Group)\b.*$",
+                     "", name, flags=re.IGNORECASE)
+    return cleaned.strip(" ,.")
+
+
+_TITLE_WORD_RE = re.compile(r"[a-z0-9]+")
+_TITLE_STOP = {"the", "and", "for", "with", "from", "that", "this", "its", "are", "was", "has", "have", "will",
+               "into", "after", "over", "amid", "says", "said", "stock", "stocks", "share", "shares", "inc", "corp"}
+NEAR_DUPLICATE = 0.6  # titles sharing this much of their words tell the same story
+
+
+def _title_words(title: str) -> set[str]:
+    """The words of a title, without a trailing "s" ("rises" = "rise") and without filler words."""
+    words = {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in _TITLE_WORD_RE.findall(title.lower())}
+    return {w for w in words if len(w) > 2 and w not in _TITLE_STOP}
+
+
+def _same_story(a: set[str], b: set[str]) -> bool:
+    if not a or not b:
+        return False
+    return len(a & b) / len(a | b) >= NEAR_DUPLICATE
+
+
+def rank_news(items: list[dict[str, Any]], limit: int = 25) -> list[dict[str, Any]]:
+    """The newest first, major sources first on the same day; an exact title repeat and the same story told by
+    several outlets (titles with mostly the same words) are kept once: the best-ranked telling."""
+    seen: set[str] = set()
+    unique = []
+    for item in items:
+        key = re.sub(r"\W+", " ", item["title"].lower()).strip()[:90]
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        unique.append({**item, "tier": source_tier(item.get("source"))})
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    # cele mai noi primele, apoi sursele majore câștigă la aceeași zi
+    unique.sort(key=lambda i: ((i["published"] or epoch).date(), -i["tier"], i["published"] or epoch), reverse=True)
+    major = [i for i in unique if i["tier"] <= 2]
+    other = [i for i in unique if i["tier"] > 2]
+    kept: list[dict[str, Any]] = []
+    kept_words: list[set[str]] = []
+    for item in major + other:
+        words = _title_words(item["title"])
+        if any(_same_story(words, other_words) for other_words in kept_words):
+            continue
+        kept.append(item)
+        kept_words.append(words)
+    return kept[:limit]
+
+
+def fetch_news(symbol: str, company_name: str | None, days: int = 14, limit: int = 25) -> list[dict[str, Any]]:
+    short_name = _short_company_name(company_name)
+    query = f'("{short_name}" OR {symbol}) stock when:{days}d' if short_name else f"{symbol} stock when:{days}d"
+    items: list[dict[str, Any]] = []
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=15, follow_redirects=True) as client:
+        for url, parser in (
+            (GOOGLE_NEWS_URL.format(query=quote_plus(query)), parse_google_news),
+            (YAHOO_URL.format(symbol=quote_plus(symbol)), parse_yahoo),
+        ):
+            try:
+                response = client.get(url)
+                if response.status_code == 200:
+                    items.extend(parser(response.text))
+                else:
+                    logger.warning("news_feed_status", extra={"url": url, "status": response.status_code})
+            except httpx.HTTPError as exc:
+                logger.warning("news_feed_failed", extra={"url": url, "error": str(exc)})
+    return rank_news(items, limit)

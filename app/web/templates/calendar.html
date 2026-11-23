@@ -3,24 +3,24 @@
 {% block content %}
 <section class="section" x-data="calendarData()">
   <div class="section-header">
-    <h2>Calendar</h2>
-    <div class="section-sub">Earnings pentru watchlist</div>
+    <h2>{{ _("Calendar") }}</h2>
+    <div class="section-sub">{{ _("Earnings for the watchlist") }}</div>
   </div>
 
   <div class="calendar-nav">
-    <a class="btn ghost" href="/calendar?month={{ prev_month }}">Prev</a>
+    <a class="btn ghost" href="/calendar?month={{ prev_month }}">{{ _("Prev") }}</a>
     <div class="calendar-title">{{ current.strftime('%B %Y') }}</div>
-    <a class="btn ghost" href="/calendar?month={{ next_month }}">Next</a>
+    <a class="btn ghost" href="/calendar?month={{ next_month }}">{{ _("Next") }}</a>
   </div>
 
   <div class="calendar-grid">
-    <div class="calendar-header">Mon</div>
-    <div class="calendar-header">Tue</div>
-    <div class="calendar-header">Wed</div>
-    <div class="calendar-header">Thu</div>
-    <div class="calendar-header">Fri</div>
-    <div class="calendar-header">Sat</div>
-    <div class="calendar-header">Sun</div>
+    <div class="calendar-header">{{ _("Mon") }}</div>
+    <div class="calendar-header">{{ _("Tue") }}</div>
+    <div class="calendar-header">{{ _("Wed") }}</div>
+    <div class="calendar-header">{{ _("Thu") }}</div>
+    <div class="calendar-header">{{ _("Fri") }}</div>
+    <div class="calendar-header">{{ _("Sat") }}</div>
+    <div class="calendar-header">{{ _("Sun") }}</div>
 
     {% for week in weeks %}
       {% for day in week %}
@@ -40,18 +40,19 @@
   </div>
 
   <div class="card" x-show="selectedDay">
-    <h3>Events for <span x-text="selectedDay"></span></h3>
+    {% set selected_day %}<span x-text="selectedDay"></span>{% endset %}
+    <h3>{{ _m("Events for %(day)s", day=selected_day) }}</h3>
     <template x-if="selectedEvents.length === 0">
-      <div class="empty">No earnings events.</div>
+      <div class="empty">{{ _("No earnings events.") }}</div>
     </template>
     <template x-for="event in selectedEvents" :key="event.symbol">
       <div class="calendar-event">
         <div class="mono"><a :href="'/ticker/' + event.symbol" x-text="event.symbol"></a></div>
-        <div>EPS est: <span x-text="event.eps_estimate ?? 'N/A'"></span></div>
-        <div>EPS rep: <span x-text="event.eps_reported ?? 'N/A'"></span></div>
-        <div>Revenue est: <span x-text="event.revenue_estimate ?? 'N/A'"></span></div>
-        <div>Revenue rep: <span x-text="event.revenue_reported ?? 'N/A'"></span></div>
-        <div class="muted">Forecast: <span x-text="event.forecast?.recommendation_key ?? 'N/A'"></span></div>
+        <div>{{ _("EPS est:") }} <span x-text="event.eps_estimate ?? text.na"></span></div>
+        <div>{{ _("EPS rep:") }} <span x-text="event.eps_reported ?? text.na"></span></div>
+        <div>{{ _("Revenue est:") }} <span x-text="event.revenue_estimate ?? text.na"></span></div>
+        <div>{{ _("Revenue rep:") }} <span x-text="event.revenue_reported ?? text.na"></span></div>
+        <div class="muted">{{ _("Forecast:") }} <span x-text="event.forecast?.recommendation_key ?? text.na"></span></div>
       </div>
     </template>
   </div>
@@ -59,11 +60,13 @@
 
 <script>
   const eventsByDate = {{ events_by_date | safe }};
+  const calendarText = {{ {"na": _("N/A")}|tojson }};
 
   function calendarData() {
     return {
       selectedDay: null,
       eventsByDate,
+      text: calendarText,
       get selectedEvents() {
         return this.eventsByDate[this.selectedDay] || [];
       },

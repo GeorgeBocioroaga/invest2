@@ -1,0 +1,6 @@
+{# The "hype risk" warning (SCR-07): why a ticker is flagged, as a tooltip. #}
+{% macro hype_title(h) -%}
+{% if h.spike_ratio %}{{ _("Attention spike: %(ratio)s× the daily average of mentions", ratio=h.spike_ratio) }}{% else %}{{ _("Attention spike") }}{% endif %}
+{%- if 'small_cap' in h.reasons %} · {{ _("small company (under $10B)") }}{% endif %}
+{%- if 'run_up' in h.reasons %} · {{ _("price up %(pct)s%% in the last 5–20 days", pct=h.run_up_pct) }}{% endif %} · {{ _("Studies find such spikes are often followed by drops over the next weeks.") }}
+{%- endmacro %}

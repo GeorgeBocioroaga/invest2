@@ -9,69 +9,164 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False)
+    """Configurare statică din .env.
+
+    Valorile care se pot modifica din UI (ponderi scoring, prag microcap, sortări
+    Reddit) au doar valoarea implicită aici; valoarea efectivă se citește prin
+    `app.services.runtime_settings`, care suprascrie din tabela `settings_kv`.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
 
     APP_NAME: str = "Invest2"
+    # Interface and report language: en (primary) or ro; each visitor can switch it from the header
+    DEFAULT_LANGUAGE: str = "en"
     ENV: str = "dev"
     LOG_LEVEL: str = "INFO"
 
     DATABASE_URL: str = "sqlite:///./data/app.db"
     AUTO_CREATE_DB: bool = True
 
+    # ── Scheduler ────────────────────────────────────────────────────────────
     SCHEDULER_ENABLED: bool = True
     INGEST_INTERVAL_MIN: int = 30
+    RANKING_INTERVAL_MIN: int = 60
+    FUNDAMENTALS_INTERVAL_HOURS: int = 24
+    EARNINGS_INTERVAL_HOURS: int = 24
+    BACKTEST_INTERVAL_HOURS: int = 24
+    # Daily copy of the database (VACUUM INTO) in BACKUP_DIR; the newest BACKUP_KEEP automatic copies are kept
+    BACKUP_DIR: str = "data/backups"
+    BACKUP_KEEP: int = 7
 
+    # ── Reddit ───────────────────────────────────────────────────────────────
     SUBREDDITS: str = "wallstreetbets,stocks,investing,valueinvesting"
-    REDDIT_LISTING: str = "hot"
+    # auto = OAuth if REDDIT_CLIENT_ID/SECRET are set, otherwise the Arctic Shift archive (arctic).
+    # Other values: oauth | arctic | public_json | rss. The /settings page can override it (stored in the database).
+    REDDIT_MODE: str = "auto"
+    REDDIT_LISTING: str = "hot,new"
     REDDIT_TOP_TIME: str = "day"
-    REDDIT_LIMIT: int = 50
+    REDDIT_LIMIT: int = 100
     REDDIT_MAX_PAGES: int = 2
-    REDDIT_MODE: str = "public_json"
     REDDIT_BASE_URL: str = "https://www.reddit.com"
-    REDDIT_USER_AGENT: str = "invest2-mvp (public json)"
+    REDDIT_OAUTH_BASE_URL: str = "https://oauth.reddit.com"
+    REDDIT_USER_AGENT: str = "invest2/1.0 (personal research app)"
+    REDDIT_CLIENT_ID: str = ""
+    REDDIT_CLIENT_SECRET: str = ""
     REDDIT_TIMEOUT_SEC: int = 15
+    # ApeWisdom (decision D2): mentions of each ticker across the stock subreddits in the past 24 hours, counts only
+    APEWISDOM_ENABLED: bool = True
+    APEWISDOM_FILTER: str = "all-stocks"  # all-stocks / wallstreetbets / stocks / investing / options …
+    APEWISDOM_PAGES: int = 2  # 100 tickers per page, most mentioned first
+    APEWISDOM_VALIDATE_PER_RUN: int = 15  # new symbols checked with yfinance per run
+    APEWISDOM_TOP_RANK: int = 100  # tickers ranked this high become candidates for the ranking
+    APEWISDOM_TREND_SCALE: int = 2000  # ApeWisdom mentions in 7 days that give a trend score of 100 (log scale)
     REDDIT_MIN_DELAY_SECONDS: float = 1.2
+    # Feed-urile neautentificate sunt limitate la ~10 cereri/minut
+    REDDIT_RSS_MIN_DELAY_SECONDS: float = 6.5
     REDDIT_MAX_RETRIES: int = 2
     REDDIT_BACKOFF_BASE_SECONDS: int = 2
     REDDIT_BACKOFF_MAX_SECONDS: int = 30
     REDDIT_MAX_REQUESTS_PER_MIN: int = 60
-    STORE_SELFTEXT: bool = False
-
-    JOB_REDDIT_ENABLED: bool = True
-    JOB_REDDIT_INTERVAL_MINUTES: int = 10
-    JOB_FINANCE_ENABLED: bool = True
-    JOB_FINANCE_INTERVAL_MINUTES: int = 60
-
-    FUNDAMENTALS_INTERVAL_HOURS: int = 24
-    EARNINGS_INTERVAL_HOURS: int = 24
-    RANKING_INTERVAL_MIN: int = 60
-    BACKTEST_INTERVAL_HOURS: int = 24
+    # Câte postări (cele mai comentate) per subreddit primesc fetch de comentarii în modul OAuth
+    REDDIT_COMMENT_POSTS_PER_SUB: int = 5
+    REDDIT_COMMENTS_PER_POST: int = 100
+    STORE_SELFTEXT: bool = True
+    # Arctic Shift live (reddit_arctic.py): Reddit posts and comments from the archive, in place of the blocked feeds
+    ARCTIC_BACKFILL_DAYS: int = 7  # the first run reads the posts of the past week (the window of the Reddit score)
+    ARCTIC_POST_PAGES: int = 40  # pages of 100 posts, per subreddit and run
+    ARCTIC_COMMENT_HOURS: int = 24
+    ARCTIC_COMMENT_PAGES: int = 3  # the newest 300 comments per subreddit and run
+    ARCTIC_OVERLAP_MINUTES: int = 60  # re-read each run, for rows that reach the archive late
+    ARCTIC_SCORE_MIN_AGE_HOURS: float = 12  # votes captured sooner after posting (almost always 0-1) are not kept
 
     METRICS_ENABLED: bool = True
 
+    # ── AI ───────────────────────────────────────────────────────────────────
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    # Model pentru analiza de companie (cu Google Search); gol = GEMINI_MODEL
+    GEMINI_RESEARCH_MODEL: str = ""
 
-    TICKER_EXCLUSIONS: str = "US,USA,YOLO,CEO,CFO,AI,DD,ETF,IPO,ATH,USD,SEC,FED"
+    # ── Model local (LM Studio, API compatibil OpenAI) pentru raportul de analist ──
+    # auto = modelul încărcat în LM Studio dacă serverul răspunde, altfel Gemini; local = doar local; gemini = doar Gemini
+    REPORT_PROVIDER: str = "auto"
+    LOCAL_LLM_URL: str = "http://localhost:1234"
+    # gol = modelul de chat încărcat în LM Studio; altfel id-ul lui (ex. qwen/qwen3.8-27b), folosit doar dacă e încărcat
+    LOCAL_LLM_MODEL: str = ""
+    # What the "Start the local model" button loads (lms load <key>), and with what context (thinking needs 32768)
+    LOCAL_LLM_LOAD_MODEL: str = "qwen/qwen3.8-27b"
+    LOCAL_LLM_CONTEXT: int = 32768
+    # medium = „gândește" înainte (pe AVGO: 46 de cifre verificate vs. 24, dar ~20 min în loc de ~6; cere context 32768);
+    # none = răspunde direct; low / high = mai puțină / mai multă gândire
+    LOCAL_LLM_REASONING: str = "medium"
+    # secunde; un model de 27B care nu încape complet pe placa video scrie ~5 token/s (cu gândire: 20+ minute)
+    LOCAL_LLM_TIMEOUT: int = 3600
+    # Modelul local caută singur pe internet înainte de raport (căutare web/știri + citirea paginilor, fără cheie)
+    LOCAL_LLM_WEB: bool = True
+    LOCAL_LLM_WEB_MAX_CALLS: int = 6
+    # Pages read by the local model are cached on disk this many days (0 = no cache); refusals for a day
+    PAGE_CACHE_DIR: str = "data/cache/pages"
+    PAGE_CACHE_DAYS: float = 7.0
+    # After the check, one short call rewrites the sentences with unverified figures: local = only the local
+    # model's reports (no Gemini request spent), all = also Gemini (1 request of the daily limit), off
+    REPORT_REPAIR: str = "local"
+    # „Gândirea" la alegerea căutărilor și la scrierea notelor (raportul folosește LOCAL_LLM_REASONING)
+    LOCAL_LLM_RESEARCH_REASONING: str = "low"
+    # The answer is read as it is written: progress, tokens/s, cancel (closing the stream stops LM Studio)
+    LOCAL_LLM_STREAM: bool = True
+    # seconds without any new token before a call counts as stuck (prompt processing alone can take minutes)
+    LOCAL_LLM_READ_TIMEOUT: int = 900
 
-    SCORE_WEIGHT_TREND: float = 0.4
-    SCORE_WEIGHT_SENTIMENT: float = 0.3
-    SCORE_WEIGHT_FUNDAMENTAL: float = 0.3
+    # ── Background analysis runs (time budgets per stage, decision D1 c) ─────
+    # minutes for the local model's web research; when it runs out the report is written with what was found
+    ANALYSIS_WEB_BUDGET_MIN: int = 20
+    # minutes for writing the local report; when it runs out the partial answer is kept if usable
+    ANALYSIS_REPORT_BUDGET_MIN: int = 90
+    # minutes for the whole run (all stages); 0 = no global limit
+    ANALYSIS_TOTAL_BUDGET_MIN: int = 150
+    # Gemini free tier: requests per day (Pacific time); the counter blocks new calls at the limit; 0 = no limit
+    GEMINI_DAILY_LIMIT: int = 20
+
+    # ── Analiză companie (/analiza) ──────────────────────────────────────────
+    # SEC EDGAR cere un email de contact în User-Agent; gol = fără date SEC
+    SEC_CONTACT_EMAIL: str = ""
+    ANALYSIS_CACHE_HOURS: int = 24
+    # Cercetarea web Gemini (consens istoric, KPI de sector, profil) se refolosește cât timp nu s-a raportat
+    # alt trimestru, dar cel mult atâtea zile; 0 = caută din nou la fiecare generare
+    ANALYSIS_RESEARCH_CACHE_DAYS: int = 30
+
+    # ── NLP ──────────────────────────────────────────────────────────────────
+    TICKER_EXCLUSIONS: str = ""
+    WSB_LEXICON_ENABLED: bool = True
+    # "ensemble" = media VADER + FinTwitBERT (poziția bullish/bearish, local pe CPU); "vader" = doar VADER.
+    # Fără torch/transformers instalate, "ensemble" revine automat la VADER.
+    SENTIMENT_MODEL: str = "ensemble"
+    SENTIMENT_HF_MODEL: str = "StephanAkkerman/FinTwitBERT-sentiment"
+
+    # ── Scoring (valori implicite; suprascrise din /settings) ───────────────
+    # The Reddit trend is not rewarded until it proves itself (SCR-07): studies find attention spikes are followed by
+    # negative returns over 1–20 days, and the app's own backtest has too few dates to say otherwise. Spikes are
+    # shown as a "hype risk" warning instead. Sentiment keeps a small weight (accuracy on Reddit text tops out ~69%).
+    SCORE_WEIGHT_TREND: float = 0.0
+    SCORE_WEIGHT_SENTIMENT: float = 0.05
+    SCORE_WEIGHT_FUNDAMENTAL: float = 0.95
     LOW_MENTIONS_THRESHOLD: int = 5
     PENALTY_LOW_MENTIONS: float = 10.0
     MICROCAP_THRESHOLD: float = 2_000_000_000
     PENALTY_MICROCAP: float = 10.0
     MICROCAP_PENALTY_ENABLED: bool = True
-
-    # NOU (2026-06): tratarea acțiunilor fără date analyst (Future Score gol/parțial).
-    # În loc ca Future Score = 0 să îngroape acțiunea (70% din scor pierdut),
-    # ponderile se redistribuie automat spre semnalul Reddit, iar lipsa datelor
-    # se reflectă printr-o penalizare proporțională cu acoperirea lipsă.
+    # Acțiunile fără date analyst: ponderea Future se redistribuie spre Reddit,
+    # iar lipsa datelor se penalizează proporțional cu acoperirea lipsă.
     PENALTY_LOW_DATA: float = 8.0
     LOW_DATA_PENALTY_ENABLED: bool = True
 
-    # NOU (2026-06): lexicon financiar WSB pentru VADER (tendies, bagholder, mooning...).
-    # Îmbunătățește sentimentul pe limbajul specific subreddit-urilor de investiții.
-    WSB_LEXICON_ENABLED: bool = True
+    # Câte zile în urmă contează o mențiune pentru ranking
+    RANKING_LOOKBACK_DAYS: int = 7
 
     @property
     def subreddits_list(self) -> list[str]:
@@ -80,6 +175,21 @@ class Settings(BaseSettings):
     @property
     def ticker_exclusions_set(self) -> set[str]:
         return {s.strip().upper() for s in self.TICKER_EXCLUSIONS.split(",") if s.strip()}
+
+    @property
+    def reddit_oauth_configured(self) -> bool:
+        return bool(self.REDDIT_CLIENT_ID and self.REDDIT_CLIENT_SECRET)
+
+    @property
+    def effective_reddit_mode(self) -> str:
+        mode = (self.REDDIT_MODE or "auto").strip().lower()
+        if mode == "rss_fallback":  # denumire veche
+            return "rss"
+        if mode == "auto":
+            return "oauth" if self.reddit_oauth_configured else "arctic"
+        if mode == "oauth" and not self.reddit_oauth_configured:
+            return "arctic"
+        return mode
 
 
 @lru_cache

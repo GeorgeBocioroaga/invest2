@@ -1,42 +1,85 @@
 <!doctype html>
-<html lang="ro">
+<html lang="{{ current_lang() }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ title or "Invest2" }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}">
+    <title>{{ title or "invest2" }}</title>
+    <link rel="icon" href="{{ url_for('static', path='img/invest2.ico') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v={{ static_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/console.css') }}?v={{ static_version }}">
     <script src="https://unpkg.com/htmx.org@1.9.12"></script>
     <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
   </head>
   <body>
-    <header class="site-header">
-      <div class="brand">
-        <span class="brand-mark">INV2</span>
-        <div>
-          <div class="brand-title">Invest2</div>
-          <div class="brand-sub">Reddit sentiment tracker</div>
+    {% set path = request.url.path %}
+    {% set nav = [
+      ("/", _("Ranking"), "G R"),
+      ("/analiza", _("Analysis"), "G A"),
+      ("/performance", _("Performance"), "G P"),
+      ("/watchlist", _("Watchlist"), "G W"),
+      ("/calendar", _("Calendar"), ""),
+      ("/settings", _("Settings"), ""),
+      ("/admin/status", _("Status"), ""),
+    ] %}
+    <div class="shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="/"><span class="brand-mark">i2</span>invest2</a>
+        <button class="btn ghost menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" id="menu-toggle">{{ _("Menu") }}</button>
+        <nav class="side-nav" aria-label="{{ _('Pages') }}">
+          {% for href, label, keys in nav %}
+            {% set active = (path == href) or (href != "/" and path.startswith(href)) or (href == "/analiza" and path.startswith("/analiza")) or (href == "/" and path.startswith("/ticker/")) %}
+            <a href="{{ href }}" {% if active %}aria-current="page"{% endif %}>{{ label }}{% if keys %}<kbd>{{ keys }}</kbd>{% endif %}</a>
+          {% endfor %}
+        </nav>
+        <div class="side-group">
+          <h3 class="side-h">{{ _("Data") }}</h3>
+          <div class="side-status" id="side-status" aria-live="polite"></div>
+          <h3 class="side-h side-h-llm">{{ _("Local model") }}</h3>
+          <div class="side-llm" id="side-llm" aria-live="polite"></div>
         </div>
-      </div>
-      <nav class="nav">
-        <a href="/" class="nav-link">Overview</a>
-        <a href="/performance" class="nav-link">Performance</a>
-        <a href="/disclaimer" class="nav-link">Disclaimer</a>
-        <a href="/admin/status" class="nav-link">Admin</a>
-        <a href="/watchlist" class="nav-link">Watchlist</a>
-        <a href="/calendar" class="nav-link">Calendar</a>
-        <a href="/settings" class="nav-link">Settings</a>
-        <a href="/health" class="nav-link">Health</a>
-        <a href="/metrics" class="nav-link">Metrics</a>
-      </nav>
-    </header>
+        <div class="side-foot">
+          {% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+          <div class="lang-switch" aria-label="{{ _('Language') }}">
+            {% for code in languages %}
+              <a href="/lang/{{ code }}?next={{ here|urlencode }}" class="{{ 'active' if code == current_lang() else '' }}"
+                 hreflang="{{ code }}" title="{{ languages[code] }}">{{ code|upper }}</a>
+            {% endfor %}
+          </div>
+          <div>{{ _("Not financial advice. Public data: ApeWisdom, yfinance, SEC.") }} <a href="/disclaimer">{{ _("Disclaimer") }}</a></div>
+        </div>
+      </aside>
 
-    <main class="container">
-      {% block content %}{% endblock %}
-    </main>
-
-    <footer class="site-footer">
-      <div>Disclaimer: nu este sfat financiar.</div>
-      <div>Datele provin din endpoint-urile JSON publice Reddit; respecta ToS si rate limits.</div>
-    </footer>
+      <main class="content {% block main_class %}page{% endblock %}">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+    <script>
+      window.SHELL_TEXT = {{ {
+        "ape": _("ApeWisdom"),
+        "apeWhen": _("%(when)s · %(count)s tickers"),
+        "apeNone": _("no snapshot yet"),
+        "reddit": _("Reddit RSS"),
+        "redditArctic": _("Reddit · Arctic Shift"),
+        "redditApi": _("Reddit API"),
+        "redditBlocked": _("blocked since %(when)s"),
+        "redditOk": _("posts until %(when)s"),
+        "covered": _("%(covered)s of %(days)s days with data"),
+        "llmReady": _("ready: %(model)s"),
+        "llmOff": _("stopped: the reports with the local model cannot run"),
+        "llmServer": _("starting the LM Studio server…"),
+        "llmLoading": _("loading %(model)s (1–2 minutes)…"),
+        "llmError": _("could not start: %(error)s"),
+        "llmNoCli": _("LM Studio is not installed (lms not found)."),
+        "llmStart": _("Start the local model"),
+        "llmSmall": _("loaded with a %(ctx)s-token context: too small for the reports (they need %(need)s)"),
+        "llmReload": _("Reload with %(need)s"),
+        "llmStop": _("Unload"),
+        "llmStopTitle": _("Unloads the model and frees the graphics card memory"),
+      }|tojson }};
+    </script>
+    <script src="{{ url_for('static', path='js/shell.js') }}?v={{ static_version }}" defer></script>
   </body>
 </html>

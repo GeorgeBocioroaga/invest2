@@ -3,8 +3,8 @@
 {% block content %}
 <section class="section">
   <div class="section-header">
-    <h2>Settings</h2>
-    <div class="section-sub">JSON edit pentru config</div>
+    <h2>{{ _("Settings") }}</h2>
+    <div class="section-sub">{{ _("Edit the configuration as JSON") }}</div>
   </div>
 
   {% if message %}
@@ -16,26 +16,34 @@
 
   <form class="settings-form" method="post" action="/settings">
     <label>
-      Subreddits JSON (enabled + weight)
+      {{ _("Subreddits JSON (enabled + weight)") }}
       <textarea name="subreddits_json" rows="8">{{ subreddits_json }}</textarea>
     </label>
 
     <label>
-      Scoring weights JSON
+      {{ _("Scoring weights JSON") }}
       <textarea name="weights_json" rows="5">{{ weights_json }}</textarea>
     </label>
 
     <label>
-      Min market cap (microcap threshold)
+      {{ _("Min market cap (microcap threshold)") }}
       <input type="text" name="min_market_cap" value="{{ microcap }}">
     </label>
 
     <label>
-      Ingest sorts (csv: hot,new,top)
+      {{ _("Ingest sorts (comma-separated, from: hot, new, top, rising)") }}
       <input type="text" name="ingest_sorts" value="{{ sorts }}">
     </label>
 
-    <button class="btn" type="submit">Save</button>
+    <label>
+      {{ _("Reddit source (posts and comments for the mentions and the sentiment)") }}
+      <select name="reddit_source">
+        {% for m in reddit_modes %}<option value="{{ m.value }}" {% if m.value == reddit_mode %}selected{% endif %}{% if m.disabled %} disabled{% endif %}>{{ m.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="muted">{{ _("Arctic Shift is a free archive of Reddit that picks up posts and comments seconds after they are posted; Reddit blocks its own public feeds for apps without approval. The change applies from the next Reddit run.") }}</p>
+
+    <button class="btn" type="submit">{{ _("Save") }}</button>
   </form>
 </section>
 {% endblock %}

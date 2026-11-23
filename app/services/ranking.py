@@ -1,27 +1,21 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.models import SettingsKV, ScoreSnapshot, Ticker, TickerDailyAgg
+from app.db.models import ScoreSnapshot, Ticker, TickerMention, WatchlistItem
 from app.services.finance_provider import get_ratios_and_financials
 from app.services.future_scoring import compute_future_score
+from app.services.hype import hype_risk, price_run_up
+from app.services.reddit_attention import recent_symbols
 from app.services.reddit_scoring import get_reddit_scores
-
-
-def _get_setting(db: Session, key: str, default: float) -> float:
-    row = db.get(SettingsKV, key)
-    return float(row.value) if row else default
-
-
-def _get_bool_setting(db: Session, key: str, default: bool) -> bool:
-    row = db.get(SettingsKV, key)
-    return row.value.lower() in {"1", "true", "yes", "y"} if row else default
+from app.services.ticker_extractor import INDEX_ETFS
+from app.services.runtime_settings import ScoringConfig, load_scoring_config
 
 
 def _penalty_low_mentions(count: int, threshold: int, penalty: float) -> float:
@@ -75,50 +69,60 @@ def _effective_weights(weights: dict[str, float], coverage: float) -> dict[str, 
     return {k: v / total for k, v in eff.items()}
 
 
-def compute_total_score(db: Session, symbol: str, settings: Settings) -> dict[str, Any]:
-    weights = {
-        "trend": _get_setting(db, "score.weight.trend", settings.SCORE_WEIGHT_TREND),
-        "sentiment": _get_setting(db, "score.weight.sentiment", settings.SCORE_WEIGHT_SENTIMENT),
-        "future": _get_setting(db, "score.weight.fundamental", settings.SCORE_WEIGHT_FUNDAMENTAL),
-    }
-    low_mentions_threshold = int(_get_setting(db, "score.low_mentions_threshold", settings.LOW_MENTIONS_THRESHOLD))
-    low_mentions_penalty = _get_setting(db, "score.penalty.low_mentions", settings.PENALTY_LOW_MENTIONS)
-    microcap_threshold = _get_setting(db, "score.microcap_threshold", settings.MICROCAP_THRESHOLD)
-    microcap_penalty = _get_setting(db, "score.penalty.microcap", settings.PENALTY_MICROCAP)
-    microcap_enabled = _get_bool_setting(db, "score.microcap_penalty_enabled", settings.MICROCAP_PENALTY_ENABLED)
-    low_data_penalty = _get_setting(db, "score.penalty.low_data", getattr(settings, "PENALTY_LOW_DATA", 8.0))
-    low_data_enabled = _get_bool_setting(db, "score.low_data_penalty_enabled", getattr(settings, "LOW_DATA_PENALTY_ENABLED", True))
+def candidate_symbols(db: Session, lookback_days: int = 7, ape_top_rank: int | None = None) -> list[str]:
+    """Tickere valide discutate în fereastră + cele din watchlist activ + (ape_top_rank) the tickers ranked that high
+    by ApeWisdom in the last 2 days.
 
-    reddit = get_reddit_scores(db, symbol)
+    Broad-market index ETFs (SPY, QQQ…) are the benchmark, not ideas: left out unless on the watchlist (TKR-04)."""
+    since = datetime.now(tz=timezone.utc) - timedelta(days=lookback_days)
+    mentioned = (select(TickerMention.symbol)
+                 .where(TickerMention.created_utc >= since, TickerMention.symbol.not_in(INDEX_ETFS)).distinct())
+    watchlist = select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))
+    sources = [Ticker.symbol.in_(mentioned), Ticker.symbol.in_(watchlist)]
+    if ape_top_rank:
+        trending = [s for s in recent_symbols(db, ape_top_rank) if s not in INDEX_ETFS]
+        if trending:
+            sources.append(Ticker.symbol.in_(trending))
+    rows = db.execute(
+        select(Ticker.symbol).where(Ticker.is_valid.is_(True), or_(*sources)).order_by(Ticker.symbol)
+    ).scalars().all()
+    return list(rows)
+
+
+def ape_rank_limit(settings: Settings) -> int | None:
+    return settings.APEWISDOM_TOP_RANK if settings.APEWISDOM_ENABLED else None
+
+
+def compute_total_score(db: Session, symbol: str, settings: Settings,
+                        config: ScoringConfig | None = None) -> dict[str, Any]:
+    config = config or load_scoring_config(db, settings)
+    weights = config.weights
+
+    reddit = get_reddit_scores(db, symbol, quality_enabled=config.quality_weighting_enabled,
+                               ape_scale=settings.APEWISDOM_TREND_SCALE)
     fundamentals = get_ratios_and_financials(db, symbol)
     future = compute_future_score(fundamentals)
 
     trend_score = reddit.get("trend_score") or 0.0
     sentiment_score = reddit.get("sentiment_score") or 0.0
     future_score = future.score
-
-    # Acoperirea datelor analyst (0..1); fallback defensiv pentru compatibilitate
-    coverage = getattr(future, "weight_coverage", 1.0 if future.components_used > 0 else 0.0)
+    coverage = future.weight_coverage
 
     eff_weights = _effective_weights(weights, coverage)
     base_score = (eff_weights["trend"] * trend_score
                   + eff_weights["sentiment"] * sentiment_score
                   + eff_weights["future"] * future_score)
 
-    latest_agg = db.execute(
-        select(TickerDailyAgg).where(TickerDailyAgg.symbol == symbol).order_by(TickerDailyAgg.date.desc())
-    ).scalars().first()
-    mentions_count = latest_agg.mentions_count if latest_agg else 0
-
+    # the mentions behind the trend: the app's own, or ApeWisdom's when it sees more (trend_source)
+    mentions_7d = int(reddit.get("mentions_7d_effective") or reddit.get("total_mentions_7d") or 0)
     ticker = db.get(Ticker, symbol)
     market_cap = ticker.market_cap if ticker else None
 
     penalties = {
-        "low_mentions": _penalty_low_mentions(mentions_count, low_mentions_threshold, low_mentions_penalty),
-        "microcap": _penalty_microcap(market_cap, microcap_threshold, microcap_penalty, microcap_enabled),
-        "low_data": _penalty_low_data(coverage, low_data_penalty, low_data_enabled),
+        "low_mentions": _penalty_low_mentions(mentions_7d, config.low_mentions_threshold, config.penalty_low_mentions),
+        "microcap": _penalty_microcap(market_cap, config.microcap_threshold, config.penalty_microcap, config.microcap_enabled),
+        "low_data": _penalty_low_data(coverage, config.penalty_low_data, config.low_data_enabled),
     }
-
     total_score = max(0.0, base_score - sum(penalties.values()))
 
     explanation = {
@@ -127,11 +131,16 @@ def compute_total_score(db: Session, symbol: str, settings: Settings) -> dict[st
         "future_data_coverage": round(coverage, 3),
         "trend_score": trend_score,
         "sentiment_score": sentiment_score,
+        "sentiment_raw": reddit.get("sentiment_raw"),
+        "sentiment_mentions": reddit.get("sentiment_mentions"),
         "future_score": future_score,
         "future_components_used": future.components_used,
         "future_explanation": future.explanation,
-        "mentions_count": mentions_count,
-        "total_mentions_7d": reddit.get("total_mentions_7d", 0),
+        "mentions_count": mentions_7d,
+        "total_mentions_7d": mentions_7d,
+        "own_mentions_7d": int(reddit.get("total_mentions_7d") or 0),
+        "trend_source": reddit.get("trend_source", "own"),
+        "apewisdom": reddit.get("apewisdom"),
         "signal_quality": {
             "avg_quality": reddit.get("avg_quality"),
             "quality_factor": reddit.get("quality_factor"),
@@ -140,7 +149,18 @@ def compute_total_score(db: Session, symbol: str, settings: Settings) -> dict[st
             "burst_multiplier": reddit.get("burst_multiplier"),
             "mentions_24h": reddit.get("mentions_24h"),
         },
+        # SCR-08, shown apart (not in the score): the last 7 days vs. the ticker's own 30-day daily average, and
+        # how many mentions speak of calls / puts
+        "attention": {
+            "mentions_vs_30d": reddit.get("mentions_vs_30d"),
+            "baseline_daily_30d": reddit.get("baseline_daily_30d"),
+            "baseline_days": reddit.get("baseline_days"),
+            "calls_7d": reddit.get("calls_7d"),
+            "puts_7d": reddit.get("puts_7d"),
+        },
         "market_cap": market_cap,
+        # warning only (SCR-07): an attention spike on a small stock / after a run-up tends to be followed by drops
+        "hype_risk": hype_risk(reddit, market_cap, price_run_up(db, symbol)),
         "penalties": penalties,
         "base_score": base_score,
         "total_score": total_score,
@@ -152,13 +172,13 @@ def compute_total_score(db: Session, symbol: str, settings: Settings) -> dict[st
         fundamental_score=future_score, penalties=sum(penalties.values()),
         total_score=total_score, explanation_json=json.dumps(explanation),
     ))
-
-    return {"symbol": symbol, "total_score": total_score, "explanation": explanation}
+    return {"symbol": symbol, "total_score": round(total_score, 2)}
 
 
 def rank_all(db: Session, settings: Settings) -> list[dict[str, Any]]:
+    config = load_scoring_config(db, settings)
     results = []
-    for ticker in db.execute(select(Ticker).where(Ticker.is_valid.is_(True))).scalars().all():
-        results.append(compute_total_score(db, ticker.symbol, settings))
-    db.commit()
+    for symbol in candidate_symbols(db, settings.RANKING_LOOKBACK_DAYS, ape_rank_limit(settings)):
+        results.append(compute_total_score(db, symbol, settings, config))
+        db.commit()  # tranzacții scurte: fundamentalele pot face apeluri de rețea
     return results

@@ -1,0 +1,197 @@
+{# Analysis page: generation choices, background-run progress, cancel and resume. #}
+<script>
+(function () {
+  const btn = document.getElementById('an-generate');
+  if (!btn) return;
+  const T = {{ {
+    'durationGemini': _('~1–2 min'),
+    'durationLocal': _('~20–30 min'),
+    'durationLocalWeb': _('~30–45 min (web search, then the report)'),
+    'hint': _('Estimated duration: %(duration)s'),
+    'error': _('Error %(status)s'),
+    'minSec': _('%(min)s min %(sec)s s'),
+    'ahead': _('%(count)s ahead in the queue'),
+    'tokens': _('%(count)s tokens'),
+    'tps': _('%(tps)s tokens/s'),
+    'attempt': _('attempt %(count)s'),
+    'localModel': _('Local model — %(model)s'),
+    'lmStopped': _('LM Studio stopped'),
+    'lmStarting': _('LM Studio is starting…'),
+    'noLocalModel': _('The local model is not ready: with "Local model" the generation would end without a new report. Start it with the button (1–2 minutes), or choose Automatic / Gemini.'),
+    'status': {
+      'queued': _('Waiting in the queue'), 'running': _('Generating…'), 'cancelling': _('Stopping…'),
+      'done': _('Done'), 'done_partial': _('Done (partial)'), 'failed': _('The generation failed'),
+      'cancelled': _('Cancelled'), 'interrupted': _('Interrupted: the app stopped during the generation'),
+    },
+    'stages': {
+      'collect': _('Market and SEC data'), 'prepare': _('Indicators, sector profile, earnings release'),
+      'research': _('Gemini research (estimates, sector KPI)'), 'revenue': _('Revenue consensus (Gemini)'),
+      'web': _('Web research (local model)'), 'report': _('Writing the report'),
+      'repair': _('Fixing the sentences with unverified figures'), 'save': _('Saving'),
+    },
+    'stageStatus': {
+      'running': _('running'), 'done': _('done'), 'reused': _('reused'), 'skipped': _('skipped'),
+      'failed': _('failed'),
+    },
+  }|tojson }};
+  const POLL_MS = 3000;
+  // fills the %(name)s placeholders of a translated text
+  const fill = (text, values) => text.replace(/%\((\w+)\)s/g, (m, k) => (k in values ? values[k] : m));
+  const minSec = s => fill(T.minSec, {min: Math.floor(s / 60), sec: String(Math.round(s) % 60).padStart(2, '0')});
+  const status = document.getElementById('an-status');
+  const provider = document.getElementById('an-provider');
+  const web = document.getElementById('an-web');
+  const sector = document.getElementById('an-sector');
+  const hint = document.getElementById('an-gen-hint');
+  const store = {  // the choice is remembered for next time (only in this browser)
+    get(k) { try { return localStorage.getItem('an-' + k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem('an-' + k, v); } catch (e) {} },
+  };
+  if (provider && store.get('provider') && [...provider.options].some(o => o.value === store.get('provider') && !o.disabled)) {
+    provider.value = store.get('provider');
+  }
+  if (web && store.get('web') !== null) web.checked = store.get('web') === '1';
+  function usesLocal() {
+    return provider && (provider.value === 'local' || (provider.value === 'auto' && hint && hint.dataset.local));
+  }
+  function expected() {
+    if (!usesLocal()) return T.durationGemini;
+    return web && web.checked ? T.durationLocalWeb : T.durationLocal;
+  }
+  function refresh() {
+    if (web) web.disabled = provider && provider.value === 'gemini';
+    if (!hint) return;
+    // "Local model" chosen while LM Studio has no model loaded: the generation would end without a new report
+    const noModel = provider && provider.value === 'local' && hint.dataset.checked && !hint.dataset.local;
+    hint.textContent = noModel ? T.noLocalModel : fill(T.hint, {duration: expected()});
+    hint.classList.toggle('an-gen-warn', !!noModel);
+    if (llmBtn) llmBtn.hidden = !noModel || llmBusy;
+  }
+  // the local model's start button (the same one as in the sidebar): starts LM Studio's server and loads the model
+  const llmBtn = document.getElementById('an-llm-start');
+  let llmBusy = false;
+  if (llmBtn) llmBtn.addEventListener('click', () => {
+    llmBusy = true; llmBtn.hidden = true;
+    if (window.invest2Llm) window.invest2Llm.start();
+  });
+  [provider, web].forEach(el => el && el.addEventListener('change', () => {
+    store.set('provider', provider.value);
+    store.set('web', web.checked ? '1' : '0');
+    refresh();
+  }));
+  refresh();
+  // which model LM Studio has loaded: asked after the page is shown, so the page never waits for LM Studio
+  const localOption = document.getElementById('an-provider-local');
+  fetch('/api/analiza/local-model').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => {
+    const model = d && d.model;
+    if (localOption) localOption.textContent = fill(T.localModel, {model: model || T.lmStopped});
+    if (hint) { hint.dataset.local = model ? '1' : ''; hint.dataset.checked = '1'; }
+    refresh();
+  });
+  // the sidebar reports every change of LM Studio's state (start button, loading, ready)
+  document.addEventListener('lmstudio', e => {
+    const s = e.detail || {}, job = (s.job || {}).state, model = s.server && s.context_ok && s.loaded && s.loaded[0];
+    llmBusy = job === 'server' || job === 'loading';
+    if (localOption) localOption.textContent = fill(T.localModel, {model: model || (llmBusy ? T.lmStarting : T.lmStopped)});
+    if (hint) { hint.dataset.local = model ? '1' : ''; hint.dataset.checked = '1'; }
+    refresh();
+  });
+
+  // ── The background run: progress, cancel, resume (the page polls /run every few seconds) ──
+  const symbol = btn.dataset.symbol;
+  const panel = document.getElementById('an-run');
+  const el = id => document.getElementById(id);
+  const title = el('an-run-title'), elapsed = el('an-run-elapsed'), stagesEl = el('an-run-stages');
+  const preview = el('an-run-preview'), errorEl = el('an-run-error');
+  const cancelBtn = el('an-run-cancel'), resumeBtn = el('an-run-resume');
+  let current = null, pollTimer = null;
+
+  function render(run) {
+    current = run && run.id ? run : null;
+    if (!panel) return;
+    if (!current) { panel.hidden = true; btn.disabled = false; return; }
+    panel.hidden = false;
+    let head = T.status[run.status] || run.status;
+    if (run.status === 'queued' && run.position) head += ' · ' + fill(T.ahead, {count: run.position});
+    if (run.attempt > 1) head += ' · ' + fill(T.attempt, {count: run.attempt});
+    title.textContent = head;
+    elapsed.textContent = run.elapsed_s ? minSec(run.elapsed_s) : '';
+    stagesEl.replaceChildren(...(run.stages || []).map(st => {
+      const li = document.createElement('li');
+      li.className = 'st-' + st.status;
+      const parts = [(T.stages[st.name] || st.name) + ': ' + (T.stageStatus[st.status] || st.status)];
+      if (st.seconds) parts.push(minSec(st.seconds));
+      if (st.tokens) parts.push(fill(T.tokens, {count: st.tokens}));
+      if (st.tps) parts.push(fill(T.tps, {tps: Number(st.tps).toFixed(1)}));
+      if (st.detail) parts.push(st.detail);
+      li.textContent = parts.join(' · ');
+      return li;
+    }));
+    preview.textContent = run.active ? (run.preview || '') : '';
+    preview.hidden = !preview.textContent;
+    errorEl.textContent = run.error || '';
+    const note = el('an-run-note');
+    if (note) note.hidden = !run.active;
+    cancelBtn.hidden = !run.active || run.status === 'cancelling';
+    resumeBtn.hidden = !run.resumable;
+    btn.disabled = !!run.active;
+  }
+
+  async function poll() {
+    clearTimeout(pollTimer);
+    if (!current) return;
+    try {
+      const res = await fetch(`/api/analiza/${symbol}/run?id=${current.id}`);
+      const run = await res.json();
+      render(run);
+      if (run.active) { pollTimer = setTimeout(poll, POLL_MS); return; }
+      if (run.status === 'done' || run.status === 'done_partial') window.location.reload();
+    } catch (err) {
+      pollTimer = setTimeout(poll, POLL_MS * 3);  // the server may be restarting
+    }
+  }
+
+  async function post(url) {
+    const res = await fetch(url, {method: 'POST'});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.id) throw new Error(data.error || fill(T.error, {status: res.status}));
+    return data;
+  }
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    status.textContent = '';
+    const params = new URLSearchParams({force: btn.dataset.force === '1'});
+    if (provider) params.set('provider', provider.value);
+    if (web) params.set('web', web.checked ? '1' : '0');
+    if (sector) params.set('sector', sector.value);
+    try {
+      const data = await post(`/api/analiza/${symbol}?${params}`);
+      if (!data.id) { window.location.reload(); return; }  // a fresh analysis already existed
+      render(data);
+      if (data.active) poll(); else if (data.status === 'done' || data.status === 'done_partial') window.location.reload();
+    } catch (err) {
+      status.textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+  if (cancelBtn) cancelBtn.addEventListener('click', async () => {
+    if (!current) return;
+    cancelBtn.disabled = true;
+    try { render(await post(`/api/analiza/${symbol}/run/cancel?id=${current.id}`)); poll(); }
+    catch (err) { errorEl.textContent = err.message; }
+    finally { cancelBtn.disabled = false; }
+  });
+  if (resumeBtn) resumeBtn.addEventListener('click', async () => {
+    if (!current) return;
+    resumeBtn.disabled = true;
+    try { render(await post(`/api/analiza/${symbol}/run/resume?id=${current.id}`)); poll(); }
+    catch (err) { errorEl.textContent = err.message; }
+    finally { resumeBtn.disabled = false; }
+  });
+
+  const initial = JSON.parse((el('an-run-data') || {}).textContent || 'null');
+  render(initial);
+  if (initial && initial.active) poll();
+})();
+</script>

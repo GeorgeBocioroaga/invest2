@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>invest2 — Nota analistului</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Direction 1 — Tufte: the page reads like an analyst's note. Colour only marks states:
+   green = verified figure, blue = from the sources read, red = an exception (unverified, a fall, a warning). */
+:root {
+  --paper: #ffffff;
+  --ink: #1b1b1a;
+  --ink-2: #55585c;      /* secondary text, 7:1 on white */
+  --ink-3: #8a8d91;      /* axis ticks only */
+  --rule: #e4e4e1;
+  --rule-strong: #c9c9c5;
+  --verified: #1d7348;   /* oklch ~0.48 0.11 155 */
+  --sourced: #2b5a9a;
+  --exception: #b02a1f;
+  --mark: #fff3c4;       /* the selected row: a highlighter stroke */
+  --serif: "Newsreader", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.5 var(--serif); }
+a { color: inherit; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 14px; letter-spacing: -0.01em; }
+
+/* ── header ── */
+.top { display: flex; align-items: baseline; gap: 40px; padding: 26px 56px 0; }
+.wordmark { font: italic 500 26px/1 var(--serif); text-decoration: none; letter-spacing: -0.01em; }
+.wordmark sup { font-size: 0.55em; font-style: normal; margin-left: 1px; }
+.nav { display: flex; gap: 26px; flex-wrap: wrap; font-size: 16px; }
+.nav a { text-decoration: none; color: var(--ink-2); padding: 10px 0; }
+.nav a[aria-current] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+.nav a:hover { color: var(--ink); }
+.lang { margin-left: auto; font-size: 15px; color: var(--ink-2); }
+.lang b { color: var(--ink); font-weight: 500; }
+
+/* ── page grid: reading column + margin for notes ── */
+.page { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 56px; padding: 40px 56px 64px; max-width: 1440px; }
+.lede { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 56px; align-items: end; margin-bottom: 30px; }
+.lede h1 { margin: 0; font: 400 32px/1.25 var(--serif); letter-spacing: -0.01em; max-width: 25em; text-wrap: pretty; }
+.lede h1 em { font-style: italic; }
+.lede .src { margin: 14px 0 0; font-size: 15px; color: var(--ink-2); font-style: italic; }
+.freshness { font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
+.freshness strong { color: var(--ink); font-weight: 500; }
+.strip { display: flex; gap: 2px; margin: 8px 0 3px; }
+.strip i { width: 7px; height: 14px; background: var(--rule); display: block; }
+.strip i.on { background: var(--ink); }
+.strip-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
+
+/* ── the table ── */
+table { width: 100%; border-collapse: collapse; }
+thead th { font: 400 14px/1.3 var(--serif); font-style: italic; color: var(--ink-2); text-align: right; padding: 0 10px 10px; border-bottom: 1px solid var(--rule-strong); vertical-align: bottom; white-space: nowrap; }
+thead th:first-child, thead th.l { text-align: left; }
+tbody td { padding: 9px 10px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: middle; white-space: nowrap; }
+tbody td.l { text-align: left; }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: #fafaf8; }
+tbody tr.sel td { background: var(--mark); }
+.rank { color: var(--ink-2); width: 28px; }
+.co .t { font-family: var(--mono); font-weight: 500; font-size: 14.5px; margin-right: 8px; }
+.co .n { color: var(--ink-2); font-size: 15.5px; }
+.co .w { color: var(--ink-2); font-size: 13px; font-style: italic; margin-left: 6px; }
+.down { color: var(--exception); }
+.muted { color: var(--ink-2); }
+.spark { display: inline-block; vertical-align: middle; margin-right: 8px; }
+.rangeframe { display: inline-block; vertical-align: middle; margin-left: 8px; }
+.more { margin: 18px 0 0; font-size: 15px; color: var(--ink-2); font-style: italic; }
+.more button { font: inherit; font-style: normal; color: var(--ink); background: none; border: 0; padding: 0 2px; cursor: pointer; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; }
+
+/* ── margin notes ── */
+.margin { position: relative; }
+.margin .note { position: absolute; left: 0; right: 0; }
+.note { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.note + .note { margin-top: 26px; }
+.note h2 { margin: 0 0 4px; font: 500 17px/1.3 var(--serif); color: var(--ink); }
+.note h2 .num { font-size: 15px; margin-right: 6px; }
+.note p { margin: 0 0 8px; }
+.note .verdict { color: var(--ink); }
+.note .counts { display: flex; height: 6px; margin: 8px 0 4px; }
+.note .counts span { display: block; height: 100%; }
+.note .legend { font-size: 13.5px; }
+.note a.open { display: inline-block; margin-top: 4px; color: var(--ink); text-underline-offset: 4px; min-height: 44px; line-height: 44px; }
+.note dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0; }
+.note dt { color: var(--ink-2); }
+.note dd { margin: 0; text-align: right; color: var(--ink); }
+.note .big { width: 100%; height: auto; margin: 8px 0 2px; }
+.note.empty { border-left: 1px solid var(--rule-strong); padding-left: 12px; }
+
+/* figures inside report text, as the app marks them */
+.num-ok { color: var(--verified); font-family: var(--mono); font-size: 0.9em; }
+.num-calc { color: var(--verified); font-family: var(--mono); font-size: 0.9em; border-bottom: 1px dashed var(--verified); }
+.num-src { color: var(--sourced); font-family: var(--mono); font-size: 0.9em; }
+.num-flag { color: var(--exception); font-family: var(--mono); font-size: 0.9em; text-decoration: underline wavy; }
+
+footer { padding: 0 56px 40px; font-size: 14px; color: var(--ink-2); font-style: italic; max-width: 1100px; }
+
+/* ── narrow screens: the notes come inline, rows become two lines ── */
+@media (max-width: 1100px) {
+  .page, .lede { grid-template-columns: 1fr; }
+  .lede .freshness { margin-top: 18px; }
+  .margin { margin-top: 32px; border-top: 1px solid var(--rule-strong); padding-top: 22px; height: auto !important; }
+  .margin .note { position: static; }
+}
+@media (max-width: 720px) {
+  body { font-size: 16px; }
+  .top { padding: 18px 16px 0; gap: 14px; flex-wrap: wrap; }
+  .nav { gap: 4px 18px; font-size: 15px; order: 3; width: 100%; }
+  .page { padding: 22px 16px 40px; }
+  .lede h1 { font-size: 27px; }
+  thead { display: none; }
+  table, tbody, tr, td { display: block; width: 100%; }
+  tbody tr { display: grid; grid-template-columns: 26px 1fr auto; column-gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  tbody td { border: 0; padding: 0; text-align: left; }
+  tbody td.rank { grid-row: 1 / span 2; padding-top: 2px; }
+  tbody td.co { grid-column: 2; white-space: normal; }
+  tbody td.score { grid-column: 3; grid-row: 1; text-align: right; }
+  tbody td.price { grid-column: 2 / span 2; grid-row: 2; margin-top: 6px; }
+  tbody td.fund, tbody td.att, tbody td.up { display: none; }
+  .rangeframe { display: none; }
+  footer { padding: 0 16px 32px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="wordmark" href="#">invest<sup>2</sup></a>
+  <nav class="nav" aria-label="Pagini">
+    <a href="#" aria-current="page">Clasament</a><a href="#">Analiză</a><a href="#">Performanță</a><a href="#">Watchlist</a><a href="#">Calendar</a><a href="#">Setări</a><a href="#">Stare</a>
+  </nav>
+  <div class="lang"><b>RO</b> / EN</div>
+</header>
+
+<main class="page">
+  <section class="lede">
+    <div>
+      <h1 id="lede"></h1>
+      <p class="src" id="src"></p>
+    </div>
+    <div class="freshness" id="freshness"></div>
+  </section>
+
+  <section>
+    <table>
+      <thead><tr>
+        <th class="l">#</th><th class="l">Companie</th><th>Scor</th><th>Fundamental</th><th>Reddit 24 h</th><th>Preț, ultima lună</th><th>Potențial</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="more" id="more"></p>
+  </section>
+
+  <aside class="margin" id="margin" aria-live="polite"></aside>
+</main>
+
+<footer>Nu e sfat financiar. Informații agregate din surse publice (ApeWisdom, yfinance, SEC); scorurile sunt explicabile, nu predicții. Atenția mare pe Reddit e un semnal de prudență, nu de cumpărare.</footer>
+
+<script>
+const D = __DATA__;
+const board = D.board, prices = D.prices_1mo, nv = D.nvda;
+const fmt = (x, d = 1) => x == null ? "—" : x.toLocaleString("ro-RO", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sign = (x, d = 1) => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x), d);
+const money = x => x == null ? "—" : "$" + x.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cap = x => x == null ? "—" : x >= 1e12 ? "$" + fmt(x / 1e12, 2) + " T" : "$" + fmt(x / 1e9, 0) + " mld.";
+const monthChange = s => { const p = prices[s] || []; return p.length > 1 ? (p[p.length - 1] / p[0] - 1) * 100 : null; };
+const COMMON = { AVGO: "Broadcom", AMD: "AMD", MU: "Micron", NVDA: "NVIDIA", TSM: "TSMC", MRVL: "Marvell", ASML: "ASML", SNDK: "Sandisk", ORCL: "Oracle" };
+const shortName = n => (n || "").replace(/,? (Inc\.?|Corporation|Corp\.?|Holding N\.V\..*|Limited|plc|Group N\.V\.|N\.V\.|Ltd\.?)$/i, "").replace(/ - New York.*$/, "");
+
+/* sparkline: 23 real closes; the last point is marked, red when the month ended lower */
+function spark(series, w = 112, h = 22, stroke = "#1b1b1a") {
+  if (!series || series.length < 2) return "";
+  const lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+  const pts = series.map((v, i) => [i / (series.length - 1) * (w - 4) + 2, h - 3 - (v - lo) / r * (h - 6)]);
+  const end = pts[pts.length - 1], down = series[series.length - 1] < series[0];
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <polyline fill="none" stroke="${stroke}" stroke-width="1" stroke-linejoin="round" points="${pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ")}"/>
+    <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="2" fill="${down ? "#b02a1f" : "#1b1b1a"}"/></svg>`;
+}
+/* range frame: the axis spans only the column's own min–max (Tufte), the dot is this row */
+const totals = board.map(r => r.total_score);
+const tMin = Math.min(...totals), tMax = Math.max(...totals);
+function rangeframe(v, w = 64) {
+  const x = 2 + (v - tMin) / (tMax - tMin || 1) * (w - 4);
+  return `<svg class="rangeframe" width="${w}" height="10" viewBox="0 0 ${w} 10" aria-hidden="true"><line x1="2" x2="${w - 2}" y1="5" y2="5" stroke="#c9c9c5"/><circle cx="${x.toFixed(1)}" cy="5" r="2.6" fill="#1b1b1a"/></svg>`;
+}
+
+/* the headline, written from the data */
+const top3 = board.slice(0, 3);
+const loudest = [...board].sort((a, b) => (b.ape.mentions_24h || 0) - (a.ape.mentions_24h || 0))[0];
+const allDown = top3.every(r => (monthChange(r.symbol) || 0) < 0);
+const ratio = loudest.ape.mentions_24h_ago && loudest.ape.mentions_24h ? loudest.ape.mentions_24h_ago / loudest.ape.mentions_24h : null;
+document.getElementById("lede").innerHTML =
+  `Dintre acțiunile discutate azi pe Reddit, cele mai solide fundamental sunt ${top3.map(r => COMMON[r.symbol] || shortName(r.company_name)).join(", ").replace(/, ([^,]*)$/, " și $1")}` +
+  (allDown ? ", toate în scădere în ultima lună." : ".") +
+  ` Cea mai discutată rămâne ${COMMON[loudest.symbol] || shortName(loudest.company_name)}, cu ${loudest.ape.mentions_24h} de mențiuni în 24 de ore` +
+  (ratio && ratio > 1.2 ? `, de ${fmt(ratio, 1)} ori mai puține decât ieri.` : ".");
+document.getElementById("src").textContent =
+  "ApeWisdom, captura din 22 noiembrie, 22:09, prețuri yfinance, 23 de ședințe, ponderi: fundamental 95%, sentiment 5%, trend 0";
+
+/* data freshness: 30 days, one tick per day */
+const days = D.coverage.days;
+document.getElementById("freshness").innerHTML = `
+  <div><strong>Date Reddit.</strong> Feed-urile Reddit răspund cu 403/429 din 15 noiembrie; atenția vine de la ApeWisdom (r/wallstreetbets, r/stocks, r/investing și altele).</div>
+  <div class="strip" title="Zilele cu postări citite de aplicație sau capturi ApeWisdom">${days.map(d => `<i class="${d.posts || d.ape ? "on" : ""}"></i>`).join("")}</div>
+  <div class="strip-label"><span>24 oct.</span><span>${days.filter(d => d.posts || d.ape).length} din 30 de zile cu date</span><span>22 nov.</span></div>`;
+
+/* rows */
+let shown = 16, selected = "AVGO";
+function rowHtml(r, i) {
+  const ch = monthChange(r.symbol), a = r.ape || {};
+  const att = a.mentions_24h == null ? `<span class="muted">—</span>` :
+    `${a.mentions_24h} <span class="${(a.change_24h_pct || 0) < 0 ? "muted" : ""}">${sign(a.change_24h_pct, 0)}%</span>`;
+  return `<tr data-s="${r.symbol}" class="${r.symbol === selected ? "sel" : ""}">
+    <td class="l rank num">${i + 1}</td>
+    <td class="l co"><span class="t">${r.symbol}</span><span class="n">${shortName(r.company_name)}</span>${r.in_watchlist ? `<span class="w">în watchlist</span>` : ""}</td>
+    <td class="score num">${fmt(r.total_score)}${rangeframe(r.total_score)}</td>
+    <td class="fund num">${fmt(r.fundamental_score, 0)}</td>
+    <td class="att num">${att}</td>
+    <td class="price num">${spark(prices[r.symbol])}${money(r.current_price)} <span class="${ch < 0 ? "down" : ""}">${sign(ch, 1)}%</span></td>
+    <td class="up num">${r.upside_pct == null ? "—" : sign(r.upside_pct, 0) + "%"}</td>
+  </tr>`;
+}
+function render() {
+  document.getElementById("rows").innerHTML = board.slice(0, shown).map(rowHtml).join("");
+  document.getElementById("more").innerHTML = shown < board.length
+    ? `Încă ${board.length - shown} companii până la locul ${board.length}. <button type="button" id="moreBtn">Arată-le</button>`
+    : `Primele ${board.length} din 45 de companii clasate.`;
+  const btn = document.getElementById("moreBtn");
+  if (btn) btn.onclick = () => { shown = board.length; render(); };
+  document.querySelectorAll("#rows tr").forEach(tr => tr.onclick = () => { selected = tr.dataset.s; render(); });
+  renderMargin();
+}
+
+/* margin notes, set beside the rows they talk about: the selected company's note next to its row,
+   today's report next to the NVDA row; a note never overlaps the one above it */
+function companyNote(r) {
+  const ch = monthChange(r.symbol), a = r.ape || {}, p = prices[r.symbol] || [];
+  return `<div class="note" data-row="${r.symbol}">
+    <h2><span class="num">${r.symbol}</span>${r.company_name}</h2>
+    ${spark(p, 300, 64).replace('class="spark"', 'class="spark big"').replace('stroke-width="1"', 'stroke-width="1.3"')}
+    <p class="legend">Între <span class="num">${money(Math.min(...p))}</span> și <span class="num">${money(Math.max(...p))}</span> în ultima lună; acum <span class="num">${money(r.current_price)}</span>, <span class="num ${ch < 0 ? "down" : ""}">${sign(ch)}%</span>.</p>
+    <dl>
+      <dt>Capitalizare</dt><dd class="num">${cap(r.market_cap)}</dd>
+      <dt>Analiști</dt><dd>${r.analyst_label || "—"}${r.analyst_count ? `, ${r.analyst_count}` : ""}</dd>
+      <dt>Până la ținta medie</dt><dd class="num">${r.upside_pct == null ? "—" : sign(r.upside_pct, 1) + "%"}</dd>
+      <dt>Creștere venituri</dt><dd class="num">${r.revenue_growth_pct == null ? "—" : sign(r.revenue_growth_pct, 1) + "%"}</dd>
+      <dt>PEG</dt><dd class="num">${r.peg == null ? "—" : fmt(r.peg, 2)}</dd>
+      <dt>Reddit 24 h</dt><dd class="num">${a.mentions_24h == null ? "—" : `${a.mentions_24h}, locul ${a.rank}`}</dd>
+    </dl>
+    ${r.symbol === "NVDA" ? "" : `<p>Nicio analiză nouă. ${{ AVGO: "Ultimul raport e din 18 noiembrie. ", GEV: "Ultimul raport e din 14 noiembrie. " }[r.symbol] || ""}O generare cu Gemini durează 1–2 minute (3 din cele 20 de cereri gratuite pe zi).</p><a class="open" href="#">Generează analiza</a>`}
+  </div>`;
+}
+function reportNote() {
+  const c = nv.check, total = c.ok + c.calc + c.src + c.flag;
+  const label = { evaluare: "evaluare", momentum: "momentum", incredere: "încredere în date" };
+  const rating = { cheap: "ieftină", positive: "pozitiv", high: "ridicată" };
+  return `<div class="note" data-row="NVDA">
+    <h2><span class="num">NVDA</span>Raportul de azi</h2>
+    <p class="verdict">${Object.entries(nv.verdict).map(([k, v]) => `${label[k]} <em>${rating[v.rating] || v.rating}</em>`).join(", ")}</p>
+    <p>${nv.fundamentals_html[0]}</p>
+    <div class="counts" title="Cifrele raportului, verificate">
+      <span style="flex:${c.ok};background:var(--verified)"></span><span style="flex:${c.calc};background:repeating-linear-gradient(90deg,var(--verified) 0 3px,transparent 3px 5px)"></span><span style="flex:${c.src};background:var(--sourced)"></span><span style="flex:${Math.max(c.flag, 0.0001)};background:var(--exception)"></span>
+    </div>
+    <p class="legend">Din ${total} de cifre: <span class="num-ok">${c.ok}</span> din date, <span class="num-calc">${c.calc}</span> calculate, <span class="num-src">${c.src}</span> din surse, ${c.flag ? `<span class="num-flag">${c.flag}</span>` : "niciuna"} neverificate. Gemini 2.5 Flash, 22 noiembrie, 22:10.</p>
+    <a class="open" href="#">Deschide analiza</a>
+  </div>`;
+}
+function renderMargin() {
+  const r = board.find(x => x.symbol === selected) || board[0];
+  const margin = document.getElementById("margin");
+  margin.innerHTML = companyNote(r) + reportNote();
+  if (window.innerWidth <= 1100) return;
+  const top0 = document.getElementById("rows").closest("section").getBoundingClientRect().top;
+  const notes = [...margin.querySelectorAll(".note")].map(n => {
+    const tr = document.querySelector(`#rows tr[data-s="${n.dataset.row}"]`);
+    return { n, y: tr ? tr.getBoundingClientRect().top - top0 + 8 : 0 };
+  }).sort((a, b) => a.y - b.y);
+  let floor = 0;
+  notes.forEach(({ n, y }) => { const at = Math.max(y, floor); n.style.top = at + "px"; floor = at + n.offsetHeight + 28; });
+  margin.style.height = floor + "px";
+}
+window.addEventListener("resize", renderMargin);
+render();
+document.addEventListener("keydown", e => {
+  if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+  const i = board.findIndex(x => x.symbol === selected), j = Math.max(0, Math.min(shown - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+  selected = board[j].symbol; render(); e.preventDefault();
+});
+</script>
+</body>
+</html>

@@ -257,3 +257,16 @@ def test_compute_movers_risers_fallers_fresh(db_session):
     assert [f["symbol"] for f in result["fallers"]] == ["DOWN"]
     assert result["fallers"][0]["delta"] == pytest.approx(-20.0)
     assert [f["symbol"] for f in result["fresh"]] == ["FRSH"]
+
+
+def test_movers_ignore_a_baseline_from_months_ago(db_session):
+    """After a pause the snapshot before the window can be from June: that is not a 24-hour move, nor a new symbol."""
+    from app.services.movers import compute_movers
+
+    db = db_session
+    db.add(Ticker(symbol="OLDB", is_valid=True, company_name="Old Baseline"))
+    db.add(ScoreSnapshot(symbol="OLDB", as_of_ts=_utc(150), total_score=20.0))
+    db.add(ScoreSnapshot(symbol="OLDB", as_of_ts=_utc(0.1), total_score=90.0))
+    db.commit()
+    result = compute_movers(db, window_hours=24, limit=5)
+    assert result["risers"] == [] and result["fresh"] == [] and result["without_baseline"] == 1

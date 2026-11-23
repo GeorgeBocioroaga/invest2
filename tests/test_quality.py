@@ -1,0 +1,69 @@
+"""Q-01: the quality measure of saved reports (green / calculated / blue / red) and the reference-set table."""
+
+import json
+from datetime import datetime, timedelta, timezone
+
+from app.db.models import AnalysisRun, CompanyAnalysis
+from app.services.analysis import quality
+from app.services.analysis.verify import numbers_in_texts
+
+PAYLOAD = {
+    "verified_data": {"valuation": {"pe_trailing": 18.75, "market_cap_usd": 1_500_000_000_000}},
+    "source_numbers": numbers_in_texts(["The company guided to revenue of $34.8 billion."]),
+    "report_provider": "gemini",
+    "report_model": "gemini-2.5-flash",
+    "report": {
+        "verdict": {"valuation": {"rating": "fair", "motiv": "P/E of 18.8 is reasonable."},
+                    "momentum": {"rating": "positive", "motiv": "Guidance raised to 34.8 billion; margin 77.7%."}},
+        "rezumat": "Market cap of 1.5 trillion.",
+        "fundamentale": [{"text": "P/E 18.8, made-up figure 123.4"}],
+        "sector": [], "puncte_forte": [], "riscuri": [],
+        "catalizatori": [{"text": "Order worth 10 billion", "efect": "up to 5%"}],
+    },
+}
+
+
+def test_measure_counts_each_state_and_red_in_the_verdict():
+    result = quality.measure(PAYLOAD)
+    # green: 18.8 (twice) and 1.5 trillion; blue: 34.8; red: 77.7 (verdict) and 123.4
+    assert result["counts"] == {"ok": 3, "calc": 0, "src": 1, "flag": 2}
+    assert result["verdict_red"] == 1 and result["total"] == 6
+    assert round(result["red_share"], 3) == 0.333
+    assert result["news_counts"]["flag"] == 2  # the catalysts are counted apart
+    assert not quality.passes(result)
+    assert quality.measure({"report": None}) is None
+
+
+def test_reference_table_uses_the_latest_report_and_the_run_duration(db_session):
+    now = datetime.now(tz=timezone.utc)
+    clean = json.loads(json.dumps(PAYLOAD))
+    clean["report"]["verdict"]["momentum"]["motiv"] = "Guidance raised to 34.8 billion."
+    clean["report"]["fundamentale"] = [{"text": "P/E 18.8"}]
+    older = CompanyAnalysis(symbol="AVGO", created_at=now - timedelta(days=2), payload_json=json.dumps(PAYLOAD))
+    newer = CompanyAnalysis(symbol="AVGO", created_at=now - timedelta(days=1), payload_json=json.dumps(clean))
+    no_report = CompanyAnalysis(symbol="AVGO", created_at=now, payload_json=json.dumps({"report": None}))
+    db_session.add_all([older, newer, no_report])
+    db_session.flush()
+    db_session.add(AnalysisRun(symbol="AVGO", status="done", created_at=now, started_at=now - timedelta(minutes=3),
+                               finished_at=now, analysis_id=newer.id))
+    db_session.commit()
+
+    table = quality.reference_table(db_session, ("AVGO", "JPM"))
+    avgo, jpm = table
+    assert jpm == {"symbol": "JPM", "missing": True}
+    assert avgo["counts"] == {"ok": 3, "calc": 0, "src": 1, "flag": 0} and avgo["passes"] is True
+    assert avgo["seconds"] == 180 and avgo["provider"] == "gemini"
+    total = quality.summary(table)
+    assert total["measured"] == 1 and total["of"] == 2 and total["passing"] == 1 and total["red_share"] == 0
+
+
+def test_quality_command_prints_the_table(db_session, monkeypatch, capsys):
+    from app import cli
+
+    monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
+    db_session.add(CompanyAnalysis(symbol="NVDA", created_at=datetime.now(tz=timezone.utc),
+                                   payload_json=json.dumps(PAYLOAD)))
+    db_session.commit()
+    cli.print_quality(["nvda", "jpm"])
+    out = capsys.readouterr().out
+    assert "NVDA" in out and "FAIL" in out and "no saved report" in out and "1 of 2 measured, 0 pass" in out

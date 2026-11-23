@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>invest2 — Afișul</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Direction 3 — the poster. One giant ticker printed in two stripe layers, off register:
+   blue = the fundamentals (what the company is worth), Reddit orange = the attention (what people talk about).
+   How far the two layers drift apart is computed: the gap between the two ranks. The rest is set plainly. */
+:root {
+  --paper: #f3f1ec;
+  --ink: #151515;
+  --ink-2: #4f4f4c;       /* 7.6:1 on paper */
+  --rule: #151515;
+  --hair: #d5d2ca;
+  --blue: #2a44a3;        /* oklch ~0.42 0.15 265: ink blue, the fundamentals */
+  --orange: #e2512a;      /* Reddit's orangered, pressed down to print chroma: the attention */
+  --ok: #1f7546;
+  --src: #2a44a3;
+  --flag: #c2291d;
+  --display: "Anton", Impact, sans-serif;
+  --sans: "Schibsted Grotesk", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.5 var(--sans); }
+a { color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── header ── */
+.top { display: flex; align-items: center; gap: 36px; padding: 20px 48px; border-bottom: 2px solid var(--rule); }
+.wordmark { font: 400 30px/1 var(--display); letter-spacing: 0.01em; text-decoration: none; }
+.nav { display: flex; gap: 22px; flex-wrap: wrap; font-weight: 500; font-size: 15.5px; }
+.nav a { text-decoration: none; padding: 10px 0; }
+.nav a[aria-current] { box-shadow: inset 0 -3px 0 var(--orange); }
+.fresh { margin-left: auto; font-size: 14px; color: var(--ink-2); text-align: right; line-height: 1.35; }
+.fresh b { color: var(--ink); font-weight: 600; }
+
+/* ── the poster ── */
+.hero { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 48px; padding: 44px 48px 40px; min-height: calc(100vh - 74px); align-items: start; border-bottom: 2px solid var(--rule); position: relative; overflow: hidden; }
+.glyph { position: relative; line-height: 0.86; user-select: none; }
+.glyph .layer { display: block; font: 400 clamp(150px, 30vw, 470px)/0.86 var(--display); letter-spacing: -0.005em; color: transparent; -webkit-background-clip: text; background-clip: text; white-space: nowrap; }
+.glyph .blue { background-image: repeating-linear-gradient(to bottom, var(--blue) 0 8px, transparent 8px 16px); }
+.glyph .orange { position: absolute; inset: 0; background-image: repeating-linear-gradient(to bottom, transparent 0 8px, var(--orange) 8px 16px); mix-blend-mode: multiply; }
+.pricewrap { margin-top: 22px; }
+.priceline { display: block; width: 100%; height: 86px; }
+.pricewrap .ax { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--ink-2); margin-top: 6px; }
+.legendline { margin-top: 26px; max-width: 46ch; font-size: 15px; color: var(--ink-2); }
+.legendline .sw { display: inline-block; width: 26px; height: 10px; vertical-align: 1px; margin-right: 6px; }
+.sw.b { background: repeating-linear-gradient(to bottom, var(--blue) 0 2px, transparent 2px 4px); }
+.sw.o { background: repeating-linear-gradient(to bottom, var(--orange) 0 2px, transparent 2px 4px); }
+
+.side { position: relative; }
+.tag { display: inline-block; background: var(--ink); color: var(--paper); padding: 18px 24px 16px; transform: rotate(-3deg); transform-origin: left top; }
+.tag .k { font-size: 14px; font-weight: 500; opacity: 0.85; }
+.tag .v { font: 400 92px/0.9 var(--display); }
+.tag .v small { font: 600 16px/1 var(--sans); margin-left: 6px; opacity: 0.85; }
+.company { margin: 30px 0 4px; font: 700 26px/1.15 var(--sans); }
+.sector { color: var(--ink-2); font-size: 15px; }
+.facts { margin: 18px 0 0; display: grid; grid-template-columns: 1fr auto; }
+.facts dt, .facts dd { padding: 9px 0; border-bottom: 2px solid var(--rule); margin: 0; font-size: 16px; }
+.facts dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts .down { color: var(--flag); }
+.reportline { margin-top: 16px; font-size: 15px; color: var(--ink-2); }
+.reportline strong { color: var(--ink); }
+.cta { display: inline-flex; align-items: center; height: 48px; padding: 0 20px; margin-top: 16px; background: #b53c17; color: #fff; font-weight: 600; text-decoration: none; border: 2px solid var(--ink); }
+
+/* ── places 2–9: small posters ── */
+.sec { padding: 34px 48px; border-bottom: 2px solid var(--rule); }
+.sec h2 { margin: 0 0 18px; font: 700 22px/1.2 var(--sans); }
+.sec h2 span { font-weight: 400; color: var(--ink-2); font-size: 16px; margin-left: 10px; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border-top: 2px solid var(--rule); border-left: 2px solid var(--rule); }
+.card { border-right: 2px solid var(--rule); border-bottom: 2px solid var(--rule); padding: 16px 18px 18px; cursor: pointer; background: none; text-align: left; font: inherit; color: inherit; }
+.card:hover { background: #ebe8e1; }
+.card .pos { font-size: 14px; color: var(--ink-2); display: flex; justify-content: space-between; }
+.card .mini { position: relative; margin: 6px 0 10px; line-height: 0.86; }
+.card .mini .layer { font: 400 76px/0.86 var(--display); color: transparent; -webkit-background-clip: text; background-clip: text; display: block; white-space: nowrap; }
+.card .mini .blue { background-image: repeating-linear-gradient(to bottom, var(--blue) 0 4px, transparent 4px 8px); }
+.card .mini .orange { position: absolute; inset: 0; background-image: repeating-linear-gradient(to bottom, transparent 0 4px, var(--orange) 4px 8px); mix-blend-mode: multiply; }
+.card .nm { font-weight: 600; font-size: 15.5px; }
+.card .row { display: flex; justify-content: space-between; font-size: 14.5px; color: var(--ink-2); margin-top: 4px; }
+.card .row b { color: var(--ink); font-weight: 600; }
+.card .badge { margin-top: 10px; font-size: 14px; background: var(--ink); color: var(--paper); padding: 6px 8px; display: inline-block; }
+
+/* ── the rest: set plainly ── */
+table { width: 100%; border-collapse: collapse; }
+th { text-align: right; font-size: 14px; font-weight: 500; color: var(--ink-2); padding: 0 10px 8px; border-bottom: 2px solid var(--rule); }
+th.l, td.l { text-align: left; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--hair); text-align: right; font-size: 15.5px; }
+td .t { font: 400 20px/1 var(--display); letter-spacing: 0.01em; margin-right: 10px; }
+td .n { color: var(--ink-2); }
+td.down { color: var(--flag); }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: #ebe8e1; }
+
+footer { padding: 26px 48px 40px; font-size: 14px; color: var(--ink-2); max-width: 100ch; }
+.num-ok { color: var(--ok); font-weight: 600; }
+.num-calc { color: var(--ok); font-weight: 600; border-bottom: 1px dashed var(--ok); }
+.num-src { color: var(--src); font-weight: 600; }
+.num-flag { color: var(--flag); font-weight: 600; text-decoration: underline wavy; }
+
+@media (max-width: 1100px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 860px) {
+  .top { padding: 14px 16px; gap: 10px 18px; flex-wrap: wrap; }
+  .nav { order: 3; width: 100%; gap: 2px 16px; font-size: 15px; }
+  .fresh { font-size: 13px; }
+  .hero { grid-template-columns: 1fr; padding: 22px 16px 26px; min-height: 0; gap: 18px; }
+  .glyph .layer { font-size: 31vw; }
+  .tag .v { font-size: 64px; }
+  .sec { padding: 24px 16px; }
+  .card .mini .layer { font-size: 60px; }
+  th.hide, td.hide { display: none; }
+  footer { padding: 22px 16px 32px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="wordmark" href="#">invest2</a>
+  <nav class="nav" aria-label="Pagini">
+    <a href="#" aria-current="page">Clasament</a><a href="#">Analiză</a><a href="#">Performanță</a><a href="#">Watchlist</a><a href="#">Calendar</a><a href="#">Setări</a><a href="#">Stare</a>
+  </nav>
+  <div class="fresh" id="fresh"></div>
+</header>
+
+<main>
+  <section class="hero" id="hero" aria-live="polite"></section>
+  <section class="sec">
+    <h2>Locurile 2–9 <span>apasă pe una ca s-o pui pe afiș</span></h2>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section class="sec">
+    <h2>Restul clasamentului <span id="restsub"></span></h2>
+    <table>
+      <thead><tr><th class="l">#</th><th class="l">Companie</th><th>Scor</th><th class="hide">Fundamental</th><th>Reddit 24 h</th><th class="hide">Preț</th><th>O lună</th><th class="hide">Până la țintă</th></tr></thead>
+      <tbody id="rest"></tbody>
+    </table>
+  </section>
+</main>
+<footer>Nu e sfat financiar. Date publice: ApeWisdom (mențiuni Reddit), yfinance (prețuri, consens), SEC. Ponderile scorului: fundamental 95%, sentiment 5%, trend 0 — atenția de pe Reddit e afișată, dar nu e răsplătită.</footer>
+
+<script>
+const D = __DATA__;
+const board = D.board, prices = D.prices_1mo, nv = D.nvda;
+const fmt = (x, d = 1) => x == null ? "—" : x.toLocaleString("ro-RO", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sign = (x, d = 1) => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x), d);
+const money = x => x == null ? "—" : "$" + x.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const monthChange = s => { const p = prices[s] || []; return p.length > 1 ? (p[p.length - 1] / p[0] - 1) * 100 : null; };
+const shortName = n => (n || "").replace(/,? (Inc\.?|Corporation|Corp\.?|Holding N\.V\..*|Limited|plc|Group N\.V\.|N\.V\.|Ltd\.?|LIMITED)$/i, "").replace(/ - New York.*$/, "");
+
+/* the drift between the two stripe layers: fundamentals percentile vs attention percentile (0…1) */
+const byFund = [...board].sort((a, b) => (b.fundamental_score || 0) - (a.fundamental_score || 0)).map(r => r.symbol);
+const byAtt = [...board].sort((a, b) => ((b.ape || {}).mentions_24h || 0) - ((a.ape || {}).mentions_24h || 0)).map(r => r.symbol);
+const gap = s => Math.abs(byFund.indexOf(s) - byAtt.indexOf(s)) / (board.length - 1);
+const glyph = (s, scale) => {
+  const g = gap(s), dx = (2 + g * 22) * scale, dy = (g * 8) * scale;
+  return `<span class="layer blue">${s}</span><span class="layer orange" style="transform:translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)">${s}</span>`;
+};
+function priceLine(series) {
+  const w = 1000, h = 86, lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+  const pts = series.map((v, i) => `${(i / (series.length - 1) * w).toFixed(1)},${(8 + (1 - (v - lo) / r) * (h - 16)).toFixed(1)}`).join(" ");
+  return `<svg class="priceline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#151515" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+const days = D.coverage.days, covered = days.filter(d => d.posts || d.ape).length;
+document.getElementById("fresh").innerHTML = `<b>ApeWisdom</b> 22 nov., 22:09, Reddit RSS blocat<br>${covered} din 30 de zile cu date Reddit`;
+
+let hero = board[0].symbol;
+function renderHero() {
+  const r = board.find(x => x.symbol === hero), i = board.indexOf(r), a = r.ape || {}, ch = monthChange(r.symbol);
+  const fundPlace = byFund.indexOf(r.symbol) + 1, attPlace = a.rank;
+  const report = r.symbol === "NVDA"
+    ? `<p class="reportline"><strong>Raportul de azi:</strong> ieftină, momentum pozitiv, încredere ridicată. Cifre: <span class="num-ok">${nv.check.ok}</span> din date, <span class="num-calc">${nv.check.calc}</span> calculate, <span class="num-src">${nv.check.src}</span> din surse, ${nv.check.flag || "niciuna"} neverificate.</p><a class="cta" href="#">Deschide analiza</a>`
+    : `<p class="reportline">${{ AVGO: "Ultimul raport e din 18 noiembrie.", GEV: "Ultimul raport e din 14 noiembrie." }[r.symbol] || "Nicio analiză încă."} O generare cu Gemini durează 1–2 minute.</p><a class="cta" href="#">Generează analiza</a>`;
+  document.getElementById("hero").innerHTML = `
+    <div>
+      <div class="glyph" aria-label="${r.symbol}">${glyph(r.symbol, 1)}</div>
+      <div class="pricewrap">${priceLine(prices[r.symbol] || [])}<div class="ax num"><span>acum o lună, ${money((prices[r.symbol] || [])[0])}</span><span>azi, ${money(r.current_price)}</span></div></div>
+      <p class="legendline"><span class="sw b"></span>Fundamentale: locul ${fundPlace} din ${board.length} (${fmt(r.fundamental_score, 0)} din 100).
+        <span class="sw o"></span>Reddit: ${a.mentions_24h == null ? "nediscutată azi" : `${a.mentions_24h} mențiuni în 24 h, locul ${attPlace} pe ApeWisdom`}.
+        Cu cât dungile se despart mai mult, cu atât discuția de pe Reddit e mai departe de fundamente.</p>
+    </div>
+    <div class="side">
+      <div class="tag"><div class="k">Locul ${i + 1} în clasament</div><div class="v num">${fmt(r.total_score)}<small>scor</small></div></div>
+      <div class="company">${r.company_name}</div>
+      <div class="sector">${r.sector || ""}</div>
+      <dl class="facts">
+        <dt>Preț</dt><dd>${money(r.current_price)}</dd>
+        <dt>Într-o lună</dt><dd class="${ch < 0 ? "down" : ""}">${sign(ch)}%</dd>
+        <dt>Până la ținta medie</dt><dd>${r.upside_pct == null ? "—" : sign(r.upside_pct, 1) + "%"}</dd>
+        <dt>Analiști</dt><dd>${r.analyst_label || "—"}${r.analyst_count ? `, ${r.analyst_count}` : ""}</dd>
+        <dt>Reddit, față de ieri</dt><dd>${a.change_24h_pct == null ? "—" : sign(a.change_24h_pct, 0) + "%"}</dd>
+      </dl>
+      ${report}
+    </div>`;
+}
+function renderGrid() {
+  const others = board.slice(0, 9).filter(r => r.symbol !== hero).slice(0, 8);
+  document.getElementById("grid").innerHTML = others.map(r => {
+    const i = board.indexOf(r), a = r.ape || {}, ch = monthChange(r.symbol);
+    return `<button class="card" type="button" data-s="${r.symbol}">
+      <div class="pos"><span>Locul ${i + 1}</span><span class="num">${fmt(r.total_score)}</span></div>
+      <div class="mini">${glyph(r.symbol, 0.22)}</div>
+      <div class="nm">${shortName(r.company_name)}</div>
+      <div class="row num"><span>Reddit 24 h</span><b>${a.mentions_24h ?? "—"}</b></div>
+      <div class="row num"><span>O lună</span><b style="color:${ch < 0 ? "var(--flag)" : "var(--ink)"}">${sign(ch)}%</b></div>
+      ${r.symbol === "NVDA" ? `<div class="badge">raport azi: ieftină, ${nv.check.ok}/${nv.check.ok + nv.check.calc + nv.check.src + nv.check.flag} cifre din date</div>` : ""}
+    </button>`;
+  }).join("");
+  document.querySelectorAll(".card").forEach(c => c.onclick = () => { hero = c.dataset.s; renderAll(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+}
+function renderRest() {
+  const rest = board.slice(9);
+  document.getElementById("restsub").textContent = `locurile 10–${board.length} din 45`;
+  document.getElementById("rest").innerHTML = rest.map(r => {
+    const i = board.indexOf(r), a = r.ape || {}, ch = monthChange(r.symbol);
+    return `<tr data-s="${r.symbol}"><td class="l num">${i + 1}</td><td class="l"><span class="t">${r.symbol}</span><span class="n">${shortName(r.company_name)}</span></td>
+      <td class="num">${fmt(r.total_score)}</td><td class="num hide">${fmt(r.fundamental_score, 0)}</td><td class="num">${a.mentions_24h ?? "—"}</td>
+      <td class="num hide">${money(r.current_price)}</td><td class="num ${ch < 0 ? "down" : ""}">${sign(ch)}%</td><td class="num hide">${r.upside_pct == null ? "—" : sign(r.upside_pct, 0) + "%"}</td></tr>`;
+  }).join("");
+  document.querySelectorAll("#rest tr").forEach(tr => tr.onclick = () => { hero = tr.dataset.s; renderAll(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+}
+function renderAll() { renderHero(); renderGrid(); renderRest(); }
+renderAll();
+</script>
+</body>
+</html>

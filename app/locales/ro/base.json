@@ -1,0 +1,16 @@
+{
+  "Reddit sentiment tracker": "Reddit sentiment tracker",
+  "Overview": "Overview",
+  "Analysis": "Analiză",
+  "Performance": "Performanță",
+  "Disclaimer": "Avertisment",
+  "Admin": "Admin",
+  "Watchlist": "Watchlist",
+  "Calendar": "Calendar",
+  "Settings": "Setări",
+  "Health": "Health",
+  "Metrics": "Metrics",
+  "Language": "Limbă",
+  "Disclaimer: not financial advice.": "Disclaimer: nu este sfat financiar.",
+  "Data comes from Reddit's public JSON endpoints; respect the ToS and rate limits.": "Datele provin din endpoint-urile JSON publice Reddit; respecta ToS si rate limits."
+}

@@ -1,6 +1,9 @@
 import logging
 
-from pythonjsonlogger import jsonlogger
+try:  # python-json-logger >= 3
+    from pythonjsonlogger import json as jsonlogger
+except ImportError:  # pragma: no cover
+    from pythonjsonlogger import jsonlogger
 
 
 def setup_logging(level: str = "INFO") -> None:

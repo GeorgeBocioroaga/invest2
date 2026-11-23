@@ -1,337 +1,141 @@
 {% extends "base.html" %}
-
+{% block main_class %}board{% endblock %}
 {% block content %}
-<section class="hero">
-  <div class="hero-card">
-    <div class="hero-label">Dashboard</div>
-    <h1>Top tickere scorate</h1>
-    <p>
-      Scoruri explicabile pe baza trendurilor Reddit + sentiment + fundamentals.
-      Nu este sfat financiar.
-    </p>
-  </div>
-  <div class="hero-panel">
-    <div class="panel-row">
-      <span class="panel-label">Subreddits</span>
-      <span class="panel-value">{{ subreddits | length }}</span>
-    </div>
-    <div class="panel-row">
-      <span class="panel-label">Postari recente</span>
-      <span class="panel-value">{{ posts | length }}</span>
-    </div>
-  </div>
-</section>
-
-<section class="section">
-  <div class="section-header">
-    <h2>Filtre</h2>
-    <div class="section-sub">Perioada + mentiuni + sursa</div>
-  </div>
-
-  <form class="filters" method="get" action="/">
-    <label>
-      Perioada
-      <select name="period">
-        <option value="1d"  {% if period == '1d'  %}selected{% endif %}>1 zi</option>
-        <option value="7d"  {% if period == '7d'  %}selected{% endif %}>7 zile</option>
-        <option value="14d" {% if period == '14d' %}selected{% endif %}>14 zile</option>
-        <option value="30d" {% if period == '30d' or not period %}selected{% endif %}>30 zile</option>
+{% set q = "period=" ~ period ~ "&min_mentions=" ~ min_mentions ~ "&source=" ~ source %}
+<section class="board-list" aria-label="{{ _('Ranking') }}">
+  <header>
+    <h1>{{ _("Ranking") }}</h1>
+    <div class="sub">{{ _("%(count)s companies; weights: fundamental %(f)s%%, sentiment %(s)s%%, trend %(t)s%%", count=rows|length, f=weights.future, s=weights.sentiment, t=weights.trend) }}</div>
+    <form class="board-filters" method="get" action="/">
+      <label class="sr-only" for="f-period">{{ _("Period") }}</label>
+      <select id="f-period" name="period" onchange="this.form.submit()">
+        {% for key in periods %}<option value="{{ key }}" {% if key == period %}selected{% endif %}>{{ _("%(days)s days", days=periods[key]) if periods[key] > 1 else _("1 day") }}</option>{% endfor %}
       </select>
-    </label>
-    <label>
-      Min mentions
-      <input type="number" name="min_mentions" min="0" value="{{ min_mentions }}">
-    </label>
-    <label>
-      Sursa
-      <select name="source">
-        <option value="all" {% if source == 'all' %}selected{% endif %}>all</option>
-        <option value="reddit_public_json" {% if source == 'reddit_public_json' %}selected{% endif %}>reddit_public_json</option>
-        <option value="reddit_rss" {% if source == 'reddit_rss' %}selected{% endif %}>reddit_rss</option>
+      <label class="sr-only" for="f-source">{{ _("Source") }}</label>
+      <select id="f-source" name="source" onchange="this.form.submit()">
+        <option value="all" {% if source == 'all' %}selected{% endif %}>{{ _("all sources") }}</option>
+        <option value="apewisdom" {% if source == 'apewisdom' %}selected{% endif %}>ApeWisdom</option>
+        <option value="reddit_arctic" {% if source == 'reddit_arctic' %}selected{% endif %}>Reddit · Arctic Shift</option>
+        <option value="reddit_rss" {% if source == 'reddit_rss' %}selected{% endif %}>Reddit RSS</option>
+        <option value="reddit_oauth" {% if source == 'reddit_oauth' %}selected{% endif %}>Reddit OAuth</option>
       </select>
-    </label>
-    <button class="btn" type="submit">Apply</button>
-    <a class="btn ghost" href="/export.csv?period={{ period }}&min_mentions={{ min_mentions }}&source={{ source }}">Export CSV</a>
-  </form>
-</section>
-
-<section class="section">
-  <div id="movers-section" style="margin-bottom:18px;display:none">
-    <div id="movers-cards" style="display:flex;gap:14px;flex-wrap:wrap"></div>
-  </div>
-</section>
-
-<section class="section">
-  <div class="section-header">
-    <h2>Top tickere</h2>
-    <div class="section-sub">Latest ScoreSnapshot per simbol</div>
-  </div>
-
-  <div class="card" style="overflow-x:auto;">
-    {% if rows %}
-      <table class="table sortable-table" id="main-table">
-        <thead>
-          <tr>
-            <th class="sortable" data-col="0">Symbol <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="1">Companie <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="2">Pret <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="3">Zi% <span class="sort-icon">↕</span></th>
-            <th>Sector</th>
-            <th class="sortable" data-col="5">Mkt Cap <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="6">Total <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="7">Future <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="8">Trend <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="9">Sentiment <span class="sort-icon">↕</span></th>
-            <th class="sortable" data-col="10">Mentions <span class="sort-icon">↕</span></th>
-            <th>Watchlist</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-          <tr>
-            <td class="mono"><a href="/ticker/{{ row.symbol }}">{{ row.symbol }}</a></td>
-            <td style="font-size:12px;color:var(--text-muted);">
-              {{ row.company_name or '—' }}
-            </td>
-            <td data-sort="{{ row.current_price or -1 }}">
-              {% if row.current_price is not none %}
-                ${{ '%.2f'|format(row.current_price) }}
-              {% else %}<span class="muted">—</span>{% endif %}
-            </td>
-            <td data-sort="{{ row.price_change_pct or 0 }}">
-              {% if row.price_change_pct is not none %}
-                {% set pct = row.price_change_pct %}
-                <span class="{% if pct >= 0 %}pos{% else %}neg{% endif %}">
-                  {% if pct >= 0 %}+{% endif %}{{ '%.2f'|format(pct) }}%
-                </span>
-              {% else %}<span class="muted">—</span>{% endif %}
-            </td>
-            <td>
-              {% if row.sector %}<span class="chip neutral" style="font-size:11px;">{{ row.sector }}</span>
-              {% else %}<span class="muted">—</span>{% endif %}
-            </td>
-            <td data-sort="{{ row.market_cap or 0 }}">
-              {% if row.market_cap is not none %}
-                {% set mc = row.market_cap %}
-                {% if mc >= 1000000000000 %}${{ '%.1f'|format(mc/1000000000000) }}T
-                {% elif mc >= 1000000000 %}${{ '%.1f'|format(mc/1000000000) }}B
-                {% elif mc >= 1000000 %}${{ '%.1f'|format(mc/1000000) }}M
-                {% else %}${{ '%.0f'|format(mc) }}{% endif %}
-              {% else %}<span class="muted">—</span>{% endif %}
-            </td>
-            <td data-sort="{{ row.total_score or 0 }}"><strong>{{ '%.1f'|format(row.total_score or 0) }}</strong></td>
-            <td data-sort="{{ row.fundamental_score or 0 }}" style="color:{% if (row.fundamental_score or 0) >= 60 %}#3ddc97{% elif (row.fundamental_score or 0) >= 40 %}#ffb347{% else %}#e17055{% endif %}">
-              {{ '%.1f'|format(row.fundamental_score or 0) }}
-            </td>
-            <td data-sort="{{ row.trend_score or 0 }}">{{ '%.1f'|format(row.trend_score or 0) }}</td>
-            <td data-sort="{{ row.sentiment_score or 0 }}">{{ '%.1f'|format(row.sentiment_score or 0) }}</td>
-            <td data-sort="{{ row.mentions }}">{{ row.mentions }}</td>
-            <td>
-              {% set symbol = row.symbol %}
-              {% set in_watchlist = row.in_watchlist %}
-              {% include "partials/watchlist_button.html" %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <div class="empty">Nu exista date inca.</div>
+      <input type="hidden" name="min_mentions" value="{{ min_mentions }}">
+      <noscript><button class="btn ghost" type="submit">{{ _("Apply") }}</button></noscript>
+      <a href="/export.csv?{{ q }}">{{ _("Export CSV") }}</a>
+    </form>
+    {% if stale_days %}
+      <div class="stale-note">{{ _("The newest Reddit data is %(days)s days old: the trend and the sentiment rest on old data. The app collects posts and ApeWisdom counts only while it runs; see the data coverage on the status page.", days=stale_days) }} <a href="/admin/status#coverage">{{ _("Data coverage →") }}</a></div>
     {% endif %}
+  </header>
+  <div class="cols" aria-hidden="true"><span>#</span><span>{{ _("Company") }}</span><span>{{ _("Month") }}</span><span>{{ _("Score") }}</span><span>{{ _("Reddit 24h") }}</span></div>
+  <div class="rows" id="rows" role="listbox" aria-label="{{ _('Ranked companies') }}">
+    {% for row in rows %}
+      <a class="item" role="option" href="/?{{ q }}&s={{ row.symbol }}" data-s="{{ row.symbol }}" aria-selected="{{ 'true' if row.symbol == selected else 'false' }}">
+        <span class="r mono">{{ loop.index }}</span>
+        <span class="who"><span class="t">{{ row.symbol }}</span><span class="n">{{ row.short_name }}</span>{% if row.hype_risk and row.hype_risk.flag %}<span class="hype" title="{{ _('hype risk') }}"></span>{% endif %}</span>
+        <span class="spark" data-spark="{{ row.symbol }}"></span>
+        <span class="s mono">{{ '%.1f'|format(row.total_score or 0) }}</span>
+        <span class="a mono" data-sort="{{ row.ape_mentions if row.ape_mentions is not none else -1 }}">{% if row.ape_mentions is not none %}<b>{{ row.ape_mentions }}</b>{% if row.ape_change_pct is not none %} {{ '%+.0f'|format(row.ape_change_pct) }}%{% endif %}{% else %}—{% endif %}</span>
+      </a>
+    {% else %}
+      <div class="board-empty">{{ _("No ranked company for these filters. The ranking job runs every hour; ApeWisdom adds the stocks discussed on Reddit.") }}</div>
+    {% endfor %}
   </div>
 </section>
 
-<section class="section">
-  <div class="section-header">
-    <h2>Future Score — calculul detaliat</h2>
-    <div class="section-sub">Ce cumparaturi viitoare justifica fiecare actiune</div>
-  </div>
-  <div class="card future-table-wrap">
-    {% if rows %}
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Symbol</th>
-          <th>Companie</th>
-          <th>Future</th>
-          <th colspan="2">Upside analist</th>
-          <th colspan="2">Crestere EPS</th>
-          <th colspan="2">Crestere Rev.</th>
-          <th>Consens</th>
-          <th>PEG</th>
-          <th>Analisti</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}
-        <tr>
-          <td class="mono"><a href="/ticker/{{ row.symbol }}">{{ row.symbol }}</a></td>
-          <td style="font-size:12px;color:var(--muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;">{{ row.company_name or '—' }}</td>
-          <td>
-            <div class="bar-cell">
-              <div class="mini-bar-wrap">
-                <div class="mini-bar" style="width:{{ row.fundamental_score or 0 }}%;background:{% if (row.fundamental_score or 0) >= 65 %}#3ddc97{% elif (row.fundamental_score or 0) >= 45 %}#ffb347{% else %}#e17055{% endif %};"></div>
-              </div>
-              <strong style="color:{% if (row.fundamental_score or 0) >= 65 %}#3ddc97{% elif (row.fundamental_score or 0) >= 45 %}#ffb347{% else %}#e17055{% endif %}">{{ '%.0f'|format(row.fundamental_score or 0) }}</strong>
-            </div>
-          </td>
-          <td class="{% if row.upside_pct is not none and row.upside_pct >= 0 %}pos{% elif row.upside_pct is not none %}neg{% endif %}">
-            {% if row.upside_pct is not none %}{% if row.upside_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.upside_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
-          </td>
-          <td>
-            <div class="mini-bar-wrap" style="width:50px;">
-              {% if row.upside_pct is not none %}
-              <div class="mini-bar" style="width:{{ [0, [(row.upside_pct + 20) / 60 * 100, 100]|min]|max }}%;background:#3ddc97;"></div>
-              {% endif %}
-            </div>
-          </td>
-          <td class="{% if row.earnings_growth_pct is not none and row.earnings_growth_pct >= 0 %}pos{% elif row.earnings_growth_pct is not none %}neg{% endif %}">
-            {% if row.earnings_growth_pct is not none %}{% if row.earnings_growth_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.earnings_growth_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
-          </td>
-          <td>
-            <div class="mini-bar-wrap" style="width:50px;">
-              {% if row.earnings_growth_pct is not none %}
-              <div class="mini-bar" style="width:{{ [0, [(row.earnings_growth_pct + 30) / 80 * 100, 100]|min]|max }}%;background:#ffb347;"></div>
-              {% endif %}
-            </div>
-          </td>
-          <td class="{% if row.revenue_growth_pct is not none and row.revenue_growth_pct >= 0 %}pos{% elif row.revenue_growth_pct is not none %}neg{% endif %}">
-            {% if row.revenue_growth_pct is not none %}{% if row.revenue_growth_pct >= 0 %}+{% endif %}{{ '%.1f'|format(row.revenue_growth_pct) }}%{% else %}<span class="muted">—</span>{% endif %}
-          </td>
-          <td>
-            <div class="mini-bar-wrap" style="width:50px;">
-              {% if row.revenue_growth_pct is not none %}
-              <div class="mini-bar" style="width:{{ [0, [(row.revenue_growth_pct + 15) / 50 * 100, 100]|min]|max }}%;background:#74b9ff;"></div>
-              {% endif %}
-            </div>
-          </td>
-          <td>
-            {% if row.analyst_label %}
-              <span class="chip {% if row.analyst_label in ['Strong Buy','Buy'] %}positive{% elif row.analyst_label in ['Sell','Underperform'] %}negative{% else %}neutral{% endif %}" style="font-size:11px;">
-                {{ row.analyst_label }}
-              </span>
-            {% else %}<span class="muted">—</span>{% endif %}
-          </td>
-          <td class="mono">{{ '%.2f'|format(row.peg) if row.peg is not none else '—' }}</td>
-          <td style="color:var(--muted);font-size:12px;">{{ row.analyst_count or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-      <div class="empty">Nu exista date inca. Ruleaza un refresh.</div>
-    {% endif %}
-  </div>
+<section class="board-detail" id="detail" aria-live="polite">
+  {% if detail %}{% set d = detail %}{% include "partials/dashboard/detail.html" %}{% endif %}
 </section>
 
-<section class="section">
-  <div class="section-header">
-    <h2>Postari recente</h2>
-    <div class="section-sub">Ultimele postari ingestate</div>
-  </div>
-  <div class="card">
-    {% if posts %}
-      <div class="posts">
-        {% for post in posts %}
-        <article class="post">
-          <div class="post-meta">
-            <span class="badge">r/{{ post.subreddit }}</span>
-            <span class="meta">score: {{ post.score or 0 }}</span>
-            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
-            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
-          </div>
-          <h4 class="post-title">
-            {% if post.url %}
-              <a href="{{ post.url }}" target="_blank" rel="noopener">{{ post.title }}</a>
-            {% else %}
-              {{ post.title }}
-            {% endif %}
-          </h4>
-          {% if post.tickers %}
-            <div class="ticker-row">
-              {% for ticker in post.tickers %}
-                <span class="chip {{ ticker.sentiment }}">{{ ticker.symbol }}</span>
-              {% endfor %}
-            </div>
-          {% endif %}
-        </article>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="empty">Nu exista postari inca.</div>
-    {% endif %}
-  </div>
-</section>
 <script>
-(function() {
-  fetch('/api/movers?limit=5').then(r => r.json()).then(d => {
-    const fmt = (items, title, color) => {
-      if (!items || !items.length) return '';
-      return `<div style="flex:1;min-width:220px;border:1px solid #ddd;border-radius:8px;padding:10px">
-        <strong>${title}</strong>
-        ${items.map(i => `<div style="display:flex;justify-content:space-between;margin-top:6px">
-          <a href="/ticker/${i.symbol}">${i.symbol}</a>
-          <span style="color:${color}">${i.delta !== undefined ? (i.delta > 0 ? '+' : '') + i.delta.toFixed(1) : i.score_now.toFixed(1)}</span>
-        </div>`).join('')}
-      </div>`;
-    };
-    const html = fmt(d.risers, '▲ Creșteri 24h', 'green') +
-                 fmt(d.fallers, '▼ Scăderi 24h', 'red') +
-                 fmt(d.fresh, '✦ Noi în ranking', '#666');
-    if (html) {
-      document.getElementById('movers-cards').innerHTML = html;
-      document.getElementById('movers-section').style.display = 'block';
-    }
-  }).catch(() => {});
-})();
-</script>
-<style>
-.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-.sortable:hover { color: var(--accent); }
-.sortable.asc .sort-icon::after  { content: ' ▲'; color: var(--accent); }
-.sortable.desc .sort-icon::after { content: ' ▼'; color: var(--accent); }
-.sort-icon { font-size: 10px; color: var(--muted); }
-</style>
-<script>
-(function() {
-  const table = document.getElementById('main-table');
-  if (!table) return;
-  let sortCol = 6, sortAsc = false; // default: Total desc
+(function () {
+  const T = {{ {
+    "month": _("%(pct)s%% in a month"),
+    "ago": _("23 sessions ago"),
+    "today": _("today"),
+    "range": _("min %(lo)s, max %(hi)s"),
+    "noPrice": _("No price data for the last month."),
+  }|tojson }};
+  const QUERY = {{ q|tojson }};
+  const board = document.querySelector(".content.board"), rowsEl = document.getElementById("rows"), detail = document.getElementById("detail");
+  const items = () => [...rowsEl.querySelectorAll(".item")];
+  const fill = (t, v) => t.replace(/%\((\w+)\)s/g, (m, k) => (k in v ? v[k] : m)).replace(/%%/g, "%");
+  // numbers as the server writes them (a dot for decimals), so the page never mixes the two styles
+  const num = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const money = x => "$" + num(x, 2);
+  const P = {};
 
-  function cellVal(row, col) {
-    const td = row.cells[col];
-    if (!td) return '';
-    const raw = td.dataset.sort || td.innerText.trim();
-    const num = parseFloat(raw.replace(/[$%+,BT]/g, ''));
-    return isNaN(num) ? raw.toLowerCase() : num;
+  function spark(series, w = 50, h = 16) {
+    if (!series || series.length < 2) return "";
+    const lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+    const pts = series.map((v, i) => `${(i / (series.length - 1) * w).toFixed(1)},${(h - 2 - (v - lo) / r * (h - 4)).toFixed(1)}`).join(" ");
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#a2a89c" stroke-width="1" stroke-linejoin="round"/></svg>`;
   }
-
-  function sortTable(col) {
-    const tbody = table.tBodies[0];
-    const rows = Array.from(tbody.rows);
-    if (sortCol === col) sortAsc = !sortAsc;
-    else { sortCol = col; sortAsc = false; }
-
-    rows.sort((a, b) => {
-      const av = cellVal(a, col), bv = cellVal(b, col);
-      if (typeof av === 'number' && typeof bv === 'number')
-        return sortAsc ? av - bv : bv - av;
-      return sortAsc ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
-    });
-    rows.forEach(r => tbody.appendChild(r));
-
-    table.querySelectorAll('th.sortable').forEach(th => {
-      th.classList.remove('asc', 'desc');
-      if (parseInt(th.dataset.col) === col)
-        th.classList.add(sortAsc ? 'asc' : 'desc');
+  function chart(series) {
+    const w = 760, h = 150, lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+    const pts = series.map((v, i) => [i / (series.length - 1) * w, 8 + (1 - (v - lo) / r) * (h - 16)]);
+    const line = pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${fill(T.range, { lo: money(lo), hi: money(hi) })}">
+      <defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e7e9e3" stop-opacity="0.10"/><stop offset="1" stop-color="#e7e9e3" stop-opacity="0"/></linearGradient></defs>
+      ${[0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${w}" y1="${(h * f).toFixed(0)}" y2="${(h * f).toFixed(0)}" stroke="#262b23" vector-effect="non-scaling-stroke"/>`).join("")}
+      <polygon points="0,${h} ${line} ${w},${h}" fill="url(#pg)"/>
+      <polyline points="${line}" fill="none" stroke="#e7e9e3" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+  }
+  function drawDetail() {
+    const box = detail.querySelector("[data-chart]");
+    if (!box) return;
+    const series = P[box.dataset.chart];
+    if (series === undefined) return;  // still loading
+    const change = detail.querySelector("[data-month-change]");
+    if (!series || series.length < 2) { box.innerHTML = `<div class="wait">${T.noPrice}</div>`; return; }
+    const pct = (series[series.length - 1] / series[0] - 1) * 100;
+    if (change) change.textContent = fill(T.month, { pct: (pct > 0 ? "+" : pct < 0 ? "−" : "") + num(Math.abs(pct), 1) });
+    box.innerHTML = chart(series) + `<div class="ax"><span>${T.ago}</span><span>${fill(T.range, { lo: money(Math.min(...series)), hi: money(Math.max(...series)) })}</span><span>${T.today}</span></div>`;
+  }
+  function loadPrices(symbols) {
+    const want = symbols.filter(s => !(s in P));
+    if (!want.length) { drawDetail(); return Promise.resolve(); }
+    return fetch("/api/prices?symbols=" + encodeURIComponent(want.join(","))).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(data => {
+      want.forEach(s => { P[s] = data[s] || []; });
+      document.querySelectorAll("[data-spark]").forEach(el => { if (!el.firstChild && P[el.dataset.spark]) el.innerHTML = spark(P[el.dataset.spark]); });
+      drawDetail();
     });
   }
-
-  table.querySelectorAll('th.sortable').forEach(th => {
-    th.addEventListener('click', () => sortTable(parseInt(th.dataset.col)));
+  function bindDetail() {
+    const back = detail.querySelector("[data-back]");
+    if (back) back.onclick = () => board.classList.remove("open");
+    if (window.htmx) window.htmx.process(detail);
+  }
+  function select(symbol, open) {
+    items().forEach(el => el.setAttribute("aria-selected", el.dataset.s === symbol ? "true" : "false"));
+    const el = items().find(x => x.dataset.s === symbol);
+    if (el) { const top = el.offsetTop - rowsEl.offsetTop; if (top < rowsEl.scrollTop || top > rowsEl.scrollTop + rowsEl.clientHeight - 40) rowsEl.scrollTop = top - 80; }
+    history.replaceState(null, "", "/?" + QUERY + "&s=" + symbol);
+    if (open) board.classList.add("open");
+    return fetch(`/api/dashboard/detail/${symbol}?${QUERY}`).then(r => r.text()).then(html => {
+      detail.innerHTML = html; detail.scrollTop = 0; bindDetail();
+      if (P[symbol] === undefined) loadPrices([symbol]); else drawDetail();
+    });
+  }
+  rowsEl.addEventListener("click", e => {
+    const a = e.target.closest(".item");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault(); select(a.dataset.s, true);
   });
-
-  sortTable(6); // sort by Total on load
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const list = items(), i = list.findIndex(x => x.getAttribute("aria-selected") === "true");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const j = Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      if (list[j] && j !== i) select(list[j].dataset.s, false);
+      e.preventDefault();
+    } else if (e.key === "Enter" && i >= 0) {
+      location.href = "/analiza/" + list[i].dataset.s;
+    }
+  });
+  bindDetail();
+  const selected = detail.querySelector("[data-chart]");
+  loadPrices(items().map(x => x.dataset.s).concat(selected ? [selected.dataset.chart] : []));
 })();
 </script>
 {% endblock %}

@@ -1,39 +1,102 @@
 {% extends "base.html" %}
 
 {% block content %}
+<script>
+  const ADMIN_STATUS_TEXT = {{ {"running": _("Running…")}|tojson }};
+</script>
 <section class="section">
   <div class="section-header">
-    <h2>Admin status</h2>
-    <div class="section-sub">Scheduler + ingest</div>
+    <h2>{{ _("Admin status") }}</h2>
+    <div class="section-sub">{{ _("Scheduler + ingestion") }}</div>
   </div>
 
   <div class="card">
-    <p><strong>Ingestion source:</strong> {{ ingest_mode }}</p>
-    <p><strong>Errors 429:</strong> {{ errors_429.count or 0 }}</p>
-    <p><strong>Errors 403:</strong> {{ errors_403.count or 0 }}</p>
+    <p><strong>{{ _("Reddit source:") }}</strong> {{ ingest_mode }}
+      {% if ingest_mode == "arctic" %}<span class="muted">{{ _("(Arctic Shift archive: the new posts and the newest comments; votes unknown, since the archive records them seconds after posting)") }}</span>
+      {% elif not oauth_configured %}<span class="muted">{{ _("(no REDDIT_CLIENT_ID/SECRET — no post scores, and comments only from the RSS feed)") }}</span>{% endif %}
+    </p>
+    <p><strong>{{ _("Posts:") }}</strong> {{ counts.posts }} · <strong>{{ _("Comments:") }}</strong> {{ counts.comments }}
+       · <strong>{{ _("Mentions:") }}</strong> {{ counts.mentions }} · <strong>{{ _("Valid tickers:") }}</strong> {{ counts.valid_tickers }}</p>
+    <p><strong>{{ _("%(code)s errors:", code=429) }}</strong> {{ errors_429.count or 0 }} · <strong>{{ _("%(code)s errors:", code=403) }}</strong> {{ errors_403.count or 0 }}</p>
+    <p><strong>{{ _("Gemini requests today:") }}</strong>
+      {% if gemini.limit %}{{ gemini.used }} / {{ gemini.limit }}{% else %}{{ gemini.used }}{% endif %}
+      <span class="muted">{{ _("(counted by the app since midnight Pacific time; resets in %(hours)s h)", hours=gemini.resets_in_h) }}</span>
+      {% if gemini.reached %}<span class="chip negative">{{ _("limit reached") }}</span>{% endif %}</p>
+  </div>
+
+  {% if analysis_runs %}
+  <div class="card">
+    <h3>{{ _("Recent analysis generations") }}</h3>
+    <table class="table compact">
+      <thead><tr><th>{{ _("Symbol") }}</th><th>{{ _("Status") }}</th><th>{{ _("Started") }}</th><th>{{ _("Duration") }}</th><th>{{ _("Error") }}</th></tr></thead>
+      <tbody>
+      {% for r in analysis_runs %}
+        <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td><td>{{ r.status }}</td><td>{{ r.created_at[:16]|replace('T', ' ') if r.created_at else '' }}</td>
+          <td>{{ (r.elapsed_s // 60) ~ ' min' if r.elapsed_s else '—' }}</td><td class="muted">{{ (r.error or '')[:120] }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="card" id="coverage">
+    <h3>{{ _("Data coverage — last %(days)s days", days=coverage.span) }}</h3>
+    <p class="muted">{{ _("The Reddit trend needs posts every day and the backtest needs a score snapshot every day; the app collects both only while it runs. Each square is a day (hover for the counts); red = nothing that day.") }}</p>
+    <div class="cov-row"><span class="cov-label">{{ _("Reddit posts") }}</span>
+      <span class="cov-cells">{% for d in coverage.days %}<span class="cov-cell {% if not d.posts %}cov-gap{% elif d.posts * 3 < coverage.max_posts %}cov-low{% endif %}" title="{{ d.date }}: {{ _('%(posts)s posts, %(mentions)s mentions', posts=d.posts, mentions=d.mentions) }}"></span>{% endfor %}</span>
+      <span class="muted">{{ _("%(covered)s of %(days)s days", covered=coverage.covered.posts, days=coverage.span) }}</span></div>
+    <div class="cov-row"><span class="cov-label">{{ _("ApeWisdom snapshots") }}</span>
+      <span class="cov-cells">{% for d in coverage.days %}<span class="cov-cell {% if not d.ape %}cov-gap{% endif %}" title="{{ d.date }}: {{ _('%(count)s tickers', count=d.ape) }}"></span>{% endfor %}</span>
+      <span class="muted">{{ _("%(covered)s of %(days)s days", covered=coverage.covered.ape, days=coverage.span) }}</span></div>
+    <div class="cov-row"><span class="cov-label">{{ _("Score snapshots") }}</span>
+      <span class="cov-cells">{% for d in coverage.days %}<span class="cov-cell {% if not d.scores %}cov-gap{% endif %}" title="{{ d.date }}: {{ _('%(count)s snapshots', count=d.scores) }}"></span>{% endfor %}</span>
+      <span class="muted">{{ _("%(covered)s of %(days)s days", covered=coverage.covered.scores, days=coverage.span) }}</span></div>
+    <p class="muted">
+      {{ _("Newest post: %(post)s · newest score: %(score)s.", post=coverage.newest_post.strftime('%Y-%m-%d %H:%M') if coverage.newest_post else '—', score=coverage.newest_score.strftime('%Y-%m-%d %H:%M') if coverage.newest_score else '—') }}
+      {% set long_gaps = coverage.gaps.posts | selectattr('days', 'ge', 2) | list %}
+      {% if long_gaps %}{{ _("Days without posts:") }} {% for g in long_gaps %}{{ g.start }}{% if g.end != g.start %} → {{ g.end }}{% endif %} ({{ g.days }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>{{ _("Report quality on the reference set") }}</h3>
+    <p class="muted">{{ _("The latest saved report of each reference ticker, its figures checked again: green = from the verified data, calculated = a percentage from two verified values, blue = from the sources read, red = found nowhere. Target: at most %(target)s%% red and none in the verdict reasons. The same table: python -m app.cli quality", target=(quality.target * 100)|round|int) }}</p>
+    <table class="table compact">
+      <thead><tr><th>{{ _("Symbol") }}</th><th>{{ _("Report") }}</th><th>{{ _("green") }}</th><th>{{ _("calculated") }}</th><th>{{ _("blue") }}</th><th>{{ _("red") }}</th><th>{{ _("red in the verdict") }}</th><th>{{ _("Duration") }}</th><th></th></tr></thead>
+      <tbody>
+      {% for r in quality.rows %}
+        {% if r.missing %}
+        <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td><td colspan="8" class="muted">{{ _("no saved report yet") }}</td></tr>
+        {% else %}
+        <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td>
+          <td class="muted">{{ r.created_at.strftime('%Y-%m-%d') }} · {{ r.provider or '—' }}{% if r.model %} ({{ r.model }}){% endif %}{% if r.partial %} · {{ _("partial") }}{% endif %}</td>
+          <td>{{ r.counts.ok }}</td><td>{{ r.counts.calc }}</td><td>{{ r.counts.src }}</td>
+          <td>{{ r.counts.flag }} ({{ (r.red_share * 100)|round|int }}%)</td><td>{{ r.verdict_red }}</td>
+          <td>{{ ((r.seconds / 60)|round(1)) ~ ' min' if r.seconds else '—' }}</td>
+          <td>{% if r.passes %}<span class="chip positive">OK</span>{% else %}<span class="chip negative">{{ _("over target") }}</span>{% endif %}</td></tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">{{ _("%(measured)s of %(total)s tickers measured, %(passing)s within the target; red overall: %(red)s%%.", measured=quality.summary.measured, total=quality.summary.of, passing=quality.summary.passing, red=(quality.summary.red_share * 100)|round(1)) }}</p>
   </div>
 
   <div class="overview-grid">
+    {% for job in jobs %}
     <div class="card">
-      <h3>Last ingest</h3>
-      <pre>{{ last_ingest or {} }}</pre>
+      <h3>{{ job.name }}</h3>
+      <div class="muted">{{ _(job.description) }}</div>
+      {% if job.last %}
+        <p><strong>{{ job.last.status }}</strong> · {{ job.last.run_at }}{% if job.last.duration_sec is defined %} · {{ job.last.duration_sec }}s{% endif %}</p>
+        <pre>{{ job.last.stats or job.last.error or {} }}</pre>
+      {% else %}
+        <p class="muted">{{ _("Has not run yet.") }}</p>
+      {% endif %}
+      <form method="post" action="/admin/{{ job.name }}/now" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent=ADMIN_STATUS_TEXT.running">
+        <button class="btn ghost" type="submit">{{ _("Run now") }}</button>
+      </form>
     </div>
-    <div class="card">
-      <h3>Last process</h3>
-      <pre>{{ last_process or {} }}</pre>
-    </div>
-    <div class="card">
-      <h3>Last fundamentals</h3>
-      <pre>{{ last_fundamentals or {} }}</pre>
-    </div>
-    <div class="card">
-      <h3>Last ranking</h3>
-      <pre>{{ last_ranking or {} }}</pre>
-    </div>
-    <div class="card">
-      <h3>Last earnings</h3>
-      <pre>{{ last_earnings or {} }}</pre>
-    </div>
+    {% endfor %}
   </div>
 </section>
 {% endblock %}

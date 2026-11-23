@@ -1,0 +1,118 @@
+{# The dashboard's selected company: price and chart, the latest report with its verified figures, and the
+   properties (score and weights, Reddit attention, analysts). Rendered on the page and by /api/dashboard/detail. #}
+{% set r = d.row %}
+{% set ape = d.ape %}
+{% set rep = d.report %}
+<div class="detail" data-symbol="{{ d.symbol }}">
+  <div class="detail-main">
+    <div class="crumbs">
+      <button class="back" type="button" data-back>{{ _("← Ranking") }}</button>
+      <span class="path">{{ _("Ranking") }}</span>
+      {% if d.position %}<span class="path">›</span><span class="path">{{ _("Place %(n)s", n=d.position) }}</span>{% endif %}
+      <span class="keys">{{ _("↑ ↓ change · ↵ open") }}</span>
+    </div>
+    <div class="d-title"><h2>{{ d.symbol }}</h2><span class="name">{{ d.name }}</span></div>
+    <div class="d-price">
+      <span class="p">{% if r.current_price is not none %}${{ '{:,.2f}'.format(r.current_price) }}{% else %}—{% endif %}</span>
+      <span class="c" data-month-change>&nbsp;</span>
+      {% if r.market_cap %}<span class="c">{% if r.market_cap >= 1e12 %}${{ '%.2f'|format(r.market_cap / 1e12) }} T{% else %}${{ '%.0f'|format(r.market_cap / 1e9) }} B{% endif %}</span>{% endif %}
+      {% if r.sector %}<span class="c">{{ r.sector }}</span>{% endif %}
+    </div>
+    <div class="d-chart" data-chart="{{ d.symbol }}">
+      <div class="wait">{{ _("Loading the price for the last month…") }}</div>
+      <div class="ax"></div>
+    </div>
+
+    {% if d.run %}
+      <div class="d-run"><span class="pulse"></span>{{ _("A report is being generated (%(status)s).", status=_(d.run.status)) }} <a href="/analiza/{{ d.symbol }}">{{ _("Follow it") }}</a></div>
+    {% endif %}
+
+    {% if rep and rep.view %}
+      <section class="d-block">
+        <h3>{{ _("Report") }}
+          <span class="meta">{% if rep.older %}{{ _("previous report, %(when)s", when=rep.when) }}{% else %}{{ rep.when }}{% endif %}{% if rep.model %}, {{ rep.model }}{% endif %}{% if rep.lang %}, {{ _("in English") if rep.lang == "en" else _("in Romanian") }}{% endif %}</span>
+          <a href="/analiza/{{ d.symbol }}">{{ _("Open the analysis") }}</a>
+        </h3>
+        {% set axis_labels = {'evaluare': _('Valuation'), 'momentum': _('Momentum'), 'incredere': _('Confidence in the data')} %}
+        <div class="verdicts">
+          {% for axis, v in rep.verdict %}
+            <div class="v"><span class="k">{{ axis_labels[axis] }}</span><span class="val">{{ _(v.rating)|capitalize }}</span><p>{{ v.motiv }}</p></div>
+          {% endfor %}
+        </div>
+        {% if rep.view.rezumat %}<p class="d-summary">{{ rep.view.rezumat }}</p>{% endif %}
+        {% if rep.view.fundamentale %}
+          <ul class="d-facts">{% for f in rep.view.fundamentale[:4] %}<li>{{ f.text }}</li>{% endfor %}</ul>
+        {% endif %}
+      </section>
+      <section class="d-block">
+        <h3>{{ _("Verified figures") }} <span class="meta">{{ _("%(count)s figures in the report", count=rep.check_total) }}</span></h3>
+        {% set c = rep.check %}
+        <div class="check" role="img" aria-label="{{ _('%(ok)s verified, %(calc)s computed, %(src)s from sources, %(flag)s unverified', ok=c.ok, calc=c.calc, src=c.src, flag=c.flag) }}">
+          {% if c.ok %}<span class="ok" style="flex:{{ c.ok }}"></span>{% endif %}
+          {% if c.calc %}<span class="calc" style="flex:{{ c.calc }}"></span>{% endif %}
+          {% if c.src %}<span class="src" style="flex:{{ c.src }}"></span>{% endif %}
+          {% if c.flag %}<span class="flag" style="flex:{{ c.flag }}"></span>{% endif %}
+        </div>
+        <div class="check-legend">
+          <span><b style="color:var(--ok)">{{ c.ok }}</b> {{ _("from the yfinance / SEC data") }}</span>
+          <span><b style="color:var(--ok)">{{ c.calc }}</b> {{ _("computed from two verified values") }}</span>
+          <span><b style="color:var(--src)">{{ c.src }}</b> {{ _("from the sources read") }}</span>
+          <span><b style="color:{{ 'var(--flag)' if c.flag else 'var(--text-2)' }}">{{ c.flag }}</b> {{ _("unverified") }}</span>
+        </div>
+      </section>
+    {% else %}
+      <section class="d-block">
+        <div class="d-empty">
+          <strong>{{ _("No analysis for %(symbol)s yet", symbol=d.symbol) }}</strong>
+          {% if rep and rep.error %}{{ _("The last generation (%(when)s) wrote no report: %(error)s", when=rep.when, error=rep.error) }}{% else %}{{ _("A report with Gemini takes 1–2 minutes and uses 3 of the ~20 free requests a day; with the local model, 20–45 minutes.") }}{% endif %}
+          <div><a class="btn" href="/analiza/{{ d.symbol }}">{{ _("Go to the analysis page") }}</a></div>
+        </div>
+      </section>
+    {% endif %}
+  </div>
+
+  <aside class="props">
+    <div>
+      <h4>{{ _("Score") }}</h4>
+      <dl>
+        <dt>{{ _("Total") }}</dt><dd>{{ '%.1f'|format(r.total_score) if r.total_score is not none else '—' }}</dd>
+        <div class="bar"><i style="width:{{ (r.total_score or 0)|round }}%"></i></div>
+        <dt>{{ _("Fundamental") }}{% if d.weights.future is defined %} ({{ d.weights.future }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.fundamental_score) if r.fundamental_score is not none else '—' }}</dd>
+        <div class="bar"><i style="width:{{ (r.fundamental_score or 0)|round }}%"></i></div>
+        <dt>{{ _("Sentiment") }}{% if d.weights.sentiment is defined %} ({{ d.weights.sentiment }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.sentiment_score) if r.sentiment_score is not none else '—' }}</dd>
+        <dt>{{ _("Trend") }}{% if d.weights.trend is defined %} ({{ d.weights.trend }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.trend_score) if r.trend_score is not none else '—' }}</dd>
+      </dl>
+    </div>
+    <div>
+      <h4>{{ _("Reddit (ApeWisdom)") }}</h4>
+      {% if ape %}
+        <dl>
+          <dt>{{ _("Mentions, 24 h") }}</dt><dd>{{ ape.mentions_24h }}</dd>
+          <dt>{{ _("vs. the day before") }}</dt><dd>{% if ape.change_24h_pct is not none %}{{ '%+.0f'|format(ape.change_24h_pct) }}%{% else %}—{% endif %}</dd>
+          <dt>{{ _("Rank") }}</dt><dd>{{ ape.rank or '—' }}</dd>
+          <dt>{{ _("Upvotes") }}</dt><dd>{{ ape.upvotes if ape.upvotes is not none else '—' }}</dd>
+        </dl>
+      {% else %}
+        <p class="note">{{ _("Not among the stocks ApeWisdom counts in the last 2 days.") }}</p>
+      {% endif %}
+      {% if d.weights.trend == 0 %}<p class="note">{{ _("Attention is not part of the score: spikes in discussion are often followed by falls.") }}</p>{% endif %}
+      {% if d.expl.hype_risk and d.expl.hype_risk.flag %}<p class="note warn">{{ _("Hype risk: an attention spike on a small stock or after a recent rise.") }}</p>{% endif %}
+    </div>
+    <div>
+      <h4>{{ _("Analysts") }}</h4>
+      <dl>
+        <dt>{{ _("Consensus") }}</dt><dd>{{ r.analyst_label or '—' }}</dd>
+        <dt>{{ _("Opinions") }}</dt><dd>{{ r.analyst_count if r.analyst_count is not none else '—' }}</dd>
+        <dt>{{ _("To the mean target") }}</dt><dd>{% if r.upside_pct is not none %}{{ '%+.1f'|format(r.upside_pct) }}%{% else %}—{% endif %}</dd>
+        <dt>{{ _("Revenue growth") }}</dt><dd>{% if r.revenue_growth_pct is not none %}{{ '%+.1f'|format(r.revenue_growth_pct) }}%{% else %}—{% endif %}</dd>
+        <dt>{{ _("PEG") }}</dt><dd>{{ '%.2f'|format(r.peg) if r.peg is not none else '—' }}</dd>
+      </dl>
+    </div>
+    <div class="watch">
+      <h4>{{ _("Watchlist") }}</h4>
+      {% set symbol = d.symbol %}{% set in_watchlist = d.in_watchlist %}
+      {% include "partials/watchlist_button.html" %}
+      <a class="btn ghost" href="/ticker/{{ d.symbol }}">{{ _("Ticker page") }}</a>
+    </div>
+  </aside>
+</div>

@@ -1,0 +1,353 @@
+{# Analysis page: consensus estimates, analyst price targets, balance sheet, insiders and holders. #}
+    {# ── Future estimates ──────────────────────────────────────────────── #}
+    <h3 class="an-h3" id="estimari">{{ _("Future estimates (analyst consensus)") }}</h3>
+    {% if estimates and estimates.rows %}
+    <div class="card an-table-card">
+      <table class="table an-table">
+        <thead><tr>
+          <th>{{ _("Fiscal period") }}</th><th>{{ _("Consensus EPS") }}<br><span class="muted">min – max</span></th><th>{{ _("Expected EPS growth") }}<br><span class="muted">{{ _("vs. prior year") }}</span></th>
+          <th>S&amp;P 500<br><span class="muted">{{ _("growth") }}</span></th><th>{{ _("Revision") }}<br><span class="muted">{{ _("30 days") }}</span></th><th>{{ _("Revision") }}<br><span class="muted">{{ _("90 days") }}</span></th>
+          <th>{{ _("Revisions") }}<br><span class="muted">{{ _("↑ / ↓ 30 d") }}</span></th><th>{{ _("Dispersion") }}<br><span class="muted">{{ _("(max−min)/mean") }}</span></th>
+          <th>{{ _("Consensus revenue") }}<br><span class="muted">min – max</span></th><th>{{ _("Growth") }}<br><span class="muted">{{ _("revenue") }}</span></th><th>{{ _("Covering analysts") }}</th>
+        </tr></thead>
+        <tbody>
+        {% for r in estimates.rows %}
+          <tr>
+            <td><strong>{{ r.label }}</strong><div class="muted">{{ r.kind }}</div></td>
+            <td><strong>{{ fmt(r.eps_avg, 'usd_share') }}</strong><div class="muted">{{ fmt(r.eps_low, 'usd_share') }} – {{ fmt(r.eps_high, 'usd_share') }}</div></td>
+            <td class="{{ 'pos' if (r.eps_growth_pct or 0) > 0 else 'neg' if (r.eps_growth_pct or 0) < 0 else '' }}">{{ fmt_metric(r.eps_growth_pct, 'pct') }}</td>
+            <td class="muted">{{ fmt_metric(r.index_growth_pct, 'pct') }}</td>
+            <td class="{{ 'pos' if (r.rev_30d_pct or 0) > 0.05 else 'neg' if (r.rev_30d_pct or 0) < -0.05 else '' }}">{{ '%+.1f%%'|format(r.rev_30d_pct) if r.rev_30d_pct is not none else '—' }}</td>
+            <td class="{{ 'pos' if (r.rev_90d_pct or 0) > 0.05 else 'neg' if (r.rev_90d_pct or 0) < -0.05 else '' }}">{{ '%+.1f%%'|format(r.rev_90d_pct) if r.rev_90d_pct is not none else '—' }}</td>
+            <td>{% if r.up_30d is not none %}<span class="pos">↑{{ r.up_30d|int }}</span> / <span class="neg">↓{{ (r.down_30d or 0)|int }}</span>{% else %}—{% endif %}</td>
+            <td class="{{ 'neg' if (r.dispersion_pct or 0) > 25 else '' }}">{{ fmt_metric(r.dispersion_pct, 'pct') }}</td>
+            <td><strong>{{ fmt(r.revenue_avg, 'usd') }}</strong><div class="muted">{{ fmt(r.revenue_low, 'usd') }} – {{ fmt(r.revenue_high, 'usd') }}</div></td>
+            <td class="{{ 'pos' if (r.revenue_growth_pct or 0) > 0 else 'neg' if (r.revenue_growth_pct or 0) < 0 else '' }}">{{ fmt_metric(r.revenue_growth_pct, 'pct') }}</td>
+            <td>{{ r.analysts|int if r.analysts else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="muted an-note">
+        {{ _("Revision = how much the consensus EPS estimate has changed versus 30 / 90 days ago (upward revisions tend to precede above-market returns). Dispersion above 25% = analysts disagree (high uncertainty).") }}
+        {% if estimates.ltg_stock_pct is not none or estimates.ltg_index_pct is not none %}
+          {{ _("Long-term growth (5 years): company %(company)s · S&P 500 %(index)s.", company=fmt_metric(estimates.ltg_stock_pct, 'pct'), index=fmt_metric(estimates.ltg_index_pct, 'pct')) }}
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+      <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
+    {% endif %}
+
+    {# ── Price targets ──────────────────────────────────────────────────── #}
+    <h3 class="an-h3" id="tinte">{{ _("Analyst price targets") }}</h3>
+    {% if analysts and analysts.consensus %}
+    {% set cons = analysts.consensus %}{% set summ = analysts.summary %}
+    <div class="card">
+      <div class="an-kpis an-kpis-5">
+        <div><span class="muted">{{ _("Current price") }}</span><strong>{{ fmt(cons.price, 'usd_share') }}</strong></div>
+        <div><span class="muted">{{ _("Mean target (consensus)") }}</span><strong>{{ fmt(cons.mean, 'usd_share') }}</strong>
+          <span class="{{ 'pos' if (cons.upside_mean_pct or 0) >= 0 else 'neg' }}">{{ '%+.1f%%'|format(cons.upside_mean_pct) if cons.upside_mean_pct is not none else '' }}</span></div>
+        <div><span class="muted">{{ _("Median") }}</span><strong>{{ fmt(cons.median, 'usd_share') }}</strong>
+          <span class="muted">{{ '%+.1f%%'|format(cons.upside_median_pct) if cons.upside_median_pct is not none else '' }}</span></div>
+        <div><span class="muted">{{ _("Range") }}</span><strong>{{ fmt(cons.low, 'usd_share') }} – {{ fmt(cons.high, 'usd_share') }}</strong></div>
+        <div><span class="muted">{{ _("Covering analysts") }}</span><strong>{{ cons.analysts or '—' }}</strong></div>
+      </div>
+      {% if analysts.range %}
+      <div class="an-range" title="{{ _('Target range (min–max), the mean and the current price') }}">
+        <div class="an-range-bar" style="left:{{ analysts.range.low }}%;width:{{ analysts.range.high - analysts.range.low }}%"></div>
+        {% if analysts.range.mean is not none %}<div class="an-range-mark mean" style="left:{{ analysts.range.mean }}%"><span>{{ _("mean") }}</span></div>{% endif %}
+        {% if analysts.range.price is not none %}<div class="an-range-mark price" style="left:{{ analysts.range.price }}%"><span>{{ _("price") }}</span></div>{% endif %}
+      </div>
+      {% endif %}
+      {% if summ %}
+      {# old analyses stored the direction in Romanian #}
+      {% set direction = {'pozitivă': 'positive', 'negativă': 'negative', 'neutră': 'neutral'}.get(summ.direction, summ.direction) %}
+      {% set directions = {'positive': _m('direction <strong>positive</strong>'), 'negative': _m('direction <strong>negative</strong>'),
+                           'neutral': _m('direction <strong>neutral</strong>')} %}
+      <p class="an-target-summary">
+        {{ _m("In the last %(days)s days: <span class=\"pos\">%(raises)s target raises</span>, <span class=\"neg\">%(lowers)s target cuts</span>, %(upgrades)s upgrades, %(downgrades)s downgrades, %(initiations)s initiations — %(direction)s.",
+              days=summ.window_days, raises=summ.counts.raises, lowers=summ.counts.lowers, upgrades=summ.counts.upgrades,
+              downgrades=summ.counts.downgrades, initiations=summ.counts.initiations,
+              direction=directions.get(direction) or _m("direction <strong>%(direction)s</strong>", direction=_(direction))) }}
+        {% if summ.latest_per_firm_90d %}{{ _m("Average of each firm's latest target (90 days, %(count)s firms): <strong>%(mean)s</strong> (%(upside)s vs. the price).",
+              count=summ.latest_per_firm_90d.count, mean=fmt(summ.latest_per_firm_90d.mean, 'usd_share'),
+              upside='%+.1f%%'|format(summ.latest_per_firm_90d.upside_mean_pct) if summ.latest_per_firm_90d.upside_mean_pct is not none else '—') }}{% endif %}
+      </p>
+      {% endif %}
+      <div class="an-chart-head"><div class="card-title">{{ _("Targets vs. price — last 12 months") }}</div>
+        <div class="muted an-chart-stats">
+          <span class="dot" style="background:#16a34a"></span>{{ _("raise") }} <span class="dot" style="background:#dc2626"></span>{{ _("cut") }}
+          <span class="dot" style="background:#94a3b8"></span>{{ _("maintain") }} <span class="dot" style="background:#a78bfa"></span>{{ _("initiation") }}
+          · {{ _("white outline = rating change") }}
+        </div>
+      </div>
+      {{ analysts.chart }}
+    </div>
+
+    {% if analysts.table %}
+    <div class="card an-table-card">
+      <div class="card-title">{{ _("Latest analyst actions (%(shown)s of %(total)s in the history)", shown=analysts.table|length, total=analysts.total_history) }}</div>
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Firm") }}</th><th>{{ _("Action") }}</th><th>{{ _("Rating") }}</th><th>{{ _("Target") }}</th><th>{{ _("Change") }}</th><th>{{ _("Upside vs. price") }}</th></tr></thead>
+        <tbody>
+        {% for a in analysts.table %}
+          <tr>
+            <td title="{{ a.date }}"><strong>{{ a.day }}</strong><div class="muted">{{ a.date[11:16] }} UTC</div></td>
+            <td>{{ a.firm }}</td>
+            <td><span class="chip {{ 'positive' if a.action == 'up' else 'negative' if a.action == 'down' else 'neutral' }}">{{ _(a.action_label) }}</span></td>
+            <td>{% if a.from_grade and a.from_grade != a.to_grade %}<span class="muted">{{ a.from_grade }} →</span> {% endif %}{{ a.to_grade or '—' }}</td>
+            <td>{% if a.prior_target %}<span class="muted">{{ fmt(a.prior_target, 'usd_share') }} →</span> {% endif %}<strong>{{ fmt(a.target, 'usd_share') }}</strong>
+              {% if a.pt_label %}<div class="muted">{{ _(a.pt_label) }}</div>{% endif %}</td>
+            <td class="{{ 'pos' if (a.target_change_pct or 0) > 0 else 'neg' if (a.target_change_pct or 0) < 0 else '' }}">{{ '%+.1f%%'|format(a.target_change_pct) if a.target_change_pct is not none else '—' }}</td>
+            <td class="{{ 'pos' if (a.upside_pct or 0) >= 0 else 'neg' }}">{{ '%+.1f%%'|format(a.upside_pct) if a.upside_pct is not none else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="muted an-note">{{ _("Source: the Yahoo Finance history of rating and target changes. The upside is calculated against the price when the analysis was generated.") }}</div>
+    </div>
+    {% endif %}
+
+    {% if analysts.recommendation_trend %}
+    <div class="card">
+      <div class="card-title">{{ _("Recommendation trend (last 4 months)") }}</div>
+      {% for r in analysts.recommendation_trend %}
+        <div class="an-rec-row">
+          <span class="an-rec-label">{{ _(r.label) }}</span>
+          <div class="an-rec-bar">
+            {% for key, cls in [('strongBuy','sb'),('buy','b'),('hold','h'),('sell','s'),('strongSell','ss')] %}
+              {% if r[key] %}<div class="seg {{ cls }}" style="flex:{{ r[key] }}" title="{{ key }}: {{ r[key] }}">{{ r[key] }}</div>{% endif %}
+            {% endfor %}
+          </div>
+          <span class="muted an-rec-score">{{ _("%(pct)s%% buy · score %(score)s", pct=r.buy_pct, score=r.score) }}</span>
+        </div>
+      {% endfor %}
+      <div class="muted an-note">{{ _("Dark green = strong buy, green = buy, grey = hold, red = sell / strong sell. Score 1 = strong buy … 5 = strong sell.") }}</div>
+    </div>
+    {% endif %}
+    {% else %}
+      <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
+    {% endif %}
+
+    {# ── Balance sheet analysis ─────────────────────────────────────────── #}
+    <h3 class="an-h3" id="bilant">{{ _("Balance sheet and earnings quality analysis") }}</h3>
+    {% if health and health.available %}
+    {% set sc = health.scores %}
+    <div class="an-scores">
+      {% set pio = sc.piotroski %}{# not „p": `set` inside `if` would overwrite the profile used further down #}
+      <div class="card an-score">
+        <div class="muted">Piotroski F-Score</div>
+        {% if pio %}
+          <div class="an-score-value lvl-{{ 0 if pio.score >= 7 else 1 if pio.score >= 4 else 2 }}">{{ pio.score }}<span>/{{ pio.evaluated }}</span></div>
+          <div class="an-score-verdict">{{ _(pio.verdict) }}</div>
+          <ul class="an-criteria">
+            {% for c in pio.criteria %}
+              <li class="{{ 'ok' if c.ok else 'fail' if c.ok is sameas false else 'na' }}" title="{{ _(c.group) }}">
+                {{ '✓' if c.ok else '✗' if c.ok is sameas false else '?' }} {{ _(c.name) }} <span class="muted">{{ _(c.detail) }}</span></li>
+            {% endfor %}
+          </ul>
+        {% else %}<p class="muted">{{ _("Requires at least two years of data.") }}</p>{% endif %}
+      </div>
+      {% set a = sc.altman %}
+      <div class="card an-score">
+        <div class="muted">{{ _("Altman Z — bankruptcy risk") }}</div>
+        {% if a and a.applicable %}
+          {% set main_value = a.z2 if a.primary == 'z2' else a.z %}{% set main_zone = a.zone2 if a.primary == 'z2' else a.zone %}
+          {# zone names: safe / grey / distress; analyses saved before the English switch have sigură / gri / risc #}
+          <div class="an-score-value lvl-{{ 0 if main_zone in ('safe', 'sigură') else 1 if main_zone in ('grey', 'gri') else 2 }}">{{ '%.2f'|format(main_value) if main_value is not none else '—' }}</div>
+          <div class="an-score-verdict">{{ _("%(zone)s zone", zone=_(main_zone) if main_zone else '—') }}</div>
+          <p class="muted an-score-note">
+            {% if a.primary == 'z2' %}{{ _("Z'' model (non-manufacturing companies): safe above 2.6, distress below 1.1. Original Z (manufacturers): %(z)s.", z='%.2f'|format(a.z) if a.z is not none else '—') }}
+            {% else %}{{ _("Original Z model (manufacturers): safe above 2.99, distress below 1.81. Z'' (non-manufacturers): %(z2)s.", z2='%.2f'|format(a.z2) if a.z2 is not none else '—') }}{% endif %}
+          </p>
+        {% else %}<p class="muted">{{ _(a.note) if a else _('Unavailable.') }}</p>{% endif %}
+      </div>
+      {% set b = sc.beneish %}
+      <div class="card an-score">
+        <div class="muted">{{ _("Beneish M-Score — earnings manipulation") }}</div>
+        {% if b and b.applicable and b.m is not none %}
+          <div class="an-score-value lvl-{{ 2 if b.flag else 0 }}">{{ '%.2f'|format(b.m) }}</div>
+          <div class="an-score-verdict">{{ _('signal to check (above −1.78)') if b.flag else _('no signals (below −1.78)') }}</div>
+          {% if b.flag and b.high_growth %}<p class="muted an-score-note">{{ _("Fast sales growth raises the score without implying manipulation.") }}</p>{% endif %}
+          <details><summary class="muted">{{ _("Component indices") }}</summary>
+            <p class="muted an-score-note">{% for k, v in b.indices.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</p></details>
+        {% elif b and b.applicable %}{% set missing = namespace(items=[]) %}{% for m in b.missing %}{% set missing.items = missing.items + [_(m)] %}{% endfor %}
+          <p class="muted">{{ _("Missing data: %(fields)s.", fields=missing.items|join(', ')) }}</p>
+        {% else %}<p class="muted">{{ _(b.note) if b else _('Requires at least two years of data.') }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="card an-table-card">
+      <div class="card-title">{{ _("Ratios by fiscal year") }} <span class="muted">{{ _("(latest fiscal year reported: %(year)s; arrow = direction versus the prior year, green = improvement, red = deterioration)", year=health.latest_label) }}</span></div>
+      <table class="table an-table an-health">
+        <thead><tr><th>{{ _("Metric") }}</th>{% for l in health.labels %}<th>{{ l }}</th>{% endfor %}<th></th></tr></thead>
+        <tbody>
+        {% set ns = namespace(group='') %}
+        {% for r in health.rows %}
+          {% if r.group != ns.group %}{% set ns.group = r.group %}<tr class="an-group"><td colspan="{{ health.labels|length + 2 }}">{{ _(r.group) }}</td></tr>{% endif %}
+          <tr><td>{{ _(r.label) }}</td>{% for cell in r.cells %}<td>{{ cell }}</td>{% endfor %}
+            <td class="{{ 'pos' if r.trend == 'better' else 'neg' if r.trend == 'worse' else 'muted' }}"
+                title="{{ _('improvement') if r.trend == 'better' else _('deterioration') if r.trend == 'worse' else '' }}">{{ '▲' if r.direction == 'up' else '▼' if r.direction == 'down' else '' }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if health.quarters %}
+    <div class="card an-table-card">
+      <div class="card-title">{{ _("Balance sheet over the last quarters") }}</div>
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Quarter") }}</th><th>{{ _("Cash") }}</th><th>{{ _("Total debt") }}</th><th>{{ _("Net debt") }}</th><th>{{ _("Equity") }}</th><th>{{ _("Current ratio") }}</th><th>{{ _("Debt-to-equity") }}</th></tr></thead>
+        <tbody>
+        {% for q in health.quarters|reverse %}
+          <tr><td><strong>{{ q.label }}</strong><div class="muted">{{ q.end }}</div></td><td>{{ fmt(q.cash, 'usd') }}</td><td>{{ fmt(q.total_debt, 'usd') }}</td>
+            <td>{{ fmt(q.net_debt, 'usd') }}</td><td>{{ fmt(q.equity, 'usd') }}</td><td>{{ fmt_metric(q.current_ratio, 'x') }}</td><td>{{ fmt_metric(q.debt_to_equity, 'x') }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% elif health is none %}
+      <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
+    {% else %}
+      <p class="muted">{{ _("Financial statements are not available for this symbol.") }}</p>
+    {% endif %}
+
+    {# ── Insider transactions ───────────────────────────────────────────── #}
+    <h3 class="an-h3" id="insideri">{{ _("Insider transactions (management, directors)") }}</h3>
+    {% if insiders %}
+    {% set s = insiders.summary %}{% set w90 = s.recent %}{% set w12 = s.year %}
+    <div class="card">
+      <div class="an-kpis an-kpis-5">
+        <div><span class="muted">{{ _("Open-market buys · 90 days") }}</span>
+          <strong class="{{ 'pos' if w90.buys else '' }}">{{ fmt(w90.buy_value, 'usd') if w90.buys else '0' }}</strong>
+          <span class="muted">{{ n_of(w90.buys, 'transaction', 'transactions') }} · {{ n_of(w90.buyers, 'insider', 'insiders') }}</span></div>
+        <div><span class="muted">{{ _("Open-market buys · 12 months") }}</span>
+          <strong class="{{ 'pos' if w12.buys else '' }}">{{ fmt(w12.buy_value, 'usd') if w12.buys else '0' }}</strong>
+          <span class="muted">{{ n_of(w12.buys, 'transaction', 'transactions') }} · {{ n_of(w12.buyers, 'insider', 'insiders') }}</span></div>
+        <div><span class="muted">{{ _("Open-market sales · 90 days") }}</span>
+          <strong>{{ fmt(w90.sell_value, 'usd') if w90.sells else '0' }}</strong>
+          <span class="muted">{{ n_of(w90.sells, 'transaction', 'transactions') }} · {{ n_of(w90.sellers, 'insider', 'insiders') }}</span></div>
+        <div><span class="muted">{{ _("Open-market sales · 12 months") }}</span>
+          <strong>{{ fmt(w12.sell_value, 'usd') if w12.sells else '0' }}</strong>
+          <span class="muted">{{ n_of(w12.sells, 'transaction', 'transactions') }} · {{ n_of(w12.sellers, 'insider', 'insiders') }}</span></div>
+        <div><span class="muted">{{ _("Sales under a 10b5-1 plan · 12 months") }}</span>
+          <strong>{{ fmt_metric(w12.planned_sell_pct, 'pct') }}</strong>
+          <span class="muted">{% if s.plan_known %}{{ _("of the value · without a plan: %(value)s", value=fmt(w12.discretionary_sell_value, 'usd')) }}{% else %}{{ _("unknown with the Yahoo source") }}{% endif %}</span></div>
+      </div>
+      {% if insiders.signals %}
+      <ul class="an-signals">
+        {% for sig in insiders.signals %}<li class="{{ sig.tone }}">{{ _(sig.text) }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+
+    <div class="card an-table-card">
+      <div class="card-title">{% if insiders.market_total > insiders.market_rows|length %}{{ _("Open-market buys and sales — last 12 months (%(shown)s of %(total)s)", shown=insiders.market_rows|length, total=insiders.market_total) }}{% else %}{{ _("Open-market buys and sales — last 12 months (%(shown)s)", shown=insiders.market_rows|length) }}{% endif %}</div>
+      {% if insiders.market_rows %}
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Insider") }}</th><th>{{ _("Type") }}</th><th>{{ _("Shares") }}</th><th>{{ _("Average price") }}<br><span class="muted">{{ _("range") }}</span></th>
+          <th>{{ _("Value") }}</th><th>{{ _("% of holding") }}</th><th>{{ _("10b5-1 plan") }}</th><th></th></tr></thead>
+        <tbody>
+        {% for r in insiders.market_rows %}
+          <tr>
+            <td><strong>{{ r.date }}</strong>{% if r.filed %}<div class="muted">{{ _("filed %(date)s", date=r.filed) }}</div>{% endif %}</td>
+            <td>{{ r.insider }}<div class="muted">{{ _(r.role) }}</div></td>
+            <td><span class="chip {{ 'positive' if r.kind == 'buy' else 'negative' }}">{{ _(r.kind_label) }}</span></td>
+            <td>{{ '{:,.0f}'.format(r.shares) if r.shares else '—' }}</td>
+            <td>{{ fmt(r.price, 'usd_share') }}{% if r.price_low and r.price_high and r.price_high > r.price_low %}
+              <div class="muted">{{ fmt(r.price_low, 'usd_share') }} – {{ fmt(r.price_high, 'usd_share') }}</div>{% endif %}</td>
+            <td><strong>{{ fmt(r.value, 'usd') }}</strong></td>
+            <td class="{{ 'neg' if r.kind == 'sell' and (r.pct_of_holding or 0) >= 20 else '' }}">{{ fmt_metric(r.pct_of_holding, 'pct') }}</td>
+            <td>{% if r.planned is none %}<span class="muted">—</span>{% elif r.planned %}<span class="chip neutral">{{ _("yes") }}</span>{% else %}<span class="muted">{{ _("no") }}</span>{% endif %}</td>
+            <td>{% if r.url %}<a class="muted" href="{{ r.url }}" target="_blank" rel="noopener">{{ _("form") }}</a>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+        <p class="muted">{{ _("No open-market buys or sales reported in the last 12 months.") }}</p>
+      {% endif %}
+      {% if insiders.other_rows %}
+      <details>
+        <summary class="muted an-more">{% if insiders.other_total > insiders.other_rows|length %}{{ _("Other transactions: grants, exercises, tax withholdings, gifts (%(shown)s of %(total)s)", shown=insiders.other_rows|length, total=insiders.other_total) }}{% else %}{{ _("Other transactions: grants, exercises, tax withholdings, gifts (%(shown)s)", shown=insiders.other_rows|length) }}{% endif %}</summary>
+        <table class="table an-table">
+          <thead><tr><th>{{ _("Date") }}</th><th>{{ _("Insider") }}</th><th>{{ _("Type") }}</th><th>{{ _("Shares") }}</th><th>{{ _("Value") }}</th><th></th></tr></thead>
+          <tbody>
+          {% for r in insiders.other_rows %}
+            <tr><td>{{ r.date }}</td><td>{{ r.insider }}<div class="muted">{{ _(r.role) }}</div></td><td>{{ _(r.kind_label) }}</td>
+              <td>{{ '{:,.0f}'.format(r.shares) if r.shares else '—' }}</td><td>{{ fmt(r.value, 'usd') }}</td>
+              <td>{% if r.url %}<a class="muted" href="{{ r.url }}" target="_blank" rel="noopener">{{ _("form") }}</a>{% endif %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      {% endif %}
+      <div class="muted an-note">
+        {% if insiders.filings is not none %}{{ _("Source: %(source)s — %(filings)s in the last 12 months.", source=insiders.source, filings=n_of(insiders.filings_in_window, 'filing', 'filings')) }}{% else %}{{ _("Source: %(source)s.", source=insiders.source) }}{% endif %}
+        {% if insiders.coverage_from %}{{ _("Only the latest %(read)s of %(total)s filings were read: the 12-month figures cover only the period from %(since)s.", read=insiders.filings, total=insiders.filings_in_window, since=insiders.coverage_from) }}{% endif %}
+        {% if insiders.fallback_reason %}{{ _("SEC unavailable (%(reason)s): Yahoo data can lag by a few months and does not show 10b5-1 plans.", reason=_(insiders.fallback_reason)) }}{% endif %}
+        {{ _("Open-market buys are the most informative signal; sales say less (diversification, taxes), and those under a 10b5-1 plan are scheduled months in advance. % of holding = the shares traded relative to those held before, on the lines of the same filing (no options; indirect holdings not listed in the filing are not included, so the percentage may be overstated).") }}
+      </div>
+    </div>
+    {% else %}
+      <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
+    {% endif %}
+
+    {# ── Institutional holders ──────────────────────────────────────────── #}
+    <h3 class="an-h3" id="detinatori">{{ _("Institutional holders and funds") }}</h3>
+    {% if holders %}
+    {% set b = holders.breakdown or {} %}{% set hs = holders.institutions_summary or {} %}
+    <div class="card">
+      <div class="an-kpis an-kpis-5">
+        <div><span class="muted">{{ _("Institutions") }}</span><strong>{{ fmt_metric(b.institutions_pct, 'pct') }}</strong>
+          <span class="muted">{{ _("of shares · %(pct)s of float", pct=fmt_metric(b.institutions_float_pct, 'pct')) }}</span></div>
+        <div><span class="muted">{{ _("Number of institutions") }}</span><strong>{{ '{:,}'.format(b.institutions_count) if b.institutions_count else '—' }}</strong></div>
+        <div><span class="muted">{{ _("Insiders") }}</span><strong>{{ fmt_metric(b.insiders_pct, 'pct') }}</strong><span class="muted">{{ _("of shares") }}</span></div>
+        <div><span class="muted">{{ _("Top 10 institutions") }}</span><strong>{{ fmt_metric(hs.top_pct, 'pct') }}</strong><span class="muted">{{ _("of shares") }}</span></div>
+        <div><span class="muted">{{ _("Top 10 · net change") }}</span>
+          <strong class="{{ 'pos' if (hs.net_change_pct or 0) > 0 else 'neg' if (hs.net_change_pct or 0) < 0 else '' }}">{{ '%+.2f%%'|format(hs.net_change_pct) if hs.net_change_pct is not none else '—' }}</strong>
+          {% if hs.count %}<span class="muted">{{ _("↑%(up)s bought · ↓%(down)s sold · %(stable)s unchanged", up=hs.increased, down=hs.decreased, stable=hs.stable) }}</span>{% endif %}</div>
+      </div>
+      {% if holders.bar %}
+      <div class="an-own-bar" title="{{ _('Ownership structure') }}">
+        <div class="seg ins" style="flex:{{ holders.bar.insiders }}"></div>
+        <div class="seg inst" style="flex:{{ holders.bar.institutions }}"></div>
+        <div class="seg rest" style="flex:{{ holders.bar.rest }}"></div>
+      </div>
+      <div class="muted an-own-legend">
+        <span class="dot" style="background:#f59e0b"></span>{{ _("insiders") }} {{ fmt_metric(holders.bar.insiders, 'pct') }}
+        <span class="dot" style="background:#38bdf8"></span>{{ _("institutions") }} {{ fmt_metric(holders.bar.institutions, 'pct') }}
+        <span class="dot" style="background:#475569"></span>{{ _("the rest (individual investors and others)") }} {{ fmt_metric(holders.bar.rest, 'pct') }}
+      </div>
+      {% endif %}
+    </div>
+    <div class="an-columns">
+      {% for title, rows in [(_('Largest institutions (13F)'), holders.institutions), (_('Largest funds'), holders.funds)] %}
+      <div class="card an-table-card">
+        <div class="card-title">{{ title }}</div>
+        {% if rows %}
+        <table class="table an-table">
+          <thead><tr><th>{{ _("Holder") }}</th><th>{{ _("% held") }}</th><th>{{ _("Shares") }}</th><th>{{ _("Value") }}</th><th>{{ _("Holding change") }}<br><span class="muted">{{ _("vs. the previous report") }}</span></th></tr></thead>
+          <tbody>
+          {% for r in rows %}
+            <tr><td>{{ r.holder }}<div class="muted">{{ _("report as of %(date)s", date=r.date_reported or '—') }}</div></td>
+              <td>{{ fmt_metric(r.pct_held, 'pct') }}</td><td>{{ fmt(r.shares, '') }}</td><td>{{ fmt(r.value, 'usd') }}</td>
+              <td class="{{ 'pos' if r.trend == 'up' else 'neg' if r.trend == 'down' else 'muted' }}">{{ '%+.2f%%'|format(r.pct_change) if r.pct_change is not none else '—' }}
+                {% if r.shares_change %}<div class="muted">{{ _("%(shares)s sh.", shares=('+' if r.shares_change > 0 else '') ~ fmt(r.shares_change, '')) }}</div>{% endif %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}<p class="muted">{{ _("Unavailable.") }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="muted an-note">
+      {{ _("Source: Yahoo Finance, from the quarterly 13F (institutions) and N-PORT (funds) filings. “Report as of” = the end of the reported quarter; the forms are filed at most 45 days later, so the data lags by 1.5–4.5 months. The value is at the current price. Changes below ±1% are considered unchanged. Index funds (Vanguard, iShares, SPDR) buy mechanically, according to their weight in the index.") }}
+    </div>
+    {% elif holders is none %}
+      <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
+    {% else %}
+      <p class="muted">{{ _("Yahoo Finance has no holder data for this symbol.") }}</p>
+    {% endif %}

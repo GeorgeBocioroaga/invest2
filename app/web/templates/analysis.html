@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+{% from "partials/hype.html" import hype_title %}
+{% from "partials/attention.html" import attention_line, ape_line %}
+{% from "partials/analysis/controls.html" import gen_controls, run_panel with context %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>{{ _("Company analysis") }}</h2>
+    <div class="section-sub">{{ _("Actual vs. estimate · profile · news · risks") }}</div>
+  </div>
+  <form class="inline-form" method="get" action="/analiza">
+    <input type="text" name="symbol" placeholder="{{ _('Ticker, e.g. AVGO') }}" value="{{ symbol or '' }}" required
+           pattern="[A-Za-z.]{1,7}" style="text-transform:uppercase">
+    <button class="btn" type="submit">{{ _("Open") }}</button>
+    {% if recent %}
+      <span class="muted an-recent">{{ _("Recent:") }}
+        {% for r in recent %}<a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+      </span>
+    {% endif %}
+  </form>
+</section>
+
+{% if symbol %}
+<section class="section">
+  {% if not payload %}
+    <div class="card an-empty">
+      <p>{{ _m("There is no analysis for <strong>%(symbol)s</strong> yet.", symbol=symbol) }}</p>
+      <p class="muted">{{ _("Generation takes 30–90 s: yfinance + SEC data, news, then Gemini searches the web for the missing estimates. If the local model (LM Studio) writes the report, it takes longer: 20–30 min, plus 5–15 min if it searches the web first.") }}</p>
+      {{ gen_controls(gen, None) }}
+      <button class="btn" id="an-generate" data-symbol="{{ symbol }}" data-force="0">{{ _("Generate analysis") }}</button>
+      <div class="an-status muted" id="an-status"></div>
+      {{ run_panel(symbol, run) }}
+    </div>
+  {% else %}
+    {% set p = payload.profile %}
+    <div class="card an-hero">
+      <div>
+        <div class="an-symbol">{{ symbol }}</div>
+        <div class="an-name">{{ p.name or '—' }}</div>
+        <div class="an-meta">
+          {% if p.sector %}<span class="chip neutral">{{ p.sector }}</span>{% endif %}
+          {% if p.industry %}<span class="muted">{{ p.industry }}</span>{% endif %}
+          <a class="muted" href="/ticker/{{ symbol }}">{{ _("Reddit signal →") }}</a>
+        </div>
+        {% if reddit %}
+        <div class="an-reddit muted">
+          {{ _("Reddit: %(m7)s mentions in 7 days, %(m30)s in 30 days", m7=reddit.mentions_7d if reddit.mentions_7d is not none else 0, m30=reddit.mentions_30d) }}
+          {% if reddit.sentiment_raw is not none %} · {{ _("sentiment %(value)s", value='%+.2f'|format(reddit.sentiment_raw)) }} <span class="chip {{ reddit.sentiment }}">{{ _(reddit.sentiment) }}</span>{% endif %}
+          {% if reddit.total_score is not none %} · {{ _("ranking score %(score)s", score='%.0f'|format(reddit.total_score)) }}{% endif %}
+          {% if reddit.hype_risk and reddit.hype_risk.flag %} <span class="chip negative" title="{{ hype_title(reddit.hype_risk) }}">{{ _("hype risk") }}</span>{% endif %}
+          {% if reddit.attention %}{% set line = attention_line(reddit.attention) %}{% if line|trim %} · {{ line }}{% endif %}{% endif %}
+          {% if reddit.apewisdom %}<br>{{ ape_line(reddit.apewisdom) }}{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      <div class="an-kpis">
+        <div><span class="muted">{{ _("Share price") }}</span><strong>{{ fmt(p.price, 'usd_share') }}</strong></div>
+        <div><span class="muted">{{ _("Market cap") }}</span><strong>{{ fmt(p.market_cap, 'usd') }}</strong></div>
+        <div><span class="muted">{{ _("Forward P/E") }}</span><strong>{{ '%.1f'|format(p.forward_pe) if p.forward_pe else '—' }}</strong></div>
+        <div><span class="muted">{{ _("Average target") }}</span><strong>{{ fmt(p.target_mean, 'usd_share') }}</strong>
+          {% if p.recommendation %}<span class="muted">{{ p.recommendation|replace('_', ' ') }}{% if p.analysts %} · {{ _("%(count)s analyst opinions", count=p.analysts) }}{% endif %}</span>{% endif %}</div>
+      </div>
+      <div class="an-actions">
+        <div class="muted">{{ _("Generated %(age)s ago", age='%.0f'|format(age_hours * 60) ~ ' min' if age_hours < 1 else '%.1f'|format(age_hours) ~ ' h') }}
+          {% if not fresh %}<span class="chip negative">{{ _("older than %(hours)sh", hours=cache_hours) }}</span>{% endif %}</div>
+      </div>
+    </div>
+    <div class="card an-genbar">
+      {{ gen_controls(gen, sector_profile) }}
+      <div class="an-genbar-act">
+        <div class="an-status muted" id="an-status"></div>
+        <button class="btn ghost" id="an-generate" data-symbol="{{ symbol }}" data-force="1">{{ _("Regenerate") }}</button>
+      </div>
+      {{ run_panel(symbol, run) }}
+    </div>
+
+    {% if payload.research_error %}<div class="notice error">{{ _("Web research unavailable: %(error)s", error=payload.research_error) }}</div>{% endif %}
+    {% if payload.report_error %}
+      {% if report_fallback %}
+        <div class="notice error">{{ _("The new report could not be generated: %(error)s The previous report, from %(when)s, is shown below.", error=payload.report_error, when=report_fallback.when) }}</div>
+      {% else %}
+        <div class="notice error">{{ _("Report unavailable: %(error)s", error=payload.report_error) }}</div>
+      {% endif %}
+    {% endif %}
+    {% if payload.sec_error %}<div class="notice">SEC: {{ payload.sec_error }}</div>{% endif %}
+    {% if report_partial and not report_fallback %}<div class="notice">{{ _("The local model ran out of its time budget while writing; the report below is the part it finished (some sections may be missing).") }}</div>{% endif %}
+    {% if web and web.truncated and not web.error %}<div class="notice">{{ _("The web research ran out of its time budget; the report uses the notes gathered until then.") }}</div>{% endif %}
+
+    <nav class="an-nav">
+      {% if report %}<a href="#raport">{{ _("Report") }}</a>{% endif %}
+      {% if report and report.sector %}<a href="#sector">{{ _("Sector") }}</a>{% endif %}
+      <a href="#grafice">{{ _("Actual vs. estimate") }}</a>
+      <a href="#estimari">{{ _("Future estimates") }}</a>
+      <a href="#tinte">{{ _("Price targets") }}</a>
+      <a href="#bilant">{{ _("Balance sheet") }}</a>
+      <a href="#insideri">{{ _("Insiders and holders") }}</a>
+      <a href="#puncte">{{ _("Strengths / risks") }}</a>
+      <a href="#stiri">{{ _("News") }}</a>
+    </nav>
+
+    {% include "partials/analysis/report_top.html" %}
+
+    {% if report and report.sector %}
+    <div class="card" id="sector">
+      <div class="card-title">{% if sector_profile %}{{ _("Sector analysis — %(label)s", label=_(sector_profile.label)) }}{% else %}{{ _("Sector analysis") }}{% endif %}</div>
+      <table class="table an-sector">
+        <tbody>
+          {% for x in report.sector %}<tr><th>{{ _(x.tema) }}</th><td>{{ x.constatare }}{% if x.dovada %} <span class="an-src">{{ x.dovada }}</span>{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <div class="an-legend">
+      <span><i class="sw" style="background:#38bdf8"></i>{{ _("Actual") }}</span>
+      <span><i class="sw" style="background:#94a3b8"></i>{{ _("Estimate — consensus") }}</span>
+      <span><i class="sw" style="background:#a78bfa"></i>{{ _("Estimate — web (to be checked)") }}</span>
+      <span><i class="sw sw-derived"></i>{{ _("Projection derived from the annual estimate") }}</span>
+      <span class="muted">{{ _("Below each quarter: the surprise versus consensus") }} · <b style="color:#16a34a">{{ _("beat") }}</b> · <b style="color:#dc2626">{{ _("missed") }}</b> · <b style="color:#64748b">{{ _("Est.") }}</b></span>
+    </div>
+    {% if research_reused_when %}
+    <div class="muted an-note">{{ _("The “web” estimates, the sector KPI and the profile points are reused from the research of %(when)s: no other quarter has been reported since, so a new search would find the same figures (no Gemini requests for them).", when=research_reused_when) }}</div>
+    {% endif %}
+
+    <div class="an-charts" id="grafice">
+      {% for c in charts %}
+      <div class="card an-chart">
+        <div class="an-chart-head">
+          <div class="card-title">{{ _(c.title) }}</div>
+          <div class="muted an-chart-stats">
+            {% if c.stats.total %}{{ _("consensus beaten %(beats)s/%(total)s", beats=c.stats.beats, total=c.stats.total) }}
+              {% if c.stats.last is not none %} · {{ _("last surprise") }}
+                <b style="color:{{ '#16a34a' if c.stats.last >= 0 else '#dc2626' }}">{{ c.last_surprise }}</b>{% endif %}
+            {% elif not c.has_data %}{{ _("no data") }}{% else %}{{ _("no historical estimates") }}{% endif %}
+          </div>
+        </div>
+        {{ c.svg }}
+        {% if c.web_only %}<div class="muted an-note">{{ _("Metric chosen and filled in by Gemini from web sources — check the sources.") }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    {% include "partials/analysis/market_data.html" %}
+
+    {% if report_fallback %}
+    <p class="muted an-note">{{ _("The strengths, risks, interpretations and catalysts below are from the previous report (%(when)s).", when=report_fallback.when) }}</p>
+    {% endif %}
+    <div class="an-balance" id="puncte">
+      <div>
+        <h3 class="an-h3 an-h3-good">{{ _("Strengths and Competitive Advantages") }}</h3>
+        {% if strengths %}
+          {% for s in strengths %}
+          <div class="card an-risk an-strength">
+            <div class="an-risk-n">{{ loop.index }}</div>
+            <div>
+              <strong>{{ s.title }}</strong>
+              <p>{{ s.detail }}</p>
+              {% if s.evidence %}<div class="muted">{{ _m("Evidence: %(text)s", text=s.evidence) }}</div>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        {% elif risks %}
+          <p class="muted">{{ _("The analysis was generated before this section existed — press “Regenerate”.") }}</p>
+        {% else %}
+          <p class="muted">{{ _("Unavailable (requires Gemini).") }}</p>
+        {% endif %}
+      </div>
+      <div>
+        <h3 class="an-h3">{{ _("Vulnerable Areas and Future Risk Indicators") }}</h3>
+        {% if risks %}
+          {% for r in risks %}
+          <div class="card an-risk">
+            <div class="an-risk-n">{{ loop.index }}</div>
+            <div>
+              <strong>{{ r.title }}</strong>
+              <p>{{ r.detail }}</p>
+              {% if r.evidence %}<div class="muted">{{ _m("Evidence: %(text)s", text=r.evidence) }}</div>{% endif %}
+              {% if r.watch %}<div class="muted">{{ _m("Signal to watch: %(text)s", text=r.watch) }}</div>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <p class="muted">{{ _("Unavailable (requires Gemini).") }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if report %}
+    <div class="an-columns">
+      <div class="card">
+        <div class="card-title">{{ _("Interpretation of the fundamentals") }}</div>
+        <ul class="an-list">
+          {% for f in report.fundamentale %}
+            <li>{{ f.text }}{% if f.dovada %} <span class="an-src">{{ f.dovada }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-title">{{ _("Context and recent catalysts") }}</div>
+        <ul class="an-list">
+          {% for c in report.catalizatori %}
+            <li>{% if c.data %}<span class="muted">{{ c.data }}</span> · {% endif %}{{ c.text }}
+              {% if c.efect %}<div class="muted">{{ _m("Effect: %(text)s", text=c.efect) }}</div>{% endif %}
+              {% if c.sursa %}<span class="an-src">[{{ c.sursa }}]</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% if report.check_news.flag %}<div class="muted an-note">{{ _("The figures in the catalysts come from the news (sources [n]), not from the verified data.") }}</div>{% endif %}
+      </div>
+    </div>
+
+    {% if report.de_urmarit %}
+    <div class="card">
+      <div class="card-title">{{ _("To watch in the coming quarters") }}</div>
+      <table class="table an-watch">
+        <thead><tr><th>{{ _("Metric") }}</th><th>{{ _("Threshold") }}</th><th>{{ _("When") }}</th></tr></thead>
+        <tbody>
+          {% for w in report.de_urmarit %}<tr><td>{{ w.indicator }}</td><td>{{ w.prag }}</td><td>{{ w.cand }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% if report.discrepante %}
+    <div class="notice">{{ _("Discrepancies between web sources and the verified data:") }}
+      <ul class="an-list">{% for d in report.discrepante %}<li>{{ d }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if web and (web.notes or web.log) %}
+    {% set tool_names = {'search_web': _('web'), 'search_news': _('news'), 'read_page': _('read page'),
+                         'cauta_web': _('web'), 'cauta_stiri': _('news'), 'citeste_pagina': _('read page')} %}
+    <details class="card" id="cercetare">
+      <summary class="card-title">{% if web.seconds %}{{ _("The local model's web research (%(calls)s searches of its own, %(sources)s sources, %(minutes)s min)", calls=web.calls or 0, sources=web.sources|length, minutes=(web.seconds / 60)|round|int) }}{% else %}{{ _("The local model's web research (%(calls)s searches of its own, %(sources)s sources)", calls=web.calls or 0, sources=web.sources|length) }}{% endif %}</summary>
+      {% for tema, notes in web.themes.items() %}
+        <div class="an-web-theme"><strong>{{ _(tema) }}</strong>
+          <ul class="an-list">
+            {% for n in notes %}<li>{{ n.fapt }}{% if n.source %} <a class="an-src" href="{{ n.source.url }}" target="_blank" rel="noopener" title="{{ n.source.title }}">[{{ n.sursa }}] {{ n.source.source or n.source.domain }}{% if n.source.date %} · {{ n.source.date }}{% endif %}</a>{% endif %}</li>{% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+      {% if web.gaps %}<p class="muted">{{ _("Not found: %(items)s", items=web.gaps|join('; ')) }}</p>{% endif %}
+      <div class="an-web-log muted">
+        <div>{{ _("The profile's standard searches (run automatically):") }}</div>
+        <ul>{% for e in web.seeds %}<li>{{ e.args }} → {% if e.error %}{{ _("error: %(error)s", error=e.error) }}{% else %}{{ _("%(count)s results", count=e.results) }}{% endif %}</li>{% endfor %}</ul>
+        <div>{{ _("Searches chosen by the model:") }}</div>
+        <ul>{% for e in web.searches %}<li>{{ tool_names.get(e.tool, e.tool) }} · {{ e.args }} → {% if e.error %}{{ e.error }}{% else %}{{ e.results }}{% endif %}{% if e.cached %} <span class="chip neutral" title="{{ _('Read from the page cache (data/cache/pages), not downloaded again.') }}">{{ _("cache") }}</span>{% endif %}</li>{% else %}<li>{{ _("none") }}</li>{% endfor %}</ul>
+      </div>
+    </details>
+    {% endif %}
+
+    <details class="card">
+      <summary class="card-title">{{ _("Report sources (%(count)s) and the verified data sent to the model", count=report.surse|length) }}</summary>
+      <ul class="an-news">
+        {% for s in report.surse %}<li><span>[{{ s.n }}] {{ s.titlu }}</span><span class="muted">{{ s.publicatie }}{% if s.data %} · {{ s.data }}{% endif %}</span></li>{% endfor %}
+        {% for s in report_sources %}<li><a href="{{ s.uri }}" target="_blank" rel="noopener">{{ s.title }}</a></li>{% endfor %}
+      </ul>
+      {% if facts %}
+      <h4 class="an-facts-title">{{ _("Figures calculated by the app (%(count)s), cited by the model as {F…}", count=facts|length) }}</h4>
+      {% if unknown_facts %}<p class="muted">{{ _("The model cited ids that do not exist, shown as [?]: %(ids)s", ids=unknown_facts|join(", ")) }}</p>{% endif %}
+      <table class="table compact an-facts">
+        {% for f in facts %}<tr><td class="muted">{{ f.id }}</td><td>{{ f.text }}</td><td>{{ f.label }}{% if f.basis %} <span class="muted">({{ f.basis }})</span>{% endif %}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+      {% if verified_json %}<pre class="an-json">{{ verified_json }}</pre>{% endif %}
+    </details>
+    {% endif %}
+
+    <div class="an-columns">
+      <div class="card">
+        <div class="card-title">{{ _("Profile — key points") }}{% if research_reused_when and payload.profile_points %}
+          <span class="muted">{{ _("(research from %(when)s)", when=research_reused_when) }}</span>{% endif %}</div>
+        {% if payload.profile_points %}
+          <ul class="an-list">
+            {% for item in payload.profile_points %}<li>{{ item.text }} {% if item.source %}<span class="an-src">{{ item.source }}</span>{% endif %}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        {% if p.summary %}
+          <details><summary class="muted">{{ _("Yahoo Finance description") }}</summary><p class="an-summary">{{ p.summary }}</p></details>
+        {% endif %}
+        <div class="muted an-links">
+          {{ _("Full profile:") }}
+          <a href="https://finance.yahoo.com/quote/{{ symbol }}/profile" target="_blank" rel="noopener">Yahoo</a> ·
+          <a href="https://stockanalysis.com/stocks/{{ symbol|lower }}/" target="_blank" rel="noopener">StockAnalysis</a> ·
+          <a href="https://www.zacks.com/stock/quote/{{ symbol }}" target="_blank" rel="noopener">Zacks</a> ·
+          <a href="https://finviz.com/quote.ashx?t={{ symbol }}" target="_blank" rel="noopener">Finviz</a> ·
+          <a href="https://seekingalpha.com/symbol/{{ symbol }}" target="_blank" rel="noopener">Seeking Alpha</a>
+          {% if p.website %} · <a href="{{ p.website }}" target="_blank" rel="noopener">{{ _("company website") }}</a>{% endif %}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" id="stiri">{{ _("News") }}</div>
+        {% if payload.news_summary %}
+          <ul class="an-list">
+            {% for item in payload.news_summary %}<li>{{ item.text }} {% if item.source %}<span class="an-src">{{ item.source }}</span>{% endif %}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        <ul class="an-news">
+          {% for n in payload.news[:15] %}
+            <li class="tier-{{ n.tier }}">
+              <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.title }}</a>
+              <span class="muted">{{ n.source }}{% if n.published %} · {{ n.published[:10] }}{% endif %}</span>
+            </li>
+          {% else %}
+            <li class="muted">{{ _("No news found.") }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    {% if payload.filings %}
+    <div class="card">
+      <div class="card-title">{{ _("Recent SEC filings") }}</div>
+      <ul class="an-news">
+        {% for f in payload.filings %}
+          <li><a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.form }} — {{ f.description }}</a>
+            <span class="muted">{{ f.filed }}{% if f['items'] %} · items {{ f['items'] }}{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if payload.research_sources %}
+    <details class="card">
+      <summary class="card-title">{{ _("Sources used by Gemini (%(count)s)", count=payload.research_sources|length) }}</summary>
+      <ul class="an-news">
+        {% for s in payload.research_sources %}<li><a href="{{ s.uri }}" target="_blank" rel="noopener">{{ s.title }}</a></li>{% endfor %}
+      </ul>
+      {% if payload.research_queries %}<div class="muted">{{ _("Searches: %(queries)s", queries=payload.research_queries|join(' · ')) }}</div>{% endif %}
+    </details>
+    {% endif %}
+
+    <p class="muted an-note">{{ _("Not financial advice. The “web” estimates and the sector metric come from an automated search and may be wrong; the “derived” projections split the annual consensus estimate across the quarters with constant growth.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% include "partials/analysis/script.html" %}
+{% endblock %}

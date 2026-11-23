@@ -80,6 +80,58 @@ class TickerMention(Base):
     __table_args__ = (Index("ix_ticker_mentions_symbol_created", "symbol", "created_utc"),)
 
 
+class RedditAttention(Base):
+    """Mentions of a ticker across Reddit from ApeWisdom (all stock subreddits, posts and comments, past 24 hours),
+    one row per day and symbol: the latest snapshot of that day. No foreign key: a symbol may not be validated yet."""
+
+    __tablename__ = "reddit_attention"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), primary_key=True, index=True)
+    source: Mapped[str] = mapped_column(String(20), default="apewisdom")
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mentions: Mapped[int] = mapped_column(Integer, default=0)  # in the 24 hours before fetched_at
+    upvotes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mentions_24h_ago: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rank_24h_ago: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RedditHistoryDaily(Base):
+    """Historical Reddit mentions (Arctic Shift archive, post titles): per day, subreddit and symbol, how many posts
+    named the ticker, their summed score and summed VADER tone. Aggregates only; the posts themselves are not kept."""
+
+    __tablename__ = "reddit_history_daily"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    subreddit: Mapped[str] = mapped_column(String(80), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), primary_key=True, index=True)
+    posts: Mapped[int] = mapped_column(Integer, default=0)
+    score_sum: Mapped[int] = mapped_column(Integer, default=0)
+    sentiment_sum: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class SubredditDailyPosts(Base):
+    """How many posts a subreddit had on a day in the Arctic Shift archive (to normalise the mentions)."""
+
+    __tablename__ = "subreddit_daily_posts"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    subreddit: Mapped[str] = mapped_column(String(80), primary_key=True)
+    posts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DailyPrice(Base):
+    """Daily closing prices (yfinance) for the historical backtest."""
+
+    __tablename__ = "daily_prices"
+
+    symbol: Mapped[str] = mapped_column(String(10), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    close: Mapped[float] = mapped_column(Float)
+
+
 class TickerDailyAgg(Base):
     __tablename__ = "ticker_daily_aggs"
 
@@ -203,6 +255,9 @@ class SignalOutcome(Base):
     excess_7d_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     excess_30d_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # {"returns": {"1": {"ret", "excess"}, "5": …, "10": …, "20": …}, "prior_pct": return of the 20 days before}
+    extra_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -218,3 +273,56 @@ class SettingsKV(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CompanyAnalysis(Base):
+    """Analiza completă a unei companii (/analiza/{simbol}), păstrată ca JSON.
+
+    Se regenerează la cerere; cache-ul de ANALYSIS_CACHE_HOURS evită apeluri repetate
+    la Gemini / SEC / yfinance.
+    """
+
+    __tablename__ = "company_analyses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="ok")
+    payload_json: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_company_analyses_symbol_created", "symbol", "created_at"),)
+
+
+class AnalysisRun(Base):
+    """One attempt to generate an analysis, run in the background (app/services/analysis/runs.py).
+
+    status: queued → running → done / done_partial / failed / cancelled; cancelling while stopping;
+    interrupted = the app stopped mid-run (it can be resumed; finished stages are reused).
+    """
+
+    __tablename__ = "analysis_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    options_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    progress_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    analysis_id: Mapped[int | None] = mapped_column(ForeignKey("company_analyses.id"), nullable=True)
+
+    __table_args__ = (Index("ix_analysis_runs_symbol_created", "symbol", "created_at"),)
+
+
+class AnalysisRunStage(Base):
+    """The output of a finished stage of a run (web research, Gemini research, report), reused on resume."""
+
+    __tablename__ = "analysis_run_stages"
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("analysis_runs.id"), primary_key=True)
+    stage: Mapped[str] = mapped_column(String(30), primary_key=True)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    data_json: Mapped[str] = mapped_column(Text)

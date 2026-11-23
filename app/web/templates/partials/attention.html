@@ -1,0 +1,21 @@
+{# Reddit attention indicators (SCR-08): mentions vs. the ticker's 30-day average, calls vs. puts. #}
+{% macro attention_line(att) %}
+{%- if att and (att.mentions_vs_30d is not none or att.calls_7d or att.puts_7d) -%}
+<span class="tk-attention">
+  {%- if att.mentions_vs_30d is not none %}<span title="{{ _('Mentions in the last 7 days against the daily average of the 30 days before (%(avg)s a day, over %(days)s days with data).', avg=att.baseline_daily_30d, days=att.baseline_days) }}">{{ _("%(ratio)s× the usual attention", ratio=att.mentions_vs_30d) }}</span>{% endif -%}
+  {%- if att.calls_7d or att.puts_7d %}{% if att.mentions_vs_30d is not none %} · {% endif %}<span title="{{ _('Mentions in the last 7 days whose text speaks of calls / puts (options on a rise / a fall). Approximate, from the words used.') }}">{{ _("calls / puts: %(calls)s / %(puts)s", calls=att.calls_7d or 0, puts=att.puts_7d or 0) }}</span>{% endif -%}
+</span>
+{%- endif -%}
+{% endmacro %}
+
+{# ApeWisdom (D2): mentions across the stock subreddits in the past 24 hours, the change, rank and upvotes. #}
+{% macro ape_line(ape) %}
+{%- if ape -%}
+<span class="tk-ape" title="{{ _('ApeWisdom counts each post or comment that names the ticker, across r/wallstreetbets, r/stocks, r/investing, r/options and other stock subreddits; snapshot of %(when)s.', when=ape.as_of) }}">
+  {{- _("ApeWisdom: %(count)s mentions in 24 h", count=ape.mentions_24h) -}}
+  {%- if ape.change_24h_pct is not none %} ({{ '%+.0f'|format(ape.change_24h_pct) }}% {{ _("vs. the day before") }}){% endif -%}
+  {%- if ape.rank %} · #{{ ape.rank }}{% endif -%}
+  {%- if ape.upvotes is not none %} · {{ _("%(count)s upvotes", count=ape.upvotes) }}{% endif -%}
+</span>
+{%- endif -%}
+{% endmacro %}

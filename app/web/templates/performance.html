@@ -3,66 +3,165 @@
 {% block content %}
 <section class="section">
   <div class="section-header">
-    <h2>Performanță semnal (backtest)</h2>
-    <div class="section-sub">Randamentul prețului după ce a fost generat scorul — răspunde la „scorul prezice ceva?"</div>
+    <h2>{{ _("Signal performance (backtest)") }}</h2>
+    <div class="section-sub">{{ _("Price return after the score was generated — answers “does the score predict anything?”") }}</div>
   </div>
 
   <div class="card">
     <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
-      <strong>Orizont:</strong>
-      <a class="nav-link" href="/performance?horizon=7"{% if horizon == 7 %} style="text-decoration:underline;"{% endif %}>+7 zile</a>
-      <a class="nav-link" href="/performance?horizon=30"{% if horizon == 30 %} style="text-decoration:underline;"{% endif %}>+30 zile</a>
+      <strong>{{ _("Horizon:") }}</strong>
+      {% for h in horizons %}
+      <a class="nav-link" href="/performance?horizon={{ h }}"{% if horizon == h %} style="text-decoration:underline;"{% endif %}>{{ _("+%(days)s days", days=h) }}</a>
+      {% endfor %}
       <span style="margin-left:auto; opacity:.7;">
-        {{ perf.total_outcomes }} rezultate evaluate · {{ perf.pending_count }} în așteptare
+        {{ _("%(evaluated)s outcomes evaluated · %(pending)s pending", evaluated=perf.total_outcomes, pending=perf.pending_count) }}
       </span>
     </div>
   </div>
 
+  {% if history and history.available %}
+  {% set hb = history %}
+  <div class="card perf-eval" id="history">
+    <h3>{{ _("Historical backtest: does Reddit attention predict returns? (Arctic Shift archive)") }}</h3>
+    <p class="muted" style="margin-top:0;">{{ _("%(weeks)s weeks from %(start)s to %(end)s, %(posts)s archived post titles from %(subs)s subreddits, %(symbols)s symbols, %(obs)s symbol-weeks. Each week: the stocks named in at least 3 titles in the last 7 days; the correlation (IC) of each measure with the excess return over SPY in the next 5 and 20 trading days.", weeks=hb.weeks, start=hb.start, end=hb.end, posts="{:,}".format(hb.posts), subs=hb.subreddits|length, symbols=hb.symbols, obs="{:,}".format(hb.observations)) }}</p>
+    {% set names = {"attention": _("Attention (mentions, 7 days)"), "abnormal": _("Abnormal attention (vs. the 4 weeks before)"), "tone": _("Tone of the titles (VADER)")} %}
+    {% set verdicts = {"not_enough": _("too little data"), "no_signal": _("no signal"), "positive": _("predicts higher returns"), "negative": _("predicts lower returns")} %}
+    <table class="table">
+      <thead><tr><th></th><th>{{ _("Horizon") }}</th><th>{{ _("Mean IC (all weeks)") }}</th><th>{{ _("% weeks with IC > 0") }}</th>
+        <th>{{ _("Mean IC (independent)") }}</th><th>{{ _("t") }}</th><th>{{ _("IC controlling for the prior 20-day return") }}</th><th>{{ _("Verdict") }}</th></tr></thead>
+      <tbody>
+        {% for r in hb.results %}
+        <tr>
+          <td>{% if r.horizon == 5 %}<strong>{{ names[r.feature] }}</strong>{% endif %}</td>
+          <td>{{ _("%(n)s trading days", n=r.horizon) }}</td>
+          <td>{{ "%.3f"|format(r.all.mean) if r.all.mean is not none else "—" }}</td>
+          <td>{{ "%.0f%%"|format(r.all.pct_positive) if r.all.pct_positive is not none else "—" }}</td>
+          <td>{{ "%.3f"|format(r.independent.mean) if r.independent.mean is not none else "—" }} <span class="muted">({{ r.independent.n }})</span></td>
+          <td>{{ r.independent.t if r.independent.t is not none else "—" }}</td>
+          <td>{{ "%.3f"|format(r.partial.mean) if r.partial.mean is not none else "—" }}</td>
+          <td><span class="chip {% if r.verdict == "positive" %}positive{% elif r.verdict == "negative" %}negative{% else %}neutral{% endif %}">{{ verdicts[r.verdict] }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <h4>{{ _("The most discussed fifth against the least discussed fifth (median excess return, averaged over weeks)") }}</h4>
+    <p>{% for h, s in hb.spread.items() %}{{ _("%(n)s days: %(value)s", n=h, value=("%+.2f%%"|format(s.mean)) if s.mean is not none else "—") }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+    <h4>{{ _("Attention spikes (at least 3× the usual, on at least 10 mentions)") }}</h4>
+    <table class="table compact">
+      <thead><tr><th>{{ _("Horizon") }}</th><th>{{ _("Spikes") }}</th><th>{{ _("Mean excess return after a spike") }}</th><th>{{ _("Median") }}</th><th>{{ _("Mean for all other symbol-weeks") }}</th><th>{{ _("Median") }}</th></tr></thead>
+      <tbody>{% for h, x in hb.hype.items() %}<tr><td>{{ _("%(n)s trading days", n=h) }}</td><td>{{ x.spikes }}</td>
+        <td>{{ "%+.2f%%"|format(x.spike_mean) if x.spike_mean is not none else "—" }}</td><td>{{ "%+.2f%%"|format(x.spike_median) if x.spike_median is not none else "—" }}</td>
+        <td>{{ "%+.2f%%"|format(x.other_mean) if x.other_mean is not none else "—" }}</td><td>{{ "%+.2f%%"|format(x.other_median) if x.other_median is not none else "—" }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="muted">{{ _("Limits: post titles only (no comments); the universe is the symbols the app knows today, so it leans to stocks still around and discussed (survivorship); adjusted prices, no trading costs. Computed on %(when)s by: python -m app.cli reddit-history --skip-import", when=hb.generated_at) }}</p>
+  </div>
+  {% endif %}
+
   {% if perf.total_outcomes == 0 %}
   <div class="card">
-    <p>Încă nu există rezultate maturate pentru orizontul de {{ horizon }} zile.</p>
+    <p>{{ _("No matured outcomes yet for the %(days)s-day horizon.", days=horizon) }}</p>
     <p style="opacity:.75;">
-      Sistemul capturează zilnic scorurile + prețul de intrare, apoi calculează randamentul după
-      {{ horizon }} zile. Va trebui să ruleze cel puțin {{ horizon }} zile (sau declanșează manual
-      <code>POST /admin/backtest/now</code> după ce ai date istorice).
+      {{ _m("The system captures the scores and the entry price every day, then computes the return after %(days)s days. It needs to run for at least %(days)s days (or trigger <code>POST /admin/backtest/now</code> manually once you have historical data).", days=horizon) }}
     </p>
   </div>
   {% else %}
 
   <div class="overview-grid">
     <div class="card">
-      <h3>Randament mediu</h3>
+      <h3>{{ _("Average return") }}</h3>
       <p style="font-size:1.6rem; margin:0;">{{ "%.2f"|format(perf.overall.avg) }}%</p>
-      <p style="opacity:.7; margin:.2rem 0 0;">median {{ "%.2f"|format(perf.overall.median) }}%</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">{{ _("median %(value)s%%", value="%.2f"|format(perf.overall.median)) }}</p>
     </div>
     <div class="card">
-      <h3>Hit rate</h3>
+      <h3>{{ _("Hit rate") }}</h3>
       <p style="font-size:1.6rem; margin:0;">{{ "%.1f"|format(perf.overall.hit_rate) }}%</p>
-      <p style="opacity:.7; margin:.2rem 0 0;">% randamente pozitive</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">{{ _("% positive returns") }}</p>
     </div>
     <div class="card">
-      <h3>Randament în exces (vs SPY)</h3>
+      <h3>{{ _("Excess return (vs SPY)") }}</h3>
       <p style="font-size:1.6rem; margin:0;">
         {% if perf.overall.avg_excess is not none %}{{ "%.2f"|format(perf.overall.avg_excess) }}%{% else %}—{% endif %}
       </p>
-      <p style="opacity:.7; margin:.2rem 0 0;">peste piață</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">{{ _("above the market") }}</p>
     </div>
     <div class="card">
-      <h3>Eșantion</h3>
+      <h3>{{ _("Sample") }}</h3>
       <p style="font-size:1.6rem; margin:0;">{{ perf.overall.count }}</p>
-      <p style="opacity:.7; margin:.2rem 0 0;">semnale evaluate</p>
+      <p style="opacity:.7; margin:.2rem 0 0;">{{ _("signals evaluated") }}</p>
     </div>
   </div>
 
-  <div class="card">
-    <h3>Corelație scor → randament (Spearman)</h3>
-    <p style="opacity:.7; margin-top:0;">
-      &gt;0 = scor mai mare prezice randament mai mare. Aproape de 0 = fără putere predictivă.
-      Coloanele pe componente arată ce parte din scor merită ponderată mai mult.
+  {% set ev = evaluation %}
+  <div class="card perf-eval">
+    <h3>{{ _("Does the score predict returns? (evaluated per capture date)") }}</h3>
+    <p class="muted" style="margin-top:0;">
+      {{ _("All stocks scored on the same day share that day's market move, so each capture date counts once: the correlation (IC) is computed per date, then averaged. The verdict uses only dates at least %(days)s days apart, so the return windows do not overlap.", days=horizon) }}
+    </p>
+    <p>
+      <strong>{{ _("%(dates)s capture dates with at least %(min)s stocks · %(independent)s independent periods", dates=ev.dates, min=ev.min_per_date, independent=ev.independent) }}</strong>
+      {% if ev.independent < ev.min_independent %}
+        <span class="chip negative">{{ _("not enough data for a verdict (needs ~%(min)s independent periods)", min=ev.min_independent) }}</span>
+      {% endif %}
     </p>
     <table class="table">
       <thead>
-        <tr><th>Total</th><th>Trend</th><th>Sentiment</th><th>Fundamental</th></tr>
+        <tr><th></th><th>{{ _("Mean IC (all dates)") }}</th><th>{{ _("t") }}</th><th>{{ _("% dates with IC > 0") }}</th>
+          <th>{{ _("Mean IC (independent)") }}</th><th>{{ _("t") }}</th><th>{{ _("IC controlling for the prior 20-day return") }}</th><th>{{ _("Verdict") }}</th></tr>
+      </thead>
+      <tbody>
+        {% set names = {'total': _('Total'), 'trend': _('Trend'), 'sentiment': _('Sentiment'), 'fundamental': _('Fundamental')} %}
+        {% set verdicts = {'not_enough': _('too little data'), 'no_signal': _('no signal'), 'positive': _('predicts higher returns'), 'negative': _('predicts lower returns')} %}
+        {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}
+        {% set c = ev.components[key] %}
+        <tr>
+          <td><strong>{{ names[key] }}</strong></td>
+          <td>{{ '%.3f'|format(c.all.mean) if c.all.mean is not none else '—' }}</td>
+          <td>{{ c.all.t if c.all.t is not none else '—' }}</td>
+          <td>{{ '%.0f%%'|format(c.all.pct_positive) if c.all.pct_positive is not none else '—' }}</td>
+          <td>{{ '%.3f'|format(c.independent.mean) if c.independent.mean is not none else '—' }} <span class="muted">({{ c.independent.n }})</span></td>
+          <td>{{ c.independent.t if c.independent.t is not none else '—' }}</td>
+          <td>{{ '%.3f'|format(c.controlled.mean) if c.controlled.mean is not none else '—' }}</td>
+          <td><span class="chip {% if c.verdict == 'positive' %}positive{% elif c.verdict == 'negative' %}negative{% else %}neutral{% endif %}">{{ verdicts[c.verdict] }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">{{ _("Good alpha signals have small ICs (about 0.02–0.10); |t| ≥ 2 on independent periods is the usual bar. Studies of Reddit/Robinhood attention find spikes are followed by lower returns over 1–20 days, so a negative trend IC would not be surprising.") }}</p>
+    {% if ev.quartiles and ev.quartiles[0].dates %}
+    <h4>{{ _("Median excess return by score quartile, averaged over dates") }}</h4>
+    <table class="table compact">
+      <thead><tr>{% for q in ev.quartiles %}<th>{{ q.bucket }}</th>{% endfor %}<th>{{ _("Q4 − Q1") }}</th></tr></thead>
+      <tbody><tr>{% for q in ev.quartiles %}<td>{{ '%.2f%%'|format(q.avg) if q.avg is not none else '—' }}</td>{% endfor %}
+        <td><strong>{{ '%.2f%%'|format(ev.spread) if ev.spread is not none else '—' }}</strong></td></tr></tbody>
+    </table>
+    {% endif %}
+  </div>
+
+
+  {% if decay %}
+  <div class="card">
+    <h3>{{ _("How the signal fades with the horizon (mean IC per date)") }}</h3>
+    <table class="table compact">
+      <thead><tr><th>{{ _("Horizon") }}</th><th>{{ _("Dates") }}</th><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th></tr></thead>
+      <tbody>
+        {% for d in decay %}
+        <tr><td>{{ _("+%(days)s days", days=d.horizon) }}</td><td>{{ d.dates }}</td>
+          {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}<td>{{ '%.3f'|format(d[key]) if d[key] is not none else '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h3>{{ _("Score → return correlation (Spearman)") }}</h3>
+    <p class="muted" style="margin-top:0;">{{ _("Pooled over all outcomes together (%(dates)s dates): stocks from the same day are not independent, so this overstates how sure the number is.", dates=perf.dates) }}</p>
+    <p style="opacity:.7; margin-top:0;">
+      {{ _(">0 = a higher score predicts a higher return. Close to 0 = no predictive power. The per-component columns show which part of the score deserves more weight.") }}
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th></tr>
       </thead>
       <tbody>
         <tr>
@@ -78,15 +177,15 @@
   </div>
 
   <div class="card">
-    <h3>Randament pe quartile de scor</h3>
+    <h3>{{ _("Return by score quartile") }}</h3>
     <p style="opacity:.7; margin-top:0;">
-      Dacă scorul funcționează, Q4 (scor mare) ar trebui să bată Q1 (scor mic).
+      {{ _("If the score works, Q4 (high score) should beat Q1 (low score).") }}
     </p>
     <table class="table">
       <thead>
         <tr>
-          <th>Bucket</th><th>Interval scor</th><th>Randament mediu</th>
-          <th>Exces vs SPY</th><th>Hit rate</th><th>N</th>
+          <th>{{ _("Bucket") }}</th><th>{{ _("Score range") }}</th><th>{{ _("Average return") }}</th>
+          <th>{{ _("Excess vs SPY") }}</th><th>{{ _("Hit rate") }}</th><th>N</th>
         </tr>
       </thead>
       <tbody>
@@ -94,8 +193,8 @@
         <tr>
           <td><strong>{{ b.bucket }}</strong></td>
           <td>{{ b.score_min }} – {{ b.score_max }}</td>
-          <td{% if b.avg_return is not none and b.avg_return > 0 %} style="color:#16a34a;"{% elif b.avg_return is not none and b.avg_return < 0 %} style="color:#dc2626;"{% endif %}>
-            {{ "%.2f"|format(b.avg_return) }}%
+          <td{% if b.avg is not none and b.avg > 0 %} style="color:#16a34a;"{% elif b.avg is not none and b.avg < 0 %} style="color:#dc2626;"{% endif %}>
+            {{ "%.2f"|format(b.avg) }}%
           </td>
           <td>{% if b.avg_excess is not none %}{{ "%.2f"|format(b.avg_excess) }}%{% else %}—{% endif %}</td>
           <td>{{ "%.1f"|format(b.hit_rate) }}%</td>

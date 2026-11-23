@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>invest2 — Consola</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Direction 2 — master–detail console. The only colour system is the app's own verification:
+   green = verified, dashed green = computed, blue = from the sources read, red = unverified. */
+:root {
+  --bg: #111310;          /* charcoal with a faint olive (dollar-green, almost gone) */
+  --panel: #161914;
+  --raised: #1c2019;
+  --line: #262b23;
+  --line-2: #323829;
+  --text: #e7e9e3;
+  --text-2: #a2a89c;      /* 7.4:1 on --bg */
+  --text-3: #8f9589;      /* 5.8:1 on --bg */
+  --ok: #63d18e;
+  --src: #7fb2ff;
+  --flag: #ff6f61;
+  --warn: #e8b85c;
+  --sel: #232a1f;
+  --sans: "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 14.5px/1.5 var(--sans); }
+a { color: inherit; text-decoration: none; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.app { display: grid; grid-template-columns: 216px 404px minmax(0, 1fr); height: 100vh; }
+
+/* ── sidebar ── */
+.side { border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 22px; overflow: auto; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font-weight: 600; font-size: 15px; }
+.brand .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--ok); color: #0c1a10; display: grid; place-items: center; font: 600 12px/1 var(--mono); }
+.navlist { display: flex; flex-direction: column; gap: 2px; }
+.navlist a { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px; border-radius: 6px; color: var(--text-2); min-height: 34px; }
+.navlist a:hover { background: var(--raised); color: var(--text); }
+.navlist a[aria-current] { background: var(--raised); color: var(--text); }
+.navlist kbd { font: 400 12px/1 var(--mono); color: var(--text-3); }
+.side h3 { margin: 0 0 6px; padding: 0 8px; font: 500 12.5px/1.3 var(--sans); color: var(--text-3); }
+.status { padding: 0 8px; display: flex; flex-direction: column; gap: 9px; font-size: 14px; color: var(--text-2); }
+.status .row { display: flex; gap: 8px; align-items: flex-start; }
+.dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; flex: none; }
+.days { display: flex; gap: 2px; margin-top: 2px; }
+.days i { flex: 1; height: 12px; border-radius: 1px; background: var(--line-2); }
+.days i.on { background: var(--text-2); }
+.side .foot { margin-top: auto; padding: 0 8px; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+
+/* ── list ── */
+.list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.list header { padding: 16px 16px 10px; border-bottom: 1px solid var(--line); }
+.list h1 { margin: 0; font: 600 16px/1.3 var(--sans); }
+.list .sub { color: var(--text-2); font-size: 14px; margin-top: 2px; }
+.filters { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; color: var(--text-2); background: none; font-family: inherit; cursor: pointer; min-height: 30px; }
+.chip[aria-pressed="true"] { color: var(--text); border-color: var(--text-2); }
+.cols, .item { display: grid; grid-template-columns: 24px minmax(0, 1fr) 50px 44px 70px; gap: 8px; align-items: center; padding: 0 14px; }
+.item svg { display: block; }
+.cols { font-size: 12px; color: var(--text-3); height: 30px; border-bottom: 1px solid var(--line); }
+.cols span:nth-child(n+3) { text-align: right; }
+.rows { overflow: auto; flex: 1; }
+.item { height: 40px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.item:hover { background: var(--panel); }
+.item[aria-selected="true"] { background: var(--sel); box-shadow: inset 2px 0 0 var(--ok); }
+.item .r { color: var(--text-3); font-size: 12.5px; }
+.item .t { font: 500 13.5px/1 var(--mono); }
+.item .n { color: var(--text-2); font-size: 14px; margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .who { display: flex; align-items: baseline; min-width: 0; }
+.item .s, .item .a { text-align: right; font-size: 14px; }
+.item .a { color: var(--text-2); }
+.item .a b { color: var(--text); font-weight: 500; }
+
+/* ── detail ── */
+.detail { overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) 268px; align-content: start; }
+.main { padding: 26px 34px 40px; border-right: 1px solid var(--line); min-width: 0; }
+.crumbs { color: var(--text-2); font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.crumbs .k { margin-left: auto; font: 400 12px/1 var(--mono); border: 1px solid var(--line-2); border-radius: 5px; padding: 4px 6px; color: var(--text-2); }
+.title { display: flex; align-items: baseline; gap: 14px; margin: 14px 0 2px; flex-wrap: wrap; }
+.title h2 { margin: 0; font: 500 44px/1 var(--mono); letter-spacing: -0.03em; }
+.title .name { font-size: 18px; color: var(--text-2); }
+.priceline { display: flex; gap: 18px; align-items: baseline; margin-top: 12px; flex-wrap: wrap; }
+.priceline .p { font: 500 26px/1 var(--mono); }
+.priceline .c { font: 400 15px/1 var(--mono); color: var(--text-2); }
+.chart { margin: 16px 0 6px; position: relative; }
+.chart svg { width: 100%; height: 150px; display: block; }
+.chart .ax { display: flex; justify-content: space-between; font: 400 12px/1 var(--mono); color: var(--text-3); margin-top: 6px; }
+section.block { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+section.block h3 { margin: 0 0 12px; font: 600 14px/1.3 var(--sans); display: flex; align-items: center; gap: 10px; }
+section.block h3 .meta { font-weight: 400; color: var(--text-2); font-size: 14px; }
+.verdicts { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.v { background: var(--panel); padding: 12px 16px; display: grid; grid-template-columns: 140px 92px minmax(0, 1fr); gap: 14px; align-items: baseline; }
+.v + .v { border-top: 1px solid var(--line); }
+.v .k { color: var(--text-2); font-size: 12.5px; }
+.v .val { font: 600 16px/1.3 var(--sans); }
+.v p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.summary { font-size: 16px; line-height: 1.62; color: var(--text); margin: 16px 0 0; max-width: 64ch; }
+.facts { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 9px; max-width: 70ch; }
+.facts li { padding-left: 16px; position: relative; color: var(--text); line-height: 1.55; }
+.facts li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); }
+.check { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 4px 0 8px; }
+.check span { display: block; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--text-2); }
+.legend b { font: 500 13px/1 var(--mono); }
+.empty { border: 1px dashed var(--line-2); border-radius: 12px; padding: 22px; color: var(--text-2); }
+.empty strong { color: var(--text); display: block; font-size: 16px; margin-bottom: 4px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; background: var(--text); color: var(--bg); border: 0; border-radius: 8px; padding: 0 14px; height: 38px; font: 500 14px var(--sans); cursor: pointer; }
+.btn .mono { font-size: 12px; opacity: 0.7; }
+
+/* figures inside report text, as the app marks them */
+.num-ok { color: var(--ok); font-family: var(--mono); font-size: 0.93em; }
+.num-calc { color: var(--ok); font-family: var(--mono); font-size: 0.93em; border-bottom: 1px dashed var(--ok); }
+.num-src { color: var(--src); font-family: var(--mono); font-size: 0.93em; }
+.num-flag { color: var(--flag); font-family: var(--mono); font-size: 0.93em; text-decoration: underline wavy; }
+
+/* ── properties ── */
+.props { padding: 26px 20px; display: flex; flex-direction: column; gap: 20px; }
+.props h4 { margin: 0 0 8px; font: 500 12.5px/1.3 var(--sans); color: var(--text-3); }
+.props dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; font-size: 13.5px; }
+.props dt { color: var(--text-2); }
+.props dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 13px; }
+.props .bar { height: 4px; background: var(--line-2); border-radius: 2px; margin-top: 4px; grid-column: 1 / -1; }
+.props .bar i { display: block; height: 100%; border-radius: 2px; background: var(--text-2); }
+.props .note { font-size: 14px; color: var(--text-2); line-height: 1.45; }
+
+/* ── phone: list first, detail as its own screen ── */
+.back { display: none; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; height: auto; }
+  .side { display: none; }
+  .list { border-right: 0; }
+  .rows { overflow: visible; }
+  .detail { display: none; grid-template-columns: 1fr; }
+  .app.open .list { display: none; }
+  .app.open .detail { display: grid; }
+  .main { padding: 18px 16px 24px; border-right: 0; }
+  .props { padding: 4px 16px 32px; }
+  .v { grid-template-columns: 1fr auto; }
+  .v p { grid-column: 1 / -1; }
+  .title h2 { font-size: 36px; }
+  .back { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-2); background: none; border: 0; font: inherit; padding: 0; cursor: pointer; }
+  .crumbs .k { display: none; }
+  .mobilebar { display: flex; }
+}
+.mobilebar { display: none; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side">
+    <div class="brand"><span class="mark">i2</span>invest2</div>
+    <nav class="navlist" aria-label="Pagini">
+      <a href="#" aria-current="page">Clasament <kbd>G C</kbd></a>
+      <a href="#">Analiză <kbd>G A</kbd></a>
+      <a href="#">Performanță <kbd>G P</kbd></a>
+      <a href="#">Watchlist <kbd>G W</kbd></a>
+      <a href="#">Calendar</a>
+      <a href="#">Setări</a>
+      <a href="#">Stare</a>
+    </nav>
+    <div>
+      <h3>Date</h3>
+      <div class="status" id="status"></div>
+    </div>
+    <div class="foot">Nu e sfat financiar. Date publice: ApeWisdom, yfinance, SEC.</div>
+  </aside>
+
+  <section class="list">
+    <div class="mobilebar"><span class="brand"><span class="mark">i2</span>invest2</span><span class="mono" style="color:var(--text-2);font-size:13px">RO</span></div>
+    <header>
+      <h1>Clasament</h1>
+      <div class="sub" id="listsub"></div>
+      <div class="filters">
+        <button class="chip" aria-pressed="true">30 de zile</button>
+        <button class="chip" aria-pressed="false">Doar watchlist</button>
+        <button class="chip" aria-pressed="false">Cu analiză</button>
+      </div>
+    </header>
+    <div class="cols"><span>#</span><span>Companie</span><span>O lună</span><span>Scor</span><span>Reddit 24h</span></div>
+    <div class="rows" id="rows" role="listbox" aria-label="Companii clasate"></div>
+  </section>
+
+  <section class="detail" id="detail" aria-live="polite"></section>
+</div>
+
+<script>
+const D = __DATA__;
+const board = D.board, prices = D.prices_1mo, nv = D.nvda;
+const fmt = (x, d = 1) => x == null ? "—" : x.toLocaleString("ro-RO", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sign = (x, d = 1) => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x), d);
+const money = x => x == null ? "—" : "$" + x.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cap = x => x == null ? "—" : x >= 1e12 ? "$" + fmt(x / 1e12, 2) + " T" : "$" + fmt(x / 1e9, 0) + " mld.";
+const monthChange = s => { const p = prices[s] || []; return p.length > 1 ? (p[p.length - 1] / p[0] - 1) * 100 : null; };
+const shortName = n => (n || "").replace(/,? (Inc\.?|Corporation|Corp\.?|Holding N\.V\..*|Limited|plc|Group N\.V\.|N\.V\.|Ltd\.?|LIMITED)$/i, "").replace(/ - New York.*$/, "");
+let sel = "NVDA";
+
+const days = D.coverage.days, covered = days.filter(d => d.posts || d.ape).length;
+document.getElementById("status").innerHTML = `
+  <div class="row"><span class="dot" style="background:var(--ok)"></span><span>ApeWisdom<br>22 nov., 22:09, 129 de tickere</span></div>
+  <div class="row"><span class="dot" style="background:var(--flag)"></span><span>Reddit RSS<br>blocat din 15 nov. (403/429)</span></div>
+  <div><div class="days">${days.map(d => `<i class="${d.posts || d.ape ? "on" : ""}"></i>`).join("")}</div>
+  <div style="margin-top:6px">${covered} din 30 de zile cu date</div></div>`;
+document.getElementById("listsub").textContent = `Primele ${board.length} din 45, ponderi: fundamental 95%, sentiment 5%, trend 0`;
+
+function mini(series, w = 50, h = 16) {
+  if (!series || series.length < 2) return "";
+  const lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+  const pts = series.map((v, i) => `${(i / (series.length - 1) * w).toFixed(1)},${(h - 2 - (v - lo) / r * (h - 4)).toFixed(1)}`).join(" ");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#a2a89c" stroke-width="1" stroke-linejoin="round"/></svg>`;
+}
+function renderList() {
+  document.getElementById("rows").innerHTML = board.map((r, i) => {
+    const a = r.ape || {};
+    return `<div class="item" role="option" tabindex="-1" data-s="${r.symbol}" aria-selected="${r.symbol === sel}">
+      <span class="r mono">${i + 1}</span>
+      <span class="who"><span class="t">${r.symbol}</span><span class="n">${shortName(r.company_name)}</span></span>
+      <span>${mini(prices[r.symbol])}</span>
+      <span class="s mono">${fmt(r.total_score)}</span>
+      <span class="a mono">${a.mentions_24h == null ? "—" : `<b>${a.mentions_24h}</b> ${sign(a.change_24h_pct, 0)}%`}</span>
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".item").forEach(el => el.onclick = () => { sel = el.dataset.s; document.getElementById("app").classList.add("open"); renderAll(); });
+}
+
+function chart(series) {
+  const w = 760, h = 150, lo = Math.min(...series), hi = Math.max(...series), r = hi - lo || 1;
+  const pts = series.map((v, i) => [i / (series.length - 1) * w, 8 + (1 - (v - lo) / r) * (h - 16)]);
+  const line = pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
+  const area = `0,${h} ${line} ${w},${h}`;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e7e9e3" stop-opacity="0.10"/><stop offset="1" stop-color="#e7e9e3" stop-opacity="0"/></linearGradient></defs>
+    ${[0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${w}" y1="${(h * f).toFixed(0)}" y2="${(h * f).toFixed(0)}" stroke="#262b23" vector-effect="non-scaling-stroke"/>`).join("")}
+    <polygon points="${area}" fill="url(#g)"/>
+    <polyline points="${line}" fill="none" stroke="#e7e9e3" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+function renderDetail() {
+  const r = board.find(x => x.symbol === sel), a = r.ape || {}, p = prices[r.symbol] || [], ch = monthChange(r.symbol);
+  const i = board.indexOf(r);
+  let report;
+  if (r.symbol === "NVDA") {
+    const c = nv.check, total = c.ok + c.calc + c.src + c.flag;
+    const lbl = { evaluare: "Evaluare", momentum: "Momentum", incredere: "Încredere în date" };
+    const rat = { cheap: "Ieftină", positive: "Pozitiv", high: "Ridicată" };
+    report = `<section class="block">
+      <h3>Raport <span class="meta">Gemini 2.5 Flash, 22 nov., 22:10, în engleză</span></h3>
+      <div class="verdicts">${Object.entries(nv.verdict).map(([k, v]) => `<div class="v"><div class="k">${lbl[k]}</div><div class="val">${rat[v.rating] || v.rating}</div><p>${v.reason_html}</p></div>`).join("")}</div>
+      <p class="summary">${nv.summary_html}</p>
+      <ul class="facts">${nv.fundamentals_html.slice(0, 4).map(f => `<li>${f}</li>`).join("")}</ul>
+    </section>
+    <section class="block">
+      <h3>Verificarea cifrelor <span class="meta">${total} de cifre în raport</span></h3>
+      <div class="check"><span style="flex:${c.ok};background:var(--ok)"></span><span style="flex:${c.calc};background:repeating-linear-gradient(90deg,var(--ok) 0 3px,transparent 3px 6px)"></span><span style="flex:${c.src};background:var(--src)"></span>${c.flag ? `<span style="flex:${c.flag};background:var(--flag)"></span>` : ""}</div>
+      <div class="legend"><span><b style="color:var(--ok)">${c.ok}</b> din datele yfinance / SEC</span><span><b style="color:var(--ok)">${c.calc}</b> calculate din două valori verificate</span><span><b style="color:var(--src)">${c.src}</b> din sursele citite</span><span><b style="color:${c.flag ? "var(--flag)" : "var(--text-2)"}">${c.flag}</b> neverificate</span></div>
+    </section>`;
+  } else {
+    const older = { AVGO: "18 noiembrie", GEV: "14 noiembrie" }[r.symbol];
+    report = `<section class="block"><div class="empty"><strong>Nicio analiză nouă pentru ${r.symbol}</strong>
+      ${older ? `Ultimul raport e din ${older}. ` : ""}O generare cu Gemini durează 1–2 minute și folosește 3 din cele 20 de cereri gratuite pe zi; cu modelul local, 20–45 de minute.
+      <div><button class="btn" type="button">Generează analiza <span class="mono">↵</span></button></div></div></section>`;
+  }
+  const fund = r.fundamental_score || 0;
+  document.getElementById("detail").innerHTML = `
+    <div class="main">
+      <div class="crumbs"><button class="back" type="button" id="back">← Clasament</button><span>Clasament</span><span>›</span><span>Locul ${i + 1}</span><span class="k">↑ ↓ schimbă, ↵ deschide</span></div>
+      <div class="title"><h2>${r.symbol}</h2><span class="name">${r.company_name}</span></div>
+      <div class="priceline"><span class="p">${money(r.current_price)}</span><span class="c">${sign(ch)}% într-o lună</span><span class="c">${cap(r.market_cap)}</span></div>
+      <div class="chart">${chart(p)}<div class="ax"><span>acum 23 de ședințe</span><span>min ${money(Math.min(...p))}, max ${money(Math.max(...p))}</span><span>azi</span></div></div>
+      ${report}
+    </div>
+    <aside class="props">
+      <div><h4>Scor</h4><dl>
+        <dt>Total</dt><dd>${fmt(r.total_score)}</dd><div class="bar"><i style="width:${r.total_score}%"></i></div>
+        <dt>Fundamental (95%)</dt><dd>${fmt(fund, 0)}</dd><div class="bar"><i style="width:${fund}%"></i></div>
+        <dt>Sentiment (5%)</dt><dd>${fmt(r.sentiment_score, 0)}</dd>
+        <dt>Trend (0%)</dt><dd>${fmt(r.trend_score, 0)}</dd>
+      </dl></div>
+      <div><h4>Reddit (ApeWisdom)</h4><dl>
+        <dt>Mențiuni 24 h</dt><dd>${a.mentions_24h ?? "—"}</dd>
+        <dt>Față de ieri</dt><dd>${a.change_24h_pct == null ? "—" : sign(a.change_24h_pct, 0) + "%"}</dd>
+        <dt>Loc</dt><dd>${a.rank ?? "—"}</dd>
+        <dt>Voturi</dt><dd>${a.upvotes ?? "—"}</dd>
+      </dl><p class="note">Atenția nu intră în scor: vârfurile de discuție sunt urmate des de scăderi.</p></div>
+      <div><h4>Analiști</h4><dl>
+        <dt>Consens</dt><dd>${r.analyst_label || "—"}</dd>
+        <dt>Opinii</dt><dd>${r.analyst_count ?? "—"}</dd>
+        <dt>Până la țintă</dt><dd>${r.upside_pct == null ? "—" : sign(r.upside_pct, 1) + "%"}</dd>
+        <dt>Creștere venituri</dt><dd>${r.revenue_growth_pct == null ? "—" : sign(r.revenue_growth_pct, 1) + "%"}</dd>
+        <dt>PEG</dt><dd>${r.peg == null ? "—" : fmt(r.peg, 2)}</dd>
+      </dl></div>
+    </aside>`;
+  const back = document.getElementById("back");
+  if (back) back.onclick = () => document.getElementById("app").classList.remove("open");
+}
+function renderAll() { renderList(); renderDetail(); }
+renderAll();
+document.addEventListener("keydown", e => {
+  if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+  const i = board.findIndex(x => x.symbol === sel), j = Math.max(0, Math.min(board.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+  sel = board[j].symbol; renderAll(); e.preventDefault();
+  const el = document.querySelector(`.item[data-s="${sel}"]`); if (el) { const box = el.parentElement; const t = el.offsetTop - box.offsetTop; if (t < box.scrollTop || t > box.scrollTop + box.clientHeight - 40) box.scrollTop = t - 80; }
+});
+</script>
+</body>
+</html>

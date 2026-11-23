@@ -3,18 +3,15 @@
 {% block content %}
 <section class="section">
   <div class="section-header">
-    <h2>Disclaimer</h2>
-    <div class="section-sub">Nu este sfat financiar</div>
+    <h2>{{ _("Disclaimer") }}</h2>
+    <div class="section-sub">{{ _("Not financial advice") }}</div>
   </div>
   <div class="card">
     <p>
-      Aceasta aplicatie ofera informatii agregate din surse publice si
-      nu reprezinta recomandari de investitii. Folosirea datelor se face
-      pe propria raspundere.
+      {{ _("This application provides aggregated information from public sources and does not constitute investment recommendations. You use the data at your own risk.") }}
     </p>
     <p>
-      Nu colectam date personale inutile. Respectam ToS si rate limits
-      pentru sursele publice utilizate.
+      {{ _("We do not collect unnecessary personal data. We respect the ToS and rate limits of the public sources we use.") }}
     </p>
   </div>
 </section>

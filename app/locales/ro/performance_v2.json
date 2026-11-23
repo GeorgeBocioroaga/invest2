@@ -1,0 +1,21 @@
+{
+  "Does the score predict returns? (evaluated per capture date)": "Prezice scorul randamentele? (evaluat pe fiecare dată de captură)",
+  "All stocks scored on the same day share that day's market move, so each capture date counts once: the correlation (IC) is computed per date, then averaged. The verdict uses only dates at least %(days)s days apart, so the return windows do not overlap.": "Toate acțiunile notate în aceeași zi au în comun mișcarea pieței din acea zi, așa că fiecare dată de captură contează o singură dată: corelația (IC) se calculează pe fiecare dată, apoi se face media. Verdictul folosește doar date aflate la cel puțin %(days)s zile distanță, ca ferestrele de randament să nu se suprapună.",
+  "%(dates)s capture dates with at least %(min)s stocks · %(independent)s independent periods": "%(dates)s date de captură cu cel puțin %(min)s acțiuni · %(independent)s perioade independente",
+  "not enough data for a verdict (needs ~%(min)s independent periods)": "prea puține date pentru un verdict (sunt necesare ~%(min)s perioade independente)",
+  "Mean IC (all dates)": "IC mediu (toate datele)",
+  "% dates with IC > 0": "% date cu IC > 0",
+  "Mean IC (independent)": "IC mediu (independente)",
+  "IC controlling for the prior 20-day return": "IC după controlul pentru randamentul din cele 20 de zile anterioare",
+  "Verdict": "Verdict",
+  "too little data": "prea puține date",
+  "no signal": "fără semnal",
+  "predicts higher returns": "prezice randamente mai mari",
+  "predicts lower returns": "prezice randamente mai mici",
+  "Good alpha signals have small ICs (about 0.02–0.10); |t| ≥ 2 on independent periods is the usual bar. Studies of Reddit/Robinhood attention find spikes are followed by lower returns over 1–20 days, so a negative trend IC would not be surprising.": "Semnalele bune au IC-uri mici (cam 0,02–0,10); pragul uzual e |t| ≥ 2 pe perioade independente. Studiile despre atenția de pe Reddit/Robinhood arată că vârfurile sunt urmate de randamente mai mici pe 1–20 de zile, așa că un IC negativ la trend n-ar fi o surpriză.",
+  "How the signal fades with the horizon (mean IC per date)": "Cum scade semnalul cu orizontul (IC mediu pe dată)",
+  "Horizon": "Orizont",
+  "Dates": "Date",
+  "Pooled over all outcomes together (%(dates)s dates): stocks from the same day are not independent, so this overstates how sure the number is.": "Calculat pe toate rezultatele la un loc (%(dates)s date): acțiunile din aceeași zi nu sunt independente, așa că cifra pare mai sigură decât este.",
+  "Median excess return by score quartile, averaged over dates": "Randamentul median în exces pe quartile de scor, mediat pe date"
+}

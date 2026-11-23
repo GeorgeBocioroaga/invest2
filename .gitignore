@@ -26,3 +26,6 @@ PIMS_TR_PESTICIDE_RESIDUES_MRL_LANGUAGE.json
 79000787036.pdf
 Screenshot*.png
 *.zip
+
+# Capturile de ecran din rundele de design (refăcute de build.py; rămân pe disc, nu în git)
+design-demos/**/*.png

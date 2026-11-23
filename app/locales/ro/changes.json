@@ -1,0 +1,22 @@
+{
+  "What changed since the previous report (%(when)s)": "Ce s-a schimbat față de raportul anterior (%(when)s)",
+  "nothing notable": "nimic notabil",
+  "unchanged": "neschimbat",
+  "Figures": "Cifre",
+  "Analyst opinions": "Opinii de analiști",
+  "EPS consensus %(period)s": "Consens EPS %(period)s",
+  "Analyst recommendation": "Recomandarea analiștilor",
+  "New earnings release:": "Comunicat nou de rezultate:",
+  "Insider trades on the market since then: %(buys)s buys, %(sells)s sales.": "Tranzacții ale insiderilor pe piață de atunci: %(buys)s cumpărări, %(sells)s vânzări.",
+  "New catalysts": "Catalizatori noi",
+  "New risks": "Riscuri noi",
+  "Risks no longer mentioned": "Riscuri care nu mai apar",
+  "What the previous report said to watch": "Ce spunea raportul anterior să urmărești",
+  "Computed by the app from the two analyses (no AI). Catalysts and risks are matched by their wording, so a reworded item can show up as new.": "Calculat de aplicație din cele două analize (fără AI). Catalizatorii și riscurile se potrivesc după formulare, așa că un element reformulat poate apărea ca nou.",
+  "%(count)s computed from the data": "%(count)s calculate din date",
+  "· green = in the yfinance/SEC data · green, dashed = a percentage computable from two verified values · blue = in the text of the sources read (SEC release, web pages, news) · red = not found (calculation not shown or made up)": "· verde = în datele yfinance/SEC · verde punctat = un procent care se obține din două valori verificate · albastru = în textul surselor citite (comunicatul SEC, pagini web, știri) · roșu = negăsită (calcul nearătat sau inventată)",
+  "Percentage computable from two verified values of the same quantity (a change between periods, a revision, the upside to the analyst target)": "Procent care se obține din două valori verificate ale aceleiași mărimi (o schimbare între perioade, o revizie, potențialul până la ținta analiștilor)",
+  "Reddit: %(m7)s mentions in 7 days, %(m30)s in 30 days": "Reddit: %(m7)s mențiuni în 7 zile, %(m30)s în 30 de zile",
+  "sentiment %(value)s": "sentiment %(value)s",
+  "ranking score %(score)s": "scor în clasament %(score)s"
+}

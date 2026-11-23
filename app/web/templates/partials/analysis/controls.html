@@ -1,0 +1,43 @@
+{# Analysis page: the generation controls and the background-run panel (macros). #}
+{% macro gen_controls(gen, sector_profile) %}
+<div class="an-gen">
+  <label>{{ _("Report written by") }}
+    <select id="an-provider" data-default="{{ gen.provider }}">
+      <option value="auto" {% if gen.provider == 'auto' %}selected{% endif %}>{{ _("Automatic (local, otherwise Gemini)") }}</option>
+      <option value="local" id="an-provider-local" {% if gen.provider == 'local' %}selected{% endif %}>{{ _("Local model — %(model)s", model=_("checking LM Studio…")) }}</option>
+      <option value="gemini" {% if gen.provider == 'gemini' %}selected{% endif %} {% if not gen.has_gemini %}disabled{% endif %}>Gemini (Google Search)</option>
+    </select>
+  </label>
+  <label class="an-gen-web"><input type="checkbox" id="an-web" {% if gen.web %}checked{% endif %}> {{ _("the local model searches the web") }}</label>
+  <label>{{ _("Sector profile") }}
+    <select id="an-sector">
+      <option value="auto">{{ _("Automatic") }}{% if sector_profile and sector_profile.auto %} — {{ _(sector_profile.label) }}{% endif %}</option>
+      {% for pb in gen.playbooks %}<option value="{{ pb.key }}" {% if sector_profile and not sector_profile.auto and sector_profile.key == pb.key %}selected{% endif %}>{{ _(pb.label) }}</option>{% endfor %}
+    </select>
+  </label>
+  <span class="muted an-gen-hint" id="an-gen-hint" data-local=""></span>
+  <button class="btn an-llm-start" id="an-llm-start" type="button" hidden>{{ _("Start the local model") }}</button>
+  {% if gen.gemini and gen.gemini.configured %}
+  <span class="muted an-gen-quota{% if gen.gemini.reached %} an-quota-out{% endif %}" title="{{ _('Counted by the app since midnight Pacific time; resets in %(hours)s h.', hours=gen.gemini.resets_in_h) }}">
+    {% if gen.gemini.limit %}{{ _("Gemini today: %(used)s / %(limit)s requests", used=gen.gemini.used, limit=gen.gemini.limit) }}{% else %}{{ _("Gemini today: %(used)s requests", used=gen.gemini.used) }}{% endif %}
+  </span>
+  {% endif %}
+</div>
+{% endmacro %}
+{% macro run_panel(symbol, run) %}
+<div class="an-run" id="an-run" data-symbol="{{ symbol }}" {% if not run %}hidden{% endif %}>
+  <div class="an-run-head">
+    <strong id="an-run-title"></strong>
+    <span class="muted" id="an-run-elapsed"></span>
+    <span class="an-run-actions">
+      <button class="btn ghost" id="an-run-cancel" type="button" hidden>{{ _("Cancel") }}</button>
+      <button class="btn" id="an-run-resume" type="button" hidden>{{ _("Resume") }}</button>
+    </span>
+  </div>
+  <ol class="an-run-stages" id="an-run-stages"></ol>
+  <pre class="an-run-preview" id="an-run-preview" hidden></pre>
+  <div class="an-run-error" id="an-run-error"></div>
+  <div class="muted an-run-note" id="an-run-note">{{ _("The generation runs on the server: you can close or reload this page and come back later.") }}</div>
+</div>
+<script id="an-run-data" type="application/json">{{ run|tojson }}</script>
+{% endmacro %}

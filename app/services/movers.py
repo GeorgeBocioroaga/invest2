@@ -13,6 +13,11 @@ fereastra de timp (default 24h) și returnează:
   - fresh:   simboluri apărute în ranking abia în fereastra curentă
 
 Nu necesită migrare DB — folosește exclusiv score_snapshots existente.
+
+The baseline must be recent: at most 3 windows old (24h window → a snapshot between 72h and 24h ago). The app only
+scores while it runs, so after a pause the snapshot "before the window" can be months old (June, in November 2026);
+comparing with it is not a 24-hour move. Such symbols are counted in "without_baseline", not shown as movers.
+"Fresh" = scored for the first time inside the window (no snapshot at all before it).
 Endpoint sugerat (vezi IMBUNATATIRI.md): GET /api/movers?window=24&limit=10
 """
 
@@ -29,6 +34,7 @@ def compute_movers(db: Session, window_hours: int = 24, limit: int = 10,
                    min_abs_delta: float = 0.5) -> dict[str, Any]:
     now = datetime.now(tz=timezone.utc)
     cutoff = now - timedelta(hours=window_hours)
+    oldest_baseline = cutoff - timedelta(hours=2 * window_hours)
 
     latest_sub = (
         select(ScoreSnapshot.symbol.label("symbol"),
@@ -39,10 +45,14 @@ def compute_movers(db: Session, window_hours: int = 24, limit: int = 10,
     baseline_sub = (
         select(ScoreSnapshot.symbol.label("symbol"),
                func.max(ScoreSnapshot.as_of_ts).label("ts"))
-        .where(ScoreSnapshot.as_of_ts <= cutoff)
+        .where(ScoreSnapshot.as_of_ts <= cutoff, ScoreSnapshot.as_of_ts >= oldest_baseline)
         .group_by(ScoreSnapshot.symbol)
         .subquery()
     )
+    # symbols scored at any time before the window: they are not "fresh", even without a recent baseline
+    seen_before = set(db.execute(
+        select(ScoreSnapshot.symbol).where(ScoreSnapshot.as_of_ts <= cutoff).distinct()
+    ).scalars())
 
     L = aliased(ScoreSnapshot)
     B = aliased(ScoreSnapshot)
@@ -72,6 +82,7 @@ def compute_movers(db: Session, window_hours: int = 24, limit: int = 10,
 
     changed: list[dict[str, Any]] = []
     fresh: list[dict[str, Any]] = []
+    without_baseline = 0
     for symbol, (latest, baseline) in by_symbol.items():
         if latest.total_score is None:
             continue
@@ -82,9 +93,11 @@ def compute_movers(db: Session, window_hours: int = 24, limit: int = 10,
             "ts_now": latest.as_of_ts.isoformat() if latest.as_of_ts else None,
         }
         if baseline is None or baseline.total_score is None:
-            # Apărut în ranking abia în fereastra curentă
-            if latest.as_of_ts and latest.as_of_ts.replace(tzinfo=timezone.utc) > cutoff:
+            recent = latest.as_of_ts and _aware(latest.as_of_ts) > cutoff
+            if recent and symbol not in seen_before:  # scored for the first time inside the window
                 fresh.append(item_base)
+            elif recent:
+                without_baseline += 1  # its last snapshot before the window is too old to compare with
             continue
         delta = latest.total_score - baseline.total_score
         if abs(delta) < min_abs_delta:
@@ -107,4 +120,9 @@ def compute_movers(db: Session, window_hours: int = 24, limit: int = 10,
         "fallers": fallers,
         "fresh": fresh,
         "symbols_compared": len(changed),
+        "without_baseline": without_baseline,
     }
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)

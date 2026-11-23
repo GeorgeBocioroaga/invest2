@@ -1,0 +1,205 @@
+"""Setări modificabile din UI — o singură sursă de adevăr.
+
+Ordinea de precedență: `settings_kv` (salvat din /settings) → `.env` → valori implicite.
+Toate citirile/scrierile setărilor runtime trec prin acest modul, ca pagina de
+setări și serviciile (ranking, ingest) să folosească exact aceleași chei.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.i18n import _
+from app.db import kv
+from app.db.models import SubredditConfig
+
+KEY_WEIGHT_TREND = "score.weight.trend"
+KEY_WEIGHT_SENTIMENT = "score.weight.sentiment"
+KEY_WEIGHT_FUTURE = "score.weight.fundamental"  # nume istoric, păstrat pentru compatibilitate
+KEY_LOW_MENTIONS_THRESHOLD = "score.low_mentions_threshold"
+KEY_PENALTY_LOW_MENTIONS = "score.penalty.low_mentions"
+KEY_MICROCAP_THRESHOLD = "score.microcap_threshold"
+KEY_PENALTY_MICROCAP = "score.penalty.microcap"
+KEY_MICROCAP_ENABLED = "score.microcap_penalty_enabled"
+KEY_PENALTY_LOW_DATA = "score.penalty.low_data"
+KEY_LOW_DATA_ENABLED = "score.low_data_penalty_enabled"
+KEY_QUALITY_WEIGHTING = "score.quality_weighting_enabled"
+KEY_REDDIT_SORTS = "reddit.sorts"
+KEY_REDDIT_MODE = "reddit.mode"
+
+REDDIT_MODES = ("arctic", "oauth", "public_json", "rss")
+
+VALID_SORTS = ("hot", "new", "top", "rising")
+_TRUE = {"1", "true", "yes", "y", "on"}
+
+
+def _float(db: Session, key: str, default: float) -> float:
+    raw = kv.get_raw(db, key)
+    if raw is None:
+        return float(default)
+    try:
+        return float(raw)
+    except ValueError:
+        return float(default)
+
+
+def _bool(db: Session, key: str, default: bool) -> bool:
+    raw = kv.get_raw(db, key)
+    if raw is None:
+        return bool(default)
+    return raw.strip().lower() in _TRUE
+
+
+@dataclass(frozen=True)
+class ScoringConfig:
+    weight_trend: float
+    weight_sentiment: float
+    weight_future: float
+    low_mentions_threshold: int
+    penalty_low_mentions: float
+    microcap_threshold: float
+    penalty_microcap: float
+    microcap_enabled: bool
+    penalty_low_data: float
+    low_data_enabled: bool
+    quality_weighting_enabled: bool
+
+    @property
+    def weights(self) -> dict[str, float]:
+        return {"trend": self.weight_trend, "sentiment": self.weight_sentiment, "future": self.weight_future}
+
+
+def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
+    return ScoringConfig(
+        weight_trend=_float(db, KEY_WEIGHT_TREND, settings.SCORE_WEIGHT_TREND),
+        weight_sentiment=_float(db, KEY_WEIGHT_SENTIMENT, settings.SCORE_WEIGHT_SENTIMENT),
+        weight_future=_float(db, KEY_WEIGHT_FUTURE, settings.SCORE_WEIGHT_FUNDAMENTAL),
+        low_mentions_threshold=max(1, int(_float(db, KEY_LOW_MENTIONS_THRESHOLD, settings.LOW_MENTIONS_THRESHOLD))),
+        penalty_low_mentions=_float(db, KEY_PENALTY_LOW_MENTIONS, settings.PENALTY_LOW_MENTIONS),
+        microcap_threshold=_float(db, KEY_MICROCAP_THRESHOLD, settings.MICROCAP_THRESHOLD),
+        penalty_microcap=_float(db, KEY_PENALTY_MICROCAP, settings.PENALTY_MICROCAP),
+        microcap_enabled=_bool(db, KEY_MICROCAP_ENABLED, settings.MICROCAP_PENALTY_ENABLED),
+        penalty_low_data=_float(db, KEY_PENALTY_LOW_DATA, settings.PENALTY_LOW_DATA),
+        low_data_enabled=_bool(db, KEY_LOW_DATA_ENABLED, settings.LOW_DATA_PENALTY_ENABLED),
+        quality_weighting_enabled=_bool(db, KEY_QUALITY_WEIGHTING, True),
+    )
+
+
+def save_scoring_weights(db: Session, trend: float, sentiment: float, future: float) -> None:
+    for key, value in ((KEY_WEIGHT_TREND, trend), (KEY_WEIGHT_SENTIMENT, sentiment), (KEY_WEIGHT_FUTURE, future)):
+        if value < 0:
+            raise ValueError(_("Weights cannot be negative"))
+        kv.set_raw(db, key, str(float(value)))
+
+
+def save_microcap_threshold(db: Session, value: float) -> None:
+    if value < 0:
+        raise ValueError(_("The microcap threshold cannot be negative"))
+    kv.set_raw(db, KEY_MICROCAP_THRESHOLD, str(float(value)))
+
+
+def parse_sorts(value: str | list | None) -> list[str]:
+    if value is None:
+        return []
+    items = value if isinstance(value, list) else str(value).split(",")
+    sorts: list[str] = []
+    for item in items:
+        name = str(item).strip().lower()
+        if name in VALID_SORTS and name not in sorts:
+            sorts.append(name)
+    return sorts
+
+
+def get_reddit_sorts(db: Session, settings: Settings) -> list[str]:
+    stored = kv.get_json(db, KEY_REDDIT_SORTS)
+    if stored is None:
+        stored = kv.get_raw(db, KEY_REDDIT_SORTS)
+    return parse_sorts(stored) or parse_sorts(settings.REDDIT_LISTING) or ["hot"]
+
+
+def save_reddit_sorts(db: Session, sorts: list[str]) -> None:
+    clean = parse_sorts(sorts)
+    if not clean:
+        raise ValueError(_("Valid sorts: %(sorts)s", sorts=", ".join(VALID_SORTS)))
+    kv.set_raw(db, KEY_REDDIT_SORTS, ",".join(clean))
+
+
+# ── Subreddits (tabela subreddit_configs) ────────────────────────────────────
+
+def ensure_subreddits_seeded(db: Session, settings: Settings) -> None:
+    """Adaugă în subreddit_configs subreddit-urile din SUBREDDITS (.env) care lipsesc.
+
+    Cele existente nu se modifică — dacă le-ai dezactivat din UI, rămân dezactivate.
+    """
+    existing = {c.subreddit.lower() for c in db.execute(select(SubredditConfig)).scalars().all()}
+    for name in settings.subreddits_list:
+        if name.lower() not in existing:
+            db.add(SubredditConfig(subreddit=name, enabled=True, weight=1.0))
+            existing.add(name.lower())
+
+
+def list_subreddits(db: Session) -> list[SubredditConfig]:
+    return list(db.execute(select(SubredditConfig).order_by(SubredditConfig.subreddit)).scalars().all())
+
+
+def get_active_subreddits(db: Session, settings: Settings) -> list[str]:
+    ensure_subreddits_seeded(db, settings)
+    db.flush()
+    active = [c.subreddit for c in list_subreddits(db) if c.enabled]
+    # Deduplicare case-insensitive (ex. valueinvesting / ValueInvesting)
+    seen: set[str] = set()
+    result: list[str] = []
+    for name in active:
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            result.append(name)
+    return result
+
+
+def save_subreddits(db: Session, items: list[dict]) -> None:
+    """Sincronizează subreddit_configs cu lista din UI; cele lipsă devin disabled."""
+    existing = {c.subreddit.lower(): c for c in list_subreddits(db)}
+    incoming: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(_("Each subreddit must be a JSON object"))
+        name = str(item.get("subreddit", "")).strip().removeprefix("r/")
+        if not name:
+            continue
+        key = name.lower()
+        if key in incoming:
+            continue
+        incoming.add(key)
+        enabled = bool(item.get("enabled", True))
+        weight = float(item.get("weight", 1.0))
+        if key in existing:
+            existing[key].enabled = enabled
+            existing[key].weight = weight
+        else:
+            db.add(SubredditConfig(subreddit=name, enabled=enabled, weight=weight))
+    for key, obj in existing.items():
+        if key not in incoming:
+            obj.enabled = False
+
+
+def get_reddit_mode(db: Session, settings: Settings) -> str:
+    """The Reddit source: the one chosen on /settings, otherwise REDDIT_MODE from .env (auto = OAuth or Arctic Shift).
+    OAuth without credentials falls back to Arctic Shift."""
+    chosen = (kv.get_raw(db, KEY_REDDIT_MODE) or "").strip().lower()
+    if chosen not in REDDIT_MODES:
+        return settings.effective_reddit_mode
+    if chosen == "oauth" and not settings.reddit_oauth_configured:
+        return "arctic"
+    return chosen
+
+
+def save_reddit_mode(db: Session, mode: str) -> None:
+    mode = (mode or "").strip().lower()
+    if mode not in REDDIT_MODES:
+        raise ValueError(_("Unknown Reddit source"))
+    kv.set_raw(db, KEY_REDDIT_MODE, mode)
+    db.flush()

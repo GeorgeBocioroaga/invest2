@@ -8,8 +8,8 @@
 >
   <input type="hidden" name="symbol" value="{{ symbol }}">
   {% if in_watchlist %}
-    <button class="btn ghost" type="submit">Remove</button>
+    <button class="btn ghost" type="submit">{{ _("Remove") }}</button>
   {% else %}
-    <button class="btn" type="submit">Add</button>
+    <button class="btn" type="submit">{{ _("Add") }}</button>
   {% endif %}
 </form>

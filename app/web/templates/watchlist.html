@@ -3,16 +3,16 @@
 {% block content %}
 <section class="section">
   <div class="section-header">
-    <h2>Watchlist</h2>
-    <div class="section-sub">Tickere urmarite</div>
+    <h2>{{ _("Watchlist") }}</h2>
+    <div class="section-sub">{{ _("Tracked tickers") }}</div>
   </div>
 
   <div class="card">
     <form class="inline-form" method="post" action="/watchlist">
       <input type="hidden" name="action" value="add">
-      <input type="text" name="symbol" placeholder="Symbol" required>
-      <input type="text" name="notes" placeholder="Notes">
-      <button class="btn" type="submit">Add</button>
+      <input type="text" name="symbol" placeholder="{{ _('Symbol') }}" required>
+      <input type="text" name="notes" placeholder="{{ _('Notes') }}">
+      <button class="btn" type="submit">{{ _("Add") }}</button>
     </form>
   </div>
 
@@ -21,28 +21,28 @@
       <table class="table">
         <thead>
           <tr>
-            <th>Symbol</th>
-            <th>Notes</th>
-            <th>Actions</th>
+            <th>{{ _("Symbol") }}</th>
+            <th>{{ _("Notes") }}</th>
+            <th>{{ _("Actions") }}</th>
           </tr>
         </thead>
         <tbody>
           {% for item in items %}
           <tr>
-            <td class="mono"><a href="/ticker/{{ item.symbol }}">{{ item.symbol }}</a></td>
+            <td class="mono"><a href="/ticker/{{ item.symbol }}">{{ item.symbol }}</a> <a class="muted an-link" href="/analiza/{{ item.symbol }}" title="{{ _('Company analysis') }}">↗</a></td>
             <td>
               <form method="post" action="/watchlist" class="inline-form">
                 <input type="hidden" name="symbol" value="{{ item.symbol }}">
                 <input type="hidden" name="action" value="update">
-                <input type="text" name="notes" value="{{ item.notes or '' }}" placeholder="Notes">
-                <button class="btn ghost" type="submit">Update</button>
+                <input type="text" name="notes" value="{{ item.notes or '' }}" placeholder="{{ _('Notes') }}">
+                <button class="btn ghost" type="submit">{{ _("Update") }}</button>
               </form>
             </td>
             <td>
               <form method="post" action="/watchlist" class="inline-form">
                 <input type="hidden" name="symbol" value="{{ item.symbol }}">
                 <input type="hidden" name="action" value="remove">
-                <button class="btn ghost" type="submit">Remove</button>
+                <button class="btn ghost" type="submit">{{ _("Remove") }}</button>
               </form>
             </td>
           </tr>
@@ -50,7 +50,7 @@
         </tbody>
       </table>
     {% else %}
-      <div class="empty">Nu exista tickere in watchlist.</div>
+      <div class="empty">{{ _("No tickers in the watchlist.") }}</div>
     {% endif %}
   </div>
 </section>

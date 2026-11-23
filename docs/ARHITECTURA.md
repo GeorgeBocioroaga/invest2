@@ -1,0 +1,392 @@
+# Invest2: arhitectura
+
+> **Versiunea 3** (2026-11-22). Descrie aplicația așa cum e acum și direcția propusă.
+> Versiunea 3: T1, T3, T6, T9, T10, T12 și T16 sunt implementate (marcate ✅ în §9); §2, §5 și §9.1 descriu codul actual.
+> Versiunea 2 adaugă în §6.3, §8 și §9 concluziile din [cercetarea despre aplicații similare](<../reports/Metode folosite de aplicații similare.md>),
+> marcate *(v2)*.
+>
+> - Cerințele (ID-urile ING-, ANL-, Q- etc.) sunt în [CERINTE.md](CERINTE.md).
+> - Formulele și regulile de detaliu sunt în [DESPRE_APLICATIE.md](../DESPRE_APLICATIE.md).
+
+---
+
+## 1. Context
+
+```
+Tu ──► browser ──► Invest2 (uvicorn, 127.0.0.1:8000) ──► data/app.db (SQLite, WAL)
+                        │
+                        ├──► LM Studio (localhost:1234, pornit de tine)  raport local, unelte de căutare
+                        ├──► Reddit (RSS sau OAuth)                      postări, comentarii
+                        ├──► Yahoo Finance (yfinance)                    prețuri, fundamentale, estimări, analiști
+                        ├──► SEC EDGAR                                   situații XBRL, 8-K, Form 4
+                        ├──► Google News / Yahoo RSS                     știri
+                        ├──► Gemini API (+ Google Search)                cercetare, raport, rezumate Reddit
+                        └──► ddgs + paginile citite (trafilatura)        cercetarea modelului local
+```
+
+| Sistem extern | Cine îl folosește | Limită | Dacă lipsește |
+|---|---|---|---|
+| Reddit | ingestie | RSS: ~10 cereri/min | Nu apar mențiuni noi; paginile arată datele vechi. |
+| yfinance | validare tickere, fundamentale, backtest, analiză | Neoficial; limite nedocumentate | <ul><li>Clasament fără Future Score.</li><li>Analiza nu pornește, pentru că datele de piață sunt obligatorii.</li></ul> |
+| SEC EDGAR | analiză: situații financiare, 8-K, Form 4 | 10 cereri/s (aplicația folosește 5); cere email de contact | <ul><li>Rezervă din Yahoo.</li><li>Raportul nu are sursa [S1].</li></ul> |
+| Gemini | cercetarea de estimări, raport, rezumate | ~20 cereri/zi (plan gratuit) | <ul><li>Raportul e scris local.</li><li>Graficele nu au consens istoric.</li></ul> |
+| LM Studio | raport local, cercetare web | un singur GPU | Raportul îl scrie Gemini. |
+| ddgs / trafilatura | cercetarea web a modelului local | multe site-uri refuză cererile | Raportul se scrie fără note web. |
+
+## 2. Cum rulează (un singur proces)
+
+```
+uvicorn (un proces Python)
+├── FastAPI: rutele sunt sincrone și rulează în thread pool-ul AnyIO
+│     └── POST /api/analiza/<X> ──► rând în analysis_runs (queued) ──► răspuns imediat; pagina citește /run la 3 s
+├── analysis/runs.py: un fir daemon „analysis-runs” execută generările pe rând
+│     └── generate_analysis(progress=RunContext)
+│            ├── fir daemon: Form 4 de la SEC, în paralel cu restul datelor de piață și SEC
+│            └── fire daemon: cercetarea Gemini ∥ consensul de venituri ∥ write_report
+│                             (write_report = cercetarea web locală, apoi raportul, ambele în flux de la LM Studio)
+├── APScheduler (BackgroundScheduler, 1 worker): reddit · ranking · fundamentals · earnings · backtest
+├── LanguageMiddleware (ASGI): cookie-ul `lang` → contextvar, valabil pe toată cererea
+└── cache-uri în memorie: yfinance 1h, Form 4, catalogul de traduceri
+```
+
+Consecințe:
+
+- **SQLite are un singur writer.** Scheduler-ul are un singur worker. Analiza scrie o singură dată, la final, cu reîncercare
+  (`_save_with_retry`).
+- **Blocări:**
+  - Joburile au două blocări pe grup: un `threading.Lock` în proces și un lock în `settings_kv` cu durată limitată. Al doilea
+    protejează și când rulezi din CLI în timp ce serverul e pornit.
+  - Analiza are un lock pe simbol, doar în memorie.
+- **Raportul nu depinde de cercetarea Gemini.** Cercetarea alimentează doar graficele (consens istoric, KPI de sector) și
+  punctele de profil. De aceea rulează în paralel cu raportul.
+- **Generarea lungă rulează în fundal** (T1, rezolvat): progresul pe etape stă în memorie și în `analysis_runs`,
+  anularea închide fluxul către LM Studio, iar o repornire lasă generarea „interrupted”, de reluat. Firele sunt
+  daemon, deci o generare nu întârzie oprirea aplicației.
+
+## 3. Cele două subsisteme
+
+| | A. Semnal (în loturi, programat) | B. Analiza unei companii (la cerere) |
+|---|---|---|
+| Declanșare | scheduler, CLI, `/admin/status` | butonul „Generează” |
+| Intrări | Reddit, yfinance | yfinance, SEC, RSS, Gemini, LM Studio, web |
+| Ieșire | `score_snapshots`, `signal_outcomes` | un rând în `company_analyses` (payload JSON) |
+| Durată | secunde–minute pe job | ~1 min (Gemini) până la 60+ min (local cu web) |
+| Cod | `app/services/*.py` | `app/services/analysis/*` |
+| Pagini | `/`, `/ticker`, `/watchlist`, `/calendar`, `/performance` | `/analiza` |
+
+Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18n, `gemini_client`,
+`finance_provider.fetch_price_history`. Nu își folosesc datele una alteia:
+
+- analiza nu citește mențiunile și scorurile Reddit (ANL-17);
+- dashboard-ul nu știe ce companii au analiză (UI-05).
+
+### 3.1 Fluxul A: semnal
+
+```
+[reddit, 30 min]   reddit_ingest ──► reddit_client (OAuth) | reddit_rss (RSS)
+                        ▼ social_posts, social_comments
+                   ticker_extractor ──► ticker_validator (yfinance, cache în tabela tickers)
+                   sentiment (VADER + FinTwitBERT, pe frazele cu tickerul)
+                        ▼ ticker_mentions
+                   aggregations ──► ticker_daily_aggs
+[ranking, 60 min]  finance_provider (cache: 1h în memorie, 24h în DB) ──► fundamentals_snapshots
+                   future_scoring + reddit_scoring ──► ranking ──► score_snapshots (+ explanation_json)
+[backtest, zilnic] capture_signals ──► signal_outcomes ──► update_outcomes (+7 / +30 zile vs. SPY)
+[pagini]           web/queries.py (doar DB) ──► dashboard, ticker, movers, performance
+```
+
+### 3.2 Fluxul B: `generate_analysis`
+
+| Etapă | Module | Durată tipică | Dacă eșuează |
+|---|---|---|---|
+| 1. Date de piață și SEC, una după alta (Form 4 în paralel) | `market_data` (inclusiv competitorii), `sec_edgar`, `news`, `insiders`, `holders`, `analysts`, `financial_health` | 10–30 s | Secțiunea lipsește și pagina spune de ce. Fără date de piață (`fetch_market_data`), analiza se oprește. |
+| 2. Indicatori, profil de sector, comunicatul 8-K | `builder.assemble_indicators`, `sectors.resolve_playbook`, `earnings_release` | câteva secunde | Se folosește profilul „general”; raportul nu are sursa [S1]. |
+| 3. Date verificate (doar yfinance + SEC) | `report.build_verified_data`, `report.english_keys` | instant | Nu e cazul. |
+| 4a. Cercetarea Gemini: estimări istorice, KPI de sector, profil | `research` | ~1 min; refolosită ≤ 30 de zile | Graficele rămân fără consens istoric. |
+| 4b. Cercetare web locală (opțională), în paralel cu 4a | `web_research`, `web_search`, `local_llm` | 5–15 min, plus gândirea | Raportul se scrie fără ea; motivul se salvează. |
+| 4c. Raport, după 4b | `report.run_report_local` sau `report.run_report` (Gemini) | <ul><li>local: 6–60+ min;</li><li>Gemini: ~1 min.</li></ul> | <ul><li>Pe `auto`: dacă localul eșuează, scrie Gemini.</li><li>Eroarea se salvează.</li><li>Pagina arată raportul anterior (≤ 30 de zile).</li></ul> |
+| 5. Normalizare | `report.normalize_report` | instant | Nu e cazul. Pasul face trei lucruri: <ul><li>cheile englezești → chei interne;</li><li>calificativele → forma canonică;</li><li>elimină marcajele `[cite: …]`.</li></ul> |
+| 6. Salvare | `builder._save_with_retry` → `company_analyses` | instant | Se reîncearcă de 3 ori. |
+| La afișare | `routes/analysis._report_view`, `verify.annotate` | < 1 s | Nu e cazul. Cifrele se colorează verde / albastru / roșu. |
+
+## 4. Straturi și module
+
+| Strat | Module | Are voie să importe |
+|---|---|---|
+| web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `templates/`, `static/` | servicii, db, core |
+| tasks | `tasks/jobs.py`, `tasks/scheduler.py` | servicii, db, core |
+| domeniu A | `reddit_ingest`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `ranking`, `movers`, `backtest` | clienți, db, core |
+| domeniu B | `services/analysis/*` | clienți, db, core |
+| clienți externi | `reddit_client`, `reddit_rss`, `finance_provider`, `gemini_client`, `local_llm`, `web_search`, `analysis/sec_edgar` (`SecClient`) | core |
+| db | `db/models.py`, `db/session.py`, `db/kv.py` | core |
+| core | `core/config.py`, `core/i18n.py`, `core/logging.py`, `core/metrics.py` | — |
+
+**Reguli**
+1. La afișare, paginile citesc doar din DB (`web/queries.py`). Rețeaua se folosește doar din butoanele de generare și din joburi.
+2. Domeniul nu importă din `web`. Clienții nu importă din domeniu.
+3. Textul din interfață se scrie în engleză, prin `_()`. Traducerea românească stă în `app/locales/ro/*.json`.
+4. Prompturile sunt în engleză. Limba răspunsului vine din `{language}`. Cheile JSON și calificativele rămân în engleză.
+
+**Excepții:** niciuna de la 22.11. T8 a mutat parserul Google News în `rss_news.py` și `SecClient` în `sec_client.py`. Graficul de preț, prima citire a fundamentalelor și întrebarea către LM Studio le cere pagina după afișare, prin endpoint-uri JSON (`/api/ticker/{symbol}/price-history`, `/api/ticker/{symbol}/fundamentals`, `/api/analiza/local-model`). Din 23.11, la fel prețurile clasamentului (`/api/prices`, o descărcare yfinance pentru toată lista), panoul companiei selectate (`/api/dashboard/detail/{symbol}`, doar DB) și starea datelor din meniul lateral (`/api/status/summary`, doar DB).
+
+## 5. Date
+
+SQLite în `data/app.db` (8 MB). Schema e gestionată de Alembic (migrările 0001–0010); la pornire, `init_db` creează
+tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`), deci o bază veche merge și fără `alembic upgrade`.
+
+| Tabel | Subsistem | Rânduri (19.11) | Rol |
+|---|---|---|---|
+| `social_posts` / `social_comments` | A | 669 / 100 | Textul brut de pe Reddit. |
+| `tickers` | A | 477 | Cache-ul validării: valid 24h, invalid 30 de zile. |
+| `ticker_mentions` | A | 527 | Legătura dintre mențiune și ticker, cu sentiment și calitate. |
+| `ticker_daily_aggs` | A | 439 | Agregatele zilnice. |
+| `fundamentals_snapshots` | A | 1.666 | Un snapshot yfinance pe ticker pe zi. |
+| `score_snapshots` | A | 3.460 | Scorurile, cu `explanation_json`. |
+| `signal_outcomes` | A | 625 | Backtest: 429 complete, 90 parțiale, 106 în așteptare. `extra_json`: orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare. |
+| `watchlist_items` / `earnings_events` | A | 3 / 75 | Watchlist și calendar. |
+| `subreddit_configs` | A | — | Subreddit-urile active. |
+| `company_analyses` | B | 18 (4 simboluri, 1,6 MB) | Câte un payload JSON imutabil pe fiecare generare. |
+| `analysis_runs` | B | nou | Fiecare generare în fundal: stare, opțiuni, progres pe etape, eroare, analiza rezultată. |
+| `analysis_run_stages` | B | nou | Rezultatul etapelor scumpe terminate (web, cercetare Gemini, raport), refolosit la „Reia”. |
+| `settings_kv` | comun | — | Setări din UI, lock-uri, ultima rulare a joburilor. |
+
+Nu există o politică de păstrare a datelor: totul rămâne pentru totdeauna. La volumul actual nu e o problemă.
+
+### 5.1 Payload-ul unei analize
+
+Fiecare generare salvează un rând nou și nu modifică rândurile vechi. Avantajele:
+- istoricul și raportul de rezervă vin gratis;
+- cercetarea anterioară se poate refolosi;
+- fiecare raport se verifică față de datele lui.
+
+| Grup de chei | Ce conține |
+|---|---|
+| intrări | `profile`, `indicators`, `verified_data` (chei în engleză), `estimates`, `analysts`, `health`, `insiders`, `holders`, `news`, `filings` |
+| raport | `report` (normalizat), `report_raw`, `report_error`, `report_sources`, `report_provider`, `report_model`, `report_options`, `report_lang`, `sector_profile`, `earnings_release`, `web_research`, `source_numbers` |
+| cercetare | `research_raw`, `research_sources`, `research_queries`, `research_at`, `research_reused_from`, `research_error` |
+
+**Probleme**
+- **Payload-ul are versiune abia de la 22.11** (`payload_version: 2`; cele vechi n-au câmpul). Formatul vechi se
+  recunoaște după chei, prin aliasuri în `normalize_report`.
+- **Două vocabulare.** Modelul răspunde cu chei în engleză (`summary`, `catalysts`, `strengths`), dar intern ele devin chei
+  românești (`rezumat`, `catalizatori`, `puncte_forte`, `dovada`). Fiecare câmp nou trebuie mapat de două ori.
+  Vezi T4.
+
+## 6. Aspecte transversale
+
+### 6.1 Configurare
+
+Configurarea are două niveluri:
+1. `.env`, citit de `core/config.Settings` (pydantic);
+2. pentru valorile editabile din `/settings`: `services/runtime_settings`, care citește întâi din `settings_kv`, apoi din `.env`.
+   Valorile editabile sunt ponderile, pragurile, sortările Reddit și subreddit-urile.
+
+Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
+
+### 6.2 Cache-uri
+
+| Ce | Unde | Valabilitate |
+|---|---|---|
+| Fundamentale yfinance | memorie + `fundamentals_snapshots` | 1h / 24h |
+| Validarea unui ticker | `tickers` | valid 24h, invalid 30 de zile |
+| Analiza | `company_analyses` | 24h (`ANALYSIS_CACHE_HOURS`) |
+| Cercetarea Gemini | payload-ul anterior | până la următorul trimestru raportat, cel mult 30 de zile |
+| Form 4 de la SEC | memorie | până la repornire |
+| Traduceri | memorie (`lru_cache`) | până la repornire |
+| CSS / JS | `static_version`, stabilit la pornire | până la repornire |
+
+### 6.3 Integrarea AI
+
+**Furnizori**
+- `auto`: modelul din LM Studio dacă e încărcat unul, altfel Gemini. Dacă modelul local eșuează, scrie Gemini.
+- `local`: doar modelul local.
+- `gemini`: doar Gemini.
+
+**Răspuns structurat**
+- **Local:** schema JSON e impusă prin `response_format`, cu număr fix de elemente și liste închise de valori (temele
+  profilului, id-urile surselor).
+- **Gemini:** răspunsul e JSON în text, reparat local cu `json-repair`. Ultima variantă e un apel de restructurare, fără căutare.
+
+**Plase de siguranță**
+- blocul DATE VERIFICATE;
+- comparațiile calculate de aplicație;
+- liste închise de id-uri pentru surse;
+- verificarea fiecărei cifre la afișare;
+- eliminarea marcajelor `[cite: …]`.
+
+*(v2)* Direcția este „codul calculează, modelul scrie”: cifrele derivate primesc ID-uri calculate de aplicație, iar verificatorul
+tolerează rotunjirile și unitățile (ANL-18, ANL-19, T14). Lucrările din 2026 citate în cercetare ajung la aceeași regulă.
+
+**Unelte și injecții de prompt.** Uneltele modelului local doar citesc: `search_web`, `search_news`, `read_page`.
+O pagină cu instrucțiuni ascunse poate cel mult să strice textul raportului, iar verificarea cifrelor prinde o parte din asta.
+
+**Gândirea:** se reglează din `reasoning_effort`. În LM Studio, doar `none` o oprește de tot.
+
+**Limitele Gemini**
+- la limita pe minut sau la eroarea 503: așteaptă și reîncearcă;
+- la limita zilnică: se oprește cu un mesaj clar.
+
+Aplicația nu ține socoteala cererilor făcute (vezi ANL-15).
+
+### 6.4 Limbă
+
+- **Textele din cod sunt în engleză.** `app/locales/ro/*.json` conține perechi text englez → text românesc; fișierele se unesc la pornire.
+- **Limba cererii:** un middleware ASGI citește cookie-ul `lang` și o pune într-un contextvar.
+- **În șabloane** se folosesc `_()` și `_m()` (cu Markup).
+- **Etichetele românești din analizele vechi** se traduc înapoi printr-un catalog invers.
+- **Limba raportului** se fixează la generare (`report_lang`). Textele scrise de AI nu se traduc ulterior.
+
+### 6.5 Erori și funcționare parțială
+
+**Principiu:** fiecare sursă poate lipsi, iar pagina spune ce lipsește și de ce.
+
+Erorile se salvează în payload (`report_error`, `research_error`, `sec_error`, `web_research.error`) sau în `job_last:<job>`.
+`ReportError` păstrează cercetarea web când raportul eșuează.
+
+### 6.6 Observabilitate
+
+- loguri JSON (`python-json-logger`);
+- `/metrics` (Prometheus);
+- `/health`;
+- `/admin/status`: ultima rulare a fiecărui job, cu statistici sau eroarea.
+
+Pentru o generare de analiză, progresul arată durata fiecărei etape, tokenii și token/s ai modelului local (T3);
+ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de cereri Gemini.
+
+### 6.7 Teste
+
+327 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
+- yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
+- `conftest.py` oprește cercetarea web și detectarea modelului local.
+
+Rulare: `python -m pytest -q`.
+
+## 7. Securitate
+
+| Subiect | Situația | Ce trebuie schimbat dacă aplicația iese de pe `127.0.0.1` |
+|---|---|---|
+| Acces | Fără autentificare (un singur utilizator local) | Autentificare și HTTPS |
+| Formulare POST | Fără token CSRF | Token CSRF sau verificarea `Origin` |
+| Proxy | `ProxyHeadersMiddleware(trusted_hosts="*")`, pus pentru Docker | Doar IP-ul proxy-ului |
+| Docker | `docker-compose.yml` publică portul `8000:8000` pe toate interfețele PC-ului | `127.0.0.1:8000:8000` |
+| Redirect după schimbarea limbii | `/lang?next=` acceptă doar căi interne | — |
+| Citirea paginilor web | Adresele locale sunt refuzate, inclusiv după redirect. Adresa finală se verifică însă abia după ce redirecturile au fost urmate | Verificare la fiecare pas de redirect (cerere de mică importanță: doar GET, fără rezultat întors modelului) |
+| Secrete | Doar în `.env`; nu apar în loguri și nici în pagini | — |
+
+## 8. Decizii de arhitectură
+
+| # | Decizie | De ce | Ce costă | Revezi când |
+|---|---|---|---|---|
+| A1 | Un singur proces: FastAPI + APScheduler în același proces | Un singur utilizator; pornire cu o comandă | Un job sau o generare lungă trăiește în proces și se pierde la repornire | Când generările lungi devin obișnuite (T1) |
+| A2 | SQLite cu WAL | Zero administrare; un fișier | Un singur writer | Dacă apar mai mulți utilizatori |
+| A3 | Pagini randate pe server (Jinja2) + JS simplu, fără SPA | Simplu și fără pas de build | Pagini mari (`analysis.html`) | Doar dacă interfața devine foarte interactivă |
+| A4 | Analiza ca snapshot JSON imutabil | Istoric, rezervă, refolosirea cercetării, verificare față de datele de atunci | Fără versiune, fără interogări pe câmpuri | La T4 |
+| A5 | AI-ul primește date verificate, iar cifrele lui se verifică | AI-ul greșește cifrele și comparațiile (ex. „P/E 17,8 sub 10,3”) | Prompturi mai lungi; o cifră inventată poate coincide cu una reală | — |
+| A6 | Modelul local prin API-ul LM Studio, compatibil OpenAI; aplicația nu gestionează modelele | Schimbi modelul fără cod; GPU-ul rămâne sub controlul tău | Aplicația doar detectează ce e încărcat | — |
+| A7 | Căutare fără cheie (`ddgs` + `trafilatura`); comunicatul de rezultate direct din SEC | 0 lei; site-urile IR și agențiile blochează cererile automate | Rezultate mai slabe decât Google Search | Dacă apare o sursă gratuită mai bună |
+| A8 | Cercetarea Gemini refolosită până la următorul trimestru raportat | Consensul istoric nu se mai schimbă; economisește 2 din 3 cereri | Profilul companiei poate rămâne vechi până la 30 de zile | — |
+| A9 | i18n cu text englez ca cheie și cataloage JSON, plus limba într-un contextvar | Engleza e limba principală; un text fără traducere rămâne lizibil | Traducerea trebuie ținută la zi manual | — |
+| A10 | Profilurile de sector ca cod Python (`sectors.py`) | Testabile, versionate odată cu prompturile | O modificare cere editarea codului | Dacă vrei să le editezi din UI |
+| A11 | *(v3: implementat)* Coada de analize e un tabel propriu plus un fir, nu o bibliotecă | RQ, arq, SAQ, Dramatiq și Procrastinate cer Redis sau Postgres și un proces separat; Huey pierde sarcina în curs la o oprire bruscă; APScheduler 4 e încă pre-release; un job de 60 de minute reluat de un broker începe oricum de la zero | Recuperarea și reluarea le scriem noi (§9.1) | Dacă apar mai multe fluxuri lungi, cu multe etape. Atunci DBOS Transact (rulează în proces, pe SQLite, cu pașii salvați) |
+| A12 | *(v3: implementat)* Progresul se citește prin polling la 2–5 s, nu prin SSE sau WebSocket | Supraviețuiește reîncărcării paginii, somnului PC-ului și repornirii; nu ține conexiuni deschise | Textul nu apare token cu token; ultimele caractere ale raportului pot veni în JSON-ul de polling | Dacă vrei previzualizarea textului în timp real (FastAPI are SSE nativ din 0.135) |
+
+## 9. Probleme cunoscute și direcția propusă
+
+| # | Problemă | Cerințe | Propunere | Efort |
+|---|---|---|---|---|
+| T1 | Generarea unei analize rulează în firul cererii HTTP: fără progres, fără anulare, pierdută la repornire | ANL-13, Q-06, OPS-06 | ✅ Job de analiză pe server, cu starea și rezultatul fiecărei etape salvate (§9.1) | M |
+| T2 | Nimic comis din 2026-11-12: peste 110 fișiere modificate sau noi față de commit-ul de bază `d5d3553` | — | Commit-uri pe teme: refactorizare, analiză, profiluri de sector, cercetare web, i18n, documentație | S |
+| T3 | O singură limită de timp pentru modelul local; nu se vede unde se duce timpul | ANL-14, D1 | ✅ Buget pe etape; răspuns în flux (streaming) de la LM Studio, cu token/s și etapa curentă salvate în progres. *(v2)* Streaming-ul e o condiție pentru anularea din T1: un apel fără flux nu poate fi oprit curat | M |
+| T4 | Payload fără versiune; două vocabulare pentru chei | Q-10 | `payload_version: 2` cu chei interne în engleză, plus un singur adaptor care citește payload-urile vechi | M |
+| T5 | Module mari: `report.py` (826 de linii), `builder.py` (742), `analysis.html` (790) | Q-10 | (22.11, a doua tură) `pipeline.py` (opțiuni, fire de execuție, contextul cercetării), `evaluation.py`, `page_excerpt.py`, `health_scores.py`. ✅ (22.11) builder → `indicators.py`, `store.py`; report → `verified_data.py`, `report_normalize.py`; șablonul → `partials/analysis/*`. Împărțire fără schimbare de comportament (§9.2) | M |
+| T6 | Cererile Gemini nu sunt numărate | ANL-15 | ✅ Contor zilnic în `settings_kv` (ziua după ora Pacificului), afișat în `/admin/status` și în bara de generare; oprire înainte de apel când s-a atins limita | S |
+| T7 | Aplicația nu rulează continuu, deci datele au goluri | OPS-05, D4, SCR-06 | ◐ scriptul `scripts/install_autostart.ps1` există (nu e instalat). Sarcină în Task Scheduler la logare; goluri afișate pe dashboard | S |
+| T8 | Excepțiile de strat de la §4 | — | ✅ (22.11) `rss_news.py` (Google News / Yahoo RSS) și `sec_client.py` în stratul de clienți. Parserul Google News mutat în `web_search`; `SecClient` mutat lângă ceilalți clienți | S |
+| T9 | Fără backup automat | OPS-04 | ✅ Job zilnic: `VACUUM INTO data/backups/app_<data>.db`, păstrează ultimele 7 | S |
+| T10 | Evaluarea scorului nu spune cât de sigură e și pune toate datele de captură la un loc | SCR-05, SCR-06 | ✅ *(v2)* Corelație pe fiecare dată, apoi medie și statistică t; perioade nesuprapuse (sau erori Newey-West); orizonturi +1…+30 de zile; control pentru randamentul anterior; prag pe perioade independente, nu pe zile | S |
+| T11 | Cele două subsisteme nu se leagă | ANL-17, UI-05 | ✅ (22.11) Semnalul Reddit afișat în analiză; linkuri spre analiză din dashboard și din watchlist | S |
+| T12 | *(v2)* Clasamentul recompensează trendul Reddit, pe care studiile îl asociază cu scăderi pe 1–20 de zile | SCR-07, D3 | ✅ Imediat, fără cod: ponderea trendului la 0 din `/settings`. Apoi avertismentul „hype risk” | S |
+| T13 | *(v2)* RSS dă puține date, iar OAuth cere aprobarea Reddit | ING-02, ING-05, ING-06, D2 | ◐ (22.11) client ApeWisdom (`apewisdom.py`), capturi zilnice în `reddit_attention` (migrarea 0009), jobul `apewisdom`, candidați și trend din ApeWisdom (`reddit_attention.py`). Arctic Shift lipsește. Client ApeWisdom (după verificarea termenilor); import Arctic Shift pentru backtestul istoric | M |
+| T14 | *(v2)* Cifrele derivate le scrie modelul, iar verificatorul cere potrivire exactă | ANL-18, ANL-19, ANL-20, Q-01 | ◐ (22.11) cifrele cu ID (`facts.py`, `{F…}` în prompt și în raport) și repararea țintită (`repair.py`); netestate încă pe un model real. ◐ (22.11) setul de regresie: 10 tickere, `app/services/analysis/quality.py`, `python -m app.cli quality` și tabelul din `/admin/status`. ◐ verificatorul acceptă procentele calculabile și pragurile standard (v3); ID-urile pentru cifre, repararea țintită și setul de regresie lipsesc. ID-uri pentru toate cifrele calculate; verificator cu toleranțe; reparare țintită; set de regresie de ~10 tickere | M |
+| T15 | *(v2)* Contextul mare face raportul local lent | ANL-21, D1 | ◐ (22.11) cache de pagini pe disc (`page_cache.py`, `data/cache/pages`, 7 zile), cel mult 10 știri fără duplicate de poveste. ◐ (22.11) paragrafele relevante din paginile citite (`relevant_excerpt`). Fragmente relevante din pagini, cache de pagini, știri limitate, raport pe secțiuni | M |
+| T16 | *(v2)* Simbolurile ambigue și ETF-urile de indice intră în clasament | TKR-04, SCR-08 | ✅ $cashtag obligatoriu pentru simbolurile ambigue; SPY și ETF-urile de indice scoase; mențiuni anormale | S |
+
+### 9.1 Ținta pentru generarea analizei (T1)
+
+*(v3: implementată în `app/services/analysis/runs.py`, `progress.py` și `local_llm._chat_stream`. Diferențe față de
+schiță: „Reia” repune în coadă aceeași rulare, nu una nouă; etapa de colectare nu se salvează, ci se reface, în ~15 s;
+anularea în timpul procesării promptului e verificată pe un socket local, iar cu LM Studio real rămâne de confirmat.)*
+*(v2: completată după cercetare.)* Tiparul e cel din LibreChat și Open WebUI: generarea trăiește pe server, independent de
+conexiunea browserului, iar oprirea trece printr-un endpoint separat.
+
+```
+POST /api/analiza/<X>?provider=…   ──► rând nou în analysis_runs (status = queued) ──► răspuns imediat {run_id}
+                                            │
+coada de analize (1 fir: GPU-ul e unul singur)
+   preluare: UPDATE analysis_runs SET status='running' WHERE id=? AND status='queued'
+   etape: market → research ∥ web → report → save
+   după fiecare etapă: rezultatul în run_stages; progress_json = {stage, started_at, elapsed_s, detail, tokens_per_s}
+   cercetarea web: fiecare apel de unealtă salvat imediat; raportul: textul parțial salvat la 30–60 s
+   toate apelurile către LM Studio în flux (stream=True)
+   steagul de anulare (threading.Event): verificat între etape, înaintea fiecărei unelte și la fiecare fragment primit
+                                            │
+GET  /api/analiza/<X>/run          ──► {status, stage, elapsed_s, error, preview} (pagina îl citește la 2–5 s)
+POST /api/analiza/<X>/run/cancel   ──► status = cancelling; închide fluxul către LM Studio
+POST /api/analiza/<X>/run/resume   ──► rulează din nou doar etapele fără rezultat în run_stages
+la pornire:  running → interrupted (cu buton de Reluare);  queued → repus automat în coadă
+la oprire:   setează anularea, marchează running → interrupted, nu așteaptă firul
+```
+
+Statusuri: `queued`, `running`, `cancelling`, `cancelled`, `done`, `done_partial`, `failed`, `interrupted`.
+
+Decizii pentru această țintă:
+
+- **Tabel nou `analysis_runs`** (migrarea 0007) în loc de coloane noi în `company_analyses`. `company_analyses` rămâne doar
+  cu snapshot-uri terminate, iar `analysis_runs` ține istoricul încercărilor: durata, eroarea, cine a scris raportul.
+- **Fără Celery sau Redis.** Un `ThreadPoolExecutor(max_workers=1)` în proces e suficient pentru un singur utilizator. Starea stă
+  în DB, deci o repornire o lasă vizibilă.
+- **O singură coadă.** O generare cu Gemini poate aștepta după una locală. E acceptabil, pentru că le pornești tu, pe rând.
+- **Tabel `run_stages`** *(v2)* (sau JSON pe etapă în `analysis_runs`): rezultatul fiecărei etape terminate. Reluarea sare
+  peste ele, iar o etapă întreruptă se reia de la început. Așa lucrează și checkpoint-urile LangGraph, pașii DBOS și fișierele
+  de etapă din STORM.
+- **Streaming obligatoriu** *(v2)*. Firele Python nu pot fi oprite din afară, iar un apel fără flux de 20 de minute nu poate fi
+  întrerupt. Utilizatorii LM Studio raportează că serverul oprește generarea când clientul închide fluxul („Client disconnected.
+  Stopping generation…”), dar comportamentul nu e documentat oficial. **De testat o dată local**, inclusiv în timpul procesării
+  promptului, înainte de primul token.
+- **Trei niveluri de timp** *(v2)*. Timeout-urile httpx sunt pe operație, deci un flux care curge constant nu atinge niciodată o
+  limită totală:
+  1. timeout de citire, ca detector de blocaj (generos pentru primul token, pentru că procesarea promptului durează minute);
+  2. termen pe etapă (D1), verificat în bucle;
+  3. termen global pe rulare.
+- **Expirarea bugetului nu e o eroare** *(v2)*. Cercetarea se oprește cu `research_truncated=true`, iar raportul se scrie cu ce
+  s-a strâns. Un raport expirat se salvează ca `done_partial`; `max_tokens` se poate deriva din timpul rămas și din viteza măsurată.
+- **Oprire curată** *(v2)*. `ThreadPoolExecutor` își așteaptă firele la ieșirea interpretorului, deci fără un handler de shutdown
+  Ctrl+C sau `--reload` ar bloca aplicația până se termină generarea. Handler-ul de shutdown din FastAPI setează anularea și
+  marchează rularea „întreruptă”. Un singur worker uvicorn.
+- **SQLite** *(v2)*. Preluarea, anularea și recuperarea se fac printr-un singur `UPDATE ... WHERE status = ...` sau cu
+  `BEGIN IMMEDIATE`, pentru că SQLite ignoră `busy_timeout` când o tranzacție de citire devine de scriere. `busy_timeout` de
+  15–30 s. Sesiunile DB sunt scurte și nu rămân deschise peste un apel LLM.
+
+### 9.2 Împărțirea modulelor (T5)
+
+*(v3: făcut pe 22.11, fără nicio schimbare de test; paginile randate sunt identice înainte și după.)*
+
+| Înainte | Acum |
+|---|---|
+| `analysis/report.py` (843) | `report.py` (369: prompturi, secțiunile de surse, scheme, apelurile local / Gemini), `verified_data.py` (332: blocul DATE VERIFICATE), `report_normalize.py` (197: aliasuri, calificative, citări) |
+| `analysis/builder.py` (866) | `builder.py` (515: `generate_analysis`, `write_report`, opțiuni), `indicators.py` (291: realizat vs. estimat), `store.py` (cache, raportul anterior, refolosirea cercetării, salvarea) |
+| `templates/analysis.html` (957) | `analysis.html` (330) + `partials/analysis/controls.html`, `report_top.html`, `market_data.html`, `script.html` |
+
+Apelurile către modele (`run_report`, `run_report_local`) și `get_or_create_analysis` au rămas în modulele vechi,
+pentru că testele le înlocuiesc acolo. Modulele vechi re-exportă numele mutate, deci importurile existente merg.
+
+### 9.3 Ordinea propusă
+
+| Etapă | Ce | De ce în ordinea asta |
+|---|---|---|
+| 0 | T2: commit-uri pe teme (doar cu acordul tău). `.env`: ponderile Reddit la valorile noi (T12) | Lucrul din ultimele 10 zile nu are încă un punct de revenire. |
+| 1 | ✅ T1 + T3 + T6 (22.11) | Generarea în fundal, bugetele de timp, anularea, contorul Gemini. |
+| 2 | ✅ T10, T9, T12, T16, ANL-16 (22.11); rămân T13 (după D2) și T7 (D4) | Evaluarea semnalului e corectă; lipsesc datele: sursa Reddit și rularea continuă. |
+| 3 | T4 + T5, apoi restul din T14 + T15 | Refactorizarea întâi, ca ID-urile cifrelor (T14) să intre direct în noul format de payload (T4). |
+| 3b | ✅ T5, T8, T11 (22.11) | Împărțirea modulelor, straturile, legătura dintre subsisteme. |
+| 4 | T4, restul din T14 + T15, T7 (după D4), T13 (după D2) | Formatul payload-ului, cifrele cu ID-uri, contextul mic; datele Reddit. |

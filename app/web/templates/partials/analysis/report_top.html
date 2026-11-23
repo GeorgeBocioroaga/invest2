@@ -1,0 +1,83 @@
+{# Analysis page: verdict, summary, figure check, who wrote the report, and what changed since the previous one. #}
+    {% if report %}
+    <div class="card an-report-top" id="raport">
+      {% if report_fallback %}
+      <div class="an-fallback">{{ _("Previous report, generated on %(when)s (%(ago)s), with the data from that time. The charts and tables below are from the new analysis.", when=report_fallback.when, ago=report_fallback.ago) }}</div>
+      {% endif %}
+      <div class="an-verdict">
+        {% set labels = {'evaluare': _('Valuation'), 'momentum': _('Momentum'), 'incredere': _('Confidence in the data')} %}
+        {% for axis in ['evaluare', 'momentum', 'incredere'] %}
+          {% set v = report.verdict[axis] %}
+          <div class="an-verdict-item lvl-{{ v.level if v.level is not none else 'x' }}">
+            <span class="muted">{{ labels[axis] }}</span>
+            <strong>{{ _(v.rating) }}{% if v.inferred %} <span class="muted" title="{{ _('Gemini did not give the rating explicitly; it is inferred from the reasoning') }}">{{ _("(inferred)") }}</span>{% endif %}</strong>
+            <span class="an-verdict-why">{{ v.motiv }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      {% if report.rezumat %}<p class="an-rezumat">{{ report.rezumat }}</p>{% endif %}
+      <div class="an-check">
+        {% if report_fallback %}{{ _("Automatic check of the figures against the yfinance/SEC data from %(when)s:", when=report_fallback.when) }}{% else %}{{ _("Automatic check of the figures against the yfinance/SEC data:") }}{% endif %}
+        <span class="num-ok">{{ _("%(count)s verified", count=report.check.ok) }}</span>
+        {% if report.check.calc %}<span class="num-calc">{{ _("%(count)s computed from the data", count=report.check.calc) }}</span>{% endif %}
+        {% if report.check.src %}<span class="num-src">{{ _("%(count)s from sources", count=report.check.src) }}</span>{% endif %}
+        {% if report.check.flag %}<span class="num-flag">{{ _("%(count)s unverified", count=report.check.flag) }}</span>{% endif %}
+        <span class="muted">{{ _("· green = in the yfinance/SEC data · green, dashed = a percentage computable from two verified values · blue = in the text of the sources read (SEC release, web pages, news) · red = not found (calculation not shown or made up)") }}</span>
+      </div>
+      {% if repair and repair.tried %}
+      <details class="muted an-repair">
+        <summary>{% if repair.error %}{{ _("The repair of the sentences with unverified figures failed (%(error)s).", error=repair.error) }}{% else %}{{ _("Repair: %(fixed)s of %(tried)s sentences with unverified figures were rewritten by the model and checked again.", fixed=repair.fixed, tried=repair.tried) }}{% endif %}</summary>
+        {% for c in repair.changes %}<div class="an-repair-item"><del>{{ c.before }}</del><br>{{ c.after }}</div>{% endfor %}
+      </details>
+      {% endif %}
+      {% if report_by %}
+      <div class="muted an-note">{% if report_by.provider == 'local' %}{{ _m("Written locally by %(model)s (LM Studio)%(research)s, from the verified data%(release)s and the RSS news — no Gemini tokens.",
+          model=report_by.model,
+          research=_m(", after %(count)s searches of its own on the web (<a href=\"#cercetare\">see the research</a>)", count=web.calls or 0) if web and not web.error else '',
+          release=_(", the SEC earnings release") if release else '') }}{% elif release %}{{ _("Written by Gemini (%(model)s) with Google Search and the SEC earnings release.", model=report_by.model) }}{% else %}{{ _("Written by Gemini (%(model)s) with Google Search.", model=report_by.model) }}{% endif %}
+        {% if sector_profile %}{% if sector_profile.auto %}{{ _("Sector profile: %(label)s (chosen automatically).", label=_(sector_profile.label)) }}{% else %}{{ _("Sector profile: %(label)s.", label=_(sector_profile.label)) }}{% endif %}{% endif %}</div>
+      {% endif %}
+      {% if web and web.error %}<div class="notice error">{{ _("The web research failed (%(error)s); the report was written without it.", error=web.error) }}</div>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if changes %}
+    <details class="card an-changes" {% if not changes.empty %}open{% endif %}>
+      <summary class="card-title">{{ _("What changed since the previous report (%(when)s)", when=changes_when) }}{% if changes.empty %} — {{ _("nothing notable") }}{% endif %}</summary>
+      {% set axis_labels = {'evaluare': _('Valuation'), 'momentum': _('Momentum'), 'incredere': _('Confidence in the data')} %}
+      <div class="an-changes-grid">
+        <div>
+          <h4>{{ _("Verdict") }}</h4>
+          <ul>
+          {% for v in changes.verdict %}
+            <li>{{ axis_labels[v.axis] }}: {% if v.changed %}<span class="muted">{{ _(v.old) if v.old else '—' }}</span> → <strong>{{ _(v.new) if v.new else '—' }}</strong>{% else %}{{ _(v.new) if v.new else '—' }} <span class="muted">({{ _("unchanged") }})</span>{% endif %}</li>
+          {% endfor %}
+          </ul>
+          {% if changes.metrics %}
+          <h4>{{ _("Figures") }}</h4>
+          <ul>
+          {% for m in changes.metrics %}
+            <li>{{ _(m.label, period=m.period) if m.period else _(m.label) }}:
+              {% if m.unit == 'text' %}{{ m.old|replace('_', ' ') }} → <strong>{{ m.new|replace('_', ' ') }}</strong>
+              {% elif m.unit == 'ratio' %}{{ '%.1f'|format(m.old) }} → <strong>{{ '%.1f'|format(m.new) }}</strong>
+              {% elif m.unit == 'count' %}{{ m.old }} → <strong>{{ m.new }}</strong>
+              {% else %}{{ fmt(m.old, m.unit) }} → <strong>{{ fmt(m.new, m.unit) }}</strong>{% endif %}
+              {% if m.change_pct is not none %}<span class="{{ 'pos' if m.change_pct > 0 else 'neg' }}">({{ '%+.1f'|format(m.change_pct) }}%)</span>{% endif %}</li>
+          {% endfor %}
+          </ul>
+          {% endif %}
+        </div>
+        <div>
+          {% if changes.new_release %}<p>{{ _("New earnings release:") }} <a href="{{ changes.new_release.url }}" target="_blank" rel="noopener">{{ changes.new_release.title or changes.new_release.filed }}</a> ({{ changes.new_release.filed }})</p>{% endif %}
+          {% if changes.insider_trades %}<p>{{ _("Insider trades on the market since then: %(buys)s buys, %(sells)s sales.", buys=changes.insider_buys, sells=changes.insider_sells) }}</p>{% endif %}
+          {% if changes.new_catalysts %}<h4>{{ _("New catalysts") }}</h4><ul>{% for c in changes.new_catalysts %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+          {% if changes.new_risks %}<h4>{{ _("New risks") }}</h4><ul>{% for r in changes.new_risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+          {% if changes.dropped_risks %}<h4>{{ _("Risks no longer mentioned") }}</h4><ul>{% for r in changes.dropped_risks %}<li class="muted">{{ r }}</li>{% endfor %}</ul>{% endif %}
+          {% if changes.previous_watch %}<h4>{{ _("What the previous report said to watch") }}</h4>
+            {% set watch_labels = {"met": _("condition met"), "not_met": _("condition not met"), "pending": _("not reported yet"), "unknown": _("not in the verified data")} %}
+            <ul class="an-watch">{% for w in changes.previous_watch %}<li><span class="chip {{ 'neutral' if w.status == 'met' else '' }}" title="{{ _('Checked by the app against the new verified data') }}">{{ watch_labels[w.status] }}{% if w.status in ('met', 'not_met') %}: {{ w.value_text }}{% endif %}</span> {{ w.indicator }} — {{ w.prag }}{% if w.cand %} <span class="muted">({{ w.cand }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      </div>
+      <p class="muted an-note">{{ _("Computed by the app from the two analyses (no AI). Catalysts and risks are matched by their wording, so a reworded item can show up as new.") }}</p>
+    </details>
+    {% endif %}

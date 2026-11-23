@@ -1,13 +1,13 @@
 <div class="overview-grid">
   <div class="card">
-    <h3>Tickere top</h3>
+    <h3>{{ _("Leading tickers") }}</h3>
     {% if tickers %}
       <table class="table">
         <thead>
           <tr>
-            <th>Symbol</th>
-            <th>Mentions</th>
-            <th>Avg sentiment</th>
+            <th>{{ _("Symbol") }}</th>
+            <th>{{ _("Mentions") }}</th>
+            <th>{{ _("Avg sentiment") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -15,27 +15,27 @@
           <tr>
             <td class="mono">{{ t.symbol }}</td>
             <td>{{ t.mentions }}</td>
-            <td>{{ '%.2f'|format(t.avg_sentiment) if t.avg_sentiment is not none else 'N/A' }}</td>
+            <td>{{ '%.2f'|format(t.avg_sentiment) if t.avg_sentiment is not none else _("N/A") }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     {% else %}
-      <div class="empty">Nu exista date inca.</div>
+      <div class="empty">{{ _("No data yet.") }}</div>
     {% endif %}
   </div>
 
   <div class="card">
-    <h3>Postari recente</h3>
+    <h3>{{ _("Recent posts") }}</h3>
     {% if posts %}
       <div class="posts">
         {% for post in posts %}
         <article class="post">
           <div class="post-meta">
             <span class="badge">r/{{ post.subreddit }}</span>
-            <span class="meta">score: {{ post.score or 0 }}</span>
-            <span class="meta">comments: {{ post.num_comments or 0 }}</span>
-            <span class="meta">{{ post.created_utc or 'N/A' }}</span>
+            <span class="meta">{{ _("score: %(score)s", score=post.score or 0) }}</span>
+            <span class="meta">{{ _("comments: %(count)s", count=post.num_comments or 0) }}</span>
+            <span class="meta">{{ post.created_utc or _("N/A") }}</span>
           </div>
           <h4 class="post-title">
             {% if post.url %}
@@ -55,7 +55,7 @@
         {% endfor %}
       </div>
     {% else %}
-      <div class="empty">Nu exista postari inca.</div>
+      <div class="empty">{{ _("No posts yet.") }}</div>
     {% endif %}
   </div>
 </div>

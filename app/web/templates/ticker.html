@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 
+{% from "partials/hype.html" import hype_title %}
+{% from "partials/attention.html" import attention_line, ape_line %}
 {% block content %}
 
 {# ═══ HERO ═══ #}
@@ -19,7 +21,14 @@
       {% if ticker and ticker.exchange %}
         <span class="tk-exchange">{{ ticker.exchange }}</span>
       {% endif %}
+      {% if explanation and explanation.hype_risk and explanation.hype_risk.flag %}
+        <span class="chip negative" title="{{ hype_title(explanation.hype_risk) }}">{{ _("hype risk") }}</span>
+      {% endif %}
+      <a class="chip neutral" href="/analiza/{{ symbol }}">{{ _("Full analysis →") }}</a>
     </div>
+    {% if fundamentals_missing %}
+      <div class="muted tk-loading" id="tk-fund-loading" data-symbol="{{ symbol }}">{{ _("Loading fundamentals from Yahoo Finance…") }}</div>
+    {% endif %}
   </div>
   <div class="tk-hero-right">
     <div class="tk-price">
@@ -30,12 +39,12 @@
     <div class="tk-change {% if fundamentals and fundamentals.price_change_pct is not none %}{% if fundamentals.price_change_pct >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
       {% if fundamentals and fundamentals.price_change_pct is not none %}
         {% if fundamentals.price_change_pct >= 0 %}▲{% else %}▼{% endif %}
-        {{ '%.2f'|format(fundamentals.price_change_pct|abs) }}% astazi
+        {{ _("%(pct)s%% today", pct='%.2f'|format(fundamentals.price_change_pct|abs)) }}
       {% endif %}
     </div>
     <div class="tk-range">
       {% if fundamentals and fundamentals.week_52_low is not none and fundamentals.week_52_high is not none %}
-        52W: ${{ '%.2f'|format(fundamentals.week_52_low) }} — ${{ '%.2f'|format(fundamentals.week_52_high) }}
+        {{ _("52W: %(low)s — %(high)s", low='$' ~ '%.2f'|format(fundamentals.week_52_low), high='$' ~ '%.2f'|format(fundamentals.week_52_high)) }}
       {% endif %}
     </div>
   </div>
@@ -44,30 +53,30 @@
 {# ═══ SCORE BAR ═══ #}
 <div class="tk-score-bar">
   <div class="tk-score-cell tk-score-total">
-    <div class="tk-sc-label">SCOR TOTAL</div>
+    <div class="tk-sc-label">{{ _("Total score") }}</div>
     <div class="tk-sc-value">{{ '%.1f'|format(snapshot.total_score or 0) if snapshot else '—' }}</div>
-    <div class="tk-sc-sub">din 100</div>
+    <div class="tk-sc-sub">{{ _("out of 100") }}</div>
   </div>
   <div class="tk-score-cell">
-    <div class="tk-sc-label">FUTURE</div>
-    <div class="tk-sc-value" style="color:{% if (snapshot.fundamental_score or 0) >= 65 %}#3ddc97{% elif (snapshot.fundamental_score or 0) >= 45 %}#ffb347{% else %}#e17055{% endif %}">
+    <div class="tk-sc-label">{{ _("Future") }}</div>
+    <div class="tk-sc-value" style="color:{% if (snapshot.fundamental_score or 0) >= 65 %}var(--ok){% elif (snapshot.fundamental_score or 0) >= 45 %}var(--warn){% else %}var(--flag){% endif %}">
       {{ '%.1f'|format(snapshot.fundamental_score or 0) if snapshot else '—' }}
     </div>
-    <div class="tk-sc-sub">potential viitor</div>
+    <div class="tk-sc-sub">{{ _("future potential") }}</div>
   </div>
   <div class="tk-score-cell">
-    <div class="tk-sc-label">REDDIT TREND</div>
+    <div class="tk-sc-label">{{ _("Reddit trend") }}</div>
     <div class="tk-sc-value">{{ '%.1f'|format(snapshot.reddit_trend_score or 0) if snapshot else '—' }}</div>
-    <div class="tk-sc-sub">buzz social</div>
+    <div class="tk-sc-sub">{{ _("social buzz") }}</div>
   </div>
   <div class="tk-score-cell">
-    <div class="tk-sc-label">SENTIMENT</div>
+    <div class="tk-sc-label">{{ _("Sentiment") }}</div>
     <div class="tk-sc-value">{{ '%.1f'|format(snapshot.reddit_sentiment_score or 0) if snapshot else '—' }}</div>
-    <div class="tk-sc-sub">ton posturi</div>
+    <div class="tk-sc-sub">{{ _("post tone") }}</div>
   </div>
   {% if snapshot %}
   <div class="tk-score-cell" style="border-left:1px solid rgba(255,255,255,0.07);">
-    <div class="tk-sc-label">ACTUALIZAT</div>
+    <div class="tk-sc-label">{{ _("Updated") }}</div>
     <div class="tk-sc-value" style="font-size:13px;font-weight:400;">{{ snapshot.as_of_ts.strftime('%d %b %H:%M') }}</div>
     <div class="tk-sc-sub">UTC</div>
   </div>
@@ -81,28 +90,28 @@
   <div class="tk-col-left">
 
     <div class="card">
-      <div class="card-title">Evolutie pret — 30 zile</div>
+      <div class="card-title">{{ _("Price history — 30 days") }}</div>
       <canvas id="price-chart" style="width:100%;height:200px;display:block;"></canvas>
     </div>
 
     <div class="card" style="margin-top:16px;">
-      <div class="card-title">Forecast analisti</div>
+      <div class="card-title">{{ _("Analyst forecast") }}</div>
       {% if forecast %}
       <div class="tk-forecast-row">
         <div class="tk-forecast-item">
-          <div class="fund-label">Target mediu</div>
+          <div class="fund-label">{{ _("Mean target") }}</div>
           <div class="fund-value pos">{% if forecast.target_mean %}${{ '%.2f'|format(forecast.target_mean) }}{% else %}—{% endif %}</div>
         </div>
         <div class="tk-forecast-item">
-          <div class="fund-label">Target min</div>
+          <div class="fund-label">{{ _("Low target") }}</div>
           <div class="fund-value">{% if forecast.target_low %}${{ '%.2f'|format(forecast.target_low) }}{% else %}—{% endif %}</div>
         </div>
         <div class="tk-forecast-item">
-          <div class="fund-label">Target max</div>
+          <div class="fund-label">{{ _("High target") }}</div>
           <div class="fund-value">{% if forecast.target_high %}${{ '%.2f'|format(forecast.target_high) }}{% else %}—{% endif %}</div>
         </div>
         <div class="tk-forecast-item">
-          <div class="fund-label">Recomandare</div>
+          <div class="fund-label">{{ _("Recommendation") }}</div>
           <div class="fund-value" style="font-size:15px;text-transform:capitalize;">
             {% if forecast.recommendation_key %}
               <span class="chip {% if forecast.recommendation_key in ['buy','strongBuy','strong_buy'] %}positive{% elif forecast.recommendation_key in ['sell','strongSell','strong_sell'] %}negative{% else %}neutral{% endif %}">
@@ -112,12 +121,12 @@
           </div>
         </div>
         <div class="tk-forecast-item">
-          <div class="fund-label">Nr. analisti</div>
+          <div class="fund-label">{{ _("Analyst count") }}</div>
           <div class="fund-value">{{ forecast.analyst_count or '—' }}</div>
         </div>
         {% if fundamentals and fundamentals.current_price and forecast.target_mean %}
         <div class="tk-forecast-item">
-          <div class="fund-label">Upside implicat</div>
+          <div class="fund-label">{{ _("Implied upside") }}</div>
           {% set up = (forecast.target_mean / fundamentals.current_price - 1) * 100 %}
           <div class="fund-value {% if up >= 0 %}pos{% else %}neg{% endif %}">
             {% if up >= 0 %}+{% endif %}{{ '%.1f'|format(up) }}%
@@ -126,15 +135,15 @@
         {% endif %}
       </div>
       {% else %}
-        <div class="empty">N/A</div>
+        <div class="empty">{{ _("N/A") }}</div>
       {% endif %}
     </div>
 
     {% if earnings %}
     <div class="card" style="margin-top:16px;">
-      <div class="card-title">Earnings urmatoare</div>
+      <div class="card-title">{{ _("Upcoming earnings") }}</div>
       <table class="table">
-        <thead><tr><th>Data</th><th>EPS estimat</th><th>EPS raportat</th><th>Rev. estimat</th></tr></thead>
+        <thead><tr><th>{{ _("Date") }}</th><th>{{ _("EPS estimate") }}</th><th>{{ _("Reported EPS") }}</th><th>{{ _("Rev. estimate") }}</th></tr></thead>
         <tbody>
         {% for ev in earnings[:4] %}
         <tr>
@@ -155,19 +164,18 @@
   <div class="tk-col-right">
 
     <div class="card">
-      <div class="card-title">Future Score — cum se calculeaza</div>
+      <div class="card-title">{{ _("Future Score — how it is calculated") }}</div>
       <p style="font-size:12px;color:var(--muted);margin:0 0 16px;">
-        Cand cumperi o actiune pe NYSE cumperi rezultatele <em>viitoare</em>.
-        Scorul masoara ce va fi compania, nu ce a fost.
+        {{ _m("When you buy a stock on the NYSE you are buying its <em>future</em> results. The score measures what the company will be, not what it was.") }}
       </p>
       {% if explanation and explanation.future_explanation %}
         {% set fe = explanation.future_explanation %}
         <div class="tk-future-table">
           {% if fe.analyst_upside %}
           <div class="tk-future-row">
-            <div class="tk-fr-name">Upside analist<span class="tk-fr-weight">35%</span></div>
+            <div class="tk-fr-name">{{ _("Analyst upside") }}<span class="tk-fr-weight">35%</span></div>
             <div class="tk-fr-bar-wrap">
-              <div class="tk-fr-bar" style="width:{{ fe.analyst_upside.score }}%;background:{% if fe.analyst_upside.score >= 65 %}#3ddc97{% elif fe.analyst_upside.score >= 40 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              <div class="tk-fr-bar" style="width:{{ fe.analyst_upside.score }}%;background:{% if fe.analyst_upside.score >= 65 %}var(--ok){% elif fe.analyst_upside.score >= 40 %}var(--warn){% else %}var(--flag){% endif %};"></div>
             </div>
             <div class="tk-fr-score">{{ fe.analyst_upside.score }}/100</div>
             <div class="tk-fr-val {% if fe.analyst_upside.upside_pct >= 0 %}pos{% else %}neg{% endif %}">
@@ -177,9 +185,9 @@
           {% endif %}
           {% if fe.earnings_growth %}
           <div class="tk-future-row">
-            <div class="tk-fr-name">Crestere EPS<span class="tk-fr-weight">25%</span></div>
+            <div class="tk-fr-name">{{ _("EPS growth") }}<span class="tk-fr-weight">25%</span></div>
             <div class="tk-fr-bar-wrap">
-              <div class="tk-fr-bar" style="width:{{ fe.earnings_growth.score }}%;background:{% if fe.earnings_growth.score >= 65 %}#3ddc97{% elif fe.earnings_growth.score >= 40 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              <div class="tk-fr-bar" style="width:{{ fe.earnings_growth.score }}%;background:{% if fe.earnings_growth.score >= 65 %}var(--ok){% elif fe.earnings_growth.score >= 40 %}var(--warn){% else %}var(--flag){% endif %};"></div>
             </div>
             <div class="tk-fr-score">{{ fe.earnings_growth.score }}/100</div>
             <div class="tk-fr-val {% if fe.earnings_growth.value_pct >= 0 %}pos{% else %}neg{% endif %}">
@@ -189,9 +197,9 @@
           {% endif %}
           {% if fe.revenue_growth %}
           <div class="tk-future-row">
-            <div class="tk-fr-name">Crestere venituri<span class="tk-fr-weight">15%</span></div>
+            <div class="tk-fr-name">{{ _("Sales growth") }}<span class="tk-fr-weight">15%</span></div>
             <div class="tk-fr-bar-wrap">
-              <div class="tk-fr-bar" style="width:{{ fe.revenue_growth.score }}%;background:{% if fe.revenue_growth.score >= 65 %}#3ddc97{% elif fe.revenue_growth.score >= 40 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              <div class="tk-fr-bar" style="width:{{ fe.revenue_growth.score }}%;background:{% if fe.revenue_growth.score >= 65 %}var(--ok){% elif fe.revenue_growth.score >= 40 %}var(--warn){% else %}var(--flag){% endif %};"></div>
             </div>
             <div class="tk-fr-score">{{ fe.revenue_growth.score }}/100</div>
             <div class="tk-fr-val {% if fe.revenue_growth.value_pct >= 0 %}pos{% else %}neg{% endif %}">
@@ -201,9 +209,9 @@
           {% endif %}
           {% if fe.analyst_consensus %}
           <div class="tk-future-row">
-            <div class="tk-fr-name">Consens analisti<span class="tk-fr-weight">15%</span></div>
+            <div class="tk-fr-name">{{ _("Analyst consensus") }}<span class="tk-fr-weight">15%</span></div>
             <div class="tk-fr-bar-wrap">
-              <div class="tk-fr-bar" style="width:{{ fe.analyst_consensus.score }}%;background:{% if fe.analyst_consensus.score >= 65 %}#3ddc97{% elif fe.analyst_consensus.score >= 40 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              <div class="tk-fr-bar" style="width:{{ fe.analyst_consensus.score }}%;background:{% if fe.analyst_consensus.score >= 65 %}var(--ok){% elif fe.analyst_consensus.score >= 40 %}var(--warn){% else %}var(--flag){% endif %};"></div>
             </div>
             <div class="tk-fr-score">{{ fe.analyst_consensus.score }}/100</div>
             <div class="tk-fr-val">{{ fe.analyst_consensus.label }}</div>
@@ -211,61 +219,61 @@
           {% endif %}
           {% if fe.peg %}
           <div class="tk-future-row">
-            <div class="tk-fr-name">PEG Ratio<span class="tk-fr-weight">10%</span></div>
+            <div class="tk-fr-name">{{ _("PEG Ratio") }}<span class="tk-fr-weight">10%</span></div>
             <div class="tk-fr-bar-wrap">
-              <div class="tk-fr-bar" style="width:{{ fe.peg.score }}%;background:{% if fe.peg.score >= 65 %}#3ddc97{% elif fe.peg.score >= 40 %}#ffb347{% else %}#e17055{% endif %};"></div>
+              <div class="tk-fr-bar" style="width:{{ fe.peg.score }}%;background:{% if fe.peg.score >= 65 %}var(--ok){% elif fe.peg.score >= 40 %}var(--warn){% else %}var(--flag){% endif %};"></div>
             </div>
             <div class="tk-fr-score">{{ fe.peg.score }}/100</div>
             <div class="tk-fr-val">{{ fe.peg.value }}</div>
           </div>
           {% endif %}
           {% if not (fe.analyst_upside or fe.earnings_growth or fe.revenue_growth or fe.analyst_consensus or fe.peg) %}
-            <div class="empty">Date insuficiente pentru Future Score.</div>
+            <div class="empty">{{ _("Not enough data for the Future Score.") }}</div>
           {% endif %}
         </div>
       {% else %}
-        <div class="empty">Ruleaza un refresh pentru a calcula scorurile.</div>
+        <div class="empty">{{ _("Run a refresh to calculate the scores.") }}</div>
       {% endif %}
     </div>
 
     {# INDICATORI CHEIE #}
     <div class="card" style="margin-top:16px;">
-      <div class="card-title">Indicatori cheie</div>
+      <div class="card-title">{{ _("Key metrics") }}</div>
       <div class="tk-kpi-grid">
         <div class="tk-kpi">
-          <div class="fund-label">Trailing PE (TTM)</div>
+          <div class="fund-label">{{ _("Trailing PE (TTM)") }}</div>
           <div class="fund-value">{{ '%.1f'|format(fundamentals.pe) if fundamentals and fundamentals.pe is not none else '—' }}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Forward PE</div>
+          <div class="fund-label">{{ _("Forward PE") }}</div>
           <div class="fund-value">{{ '%.1f'|format(fundamentals.forward_pe) if fundamentals and fundamentals.forward_pe is not none else '—' }}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Forward EPS</div>
+          <div class="fund-label">{{ _("Forward EPS") }}</div>
           <div class="fund-value">{% if fundamentals and fundamentals.forward_eps is not none %}${{ '%.2f'|format(fundamentals.forward_eps) }}{% else %}—{% endif %}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">PEG</div>
+          <div class="fund-label">{{ _("PEG") }}</div>
           <div class="fund-value">{{ '%.2f'|format(fundamentals.peg) if fundamentals and fundamentals.peg is not none else '—' }}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Gross Margin</div>
+          <div class="fund-label">{{ _("Gross Margin") }}</div>
           <div class="fund-value">{% if fundamentals and fundamentals.gross_margin is not none %}{{ '%.1f'|format(fundamentals.gross_margin * 100) }}%{% else %}—{% endif %}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Net Margin</div>
+          <div class="fund-label">{{ _("Net Margin") }}</div>
           <div class="fund-value">{% if fundamentals and fundamentals.net_margin is not none %}{{ '%.1f'|format(fundamentals.net_margin * 100) }}%{% else %}—{% endif %}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">ROE</div>
+          <div class="fund-label">{{ _("ROE") }}</div>
           <div class="fund-value">{% if fundamentals and fundamentals.roe is not none %}{{ '%.1f'|format(fundamentals.roe * 100) }}%{% else %}—{% endif %}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Debt / Equity</div>
+          <div class="fund-label">{{ _("Debt / Equity") }}</div>
           <div class="fund-value">{{ '%.2f'|format(fundamentals.debt_to_equity) if fundamentals and fundamentals.debt_to_equity is not none else '—' }}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">FCF</div>
+          <div class="fund-label">{{ _("FCF") }}</div>
           <div class="fund-value" style="font-size:14px;">
             {% if fundamentals and fundamentals.fcf is not none %}
               {% set fcf = fundamentals.fcf %}
@@ -277,11 +285,11 @@
           </div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Dividend Yield</div>
+          <div class="fund-label">{{ _("Dividend Yield") }}</div>
           <div class="fund-value">{% if fundamentals and fundamentals.dividend_yield is not none %}{{ '%.2f'|format(fundamentals.dividend_yield * 100) }}%{% else %}—{% endif %}</div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">Market Cap</div>
+          <div class="fund-label">{{ _("Market Cap") }}</div>
           <div class="fund-value" style="font-size:14px;">
             {% if ticker and ticker.market_cap is not none %}
               {% set mc = ticker.market_cap %}
@@ -292,7 +300,7 @@
           </div>
         </div>
         <div class="tk-kpi">
-          <div class="fund-label">EV / EBITDA</div>
+          <div class="fund-label">{{ _("EV / EBITDA") }}</div>
           <div class="fund-value">{{ '%.1f'|format(fundamentals.ev_ebitda) if fundamentals and fundamentals.ev_ebitda is not none else '—' }}</div>
         </div>
       </div>
@@ -303,14 +311,15 @@
 
 {# ═══ GRAFICE REDDIT ═══ #}
 <div class="card" style="margin-top:24px;">
-  <div class="card-title">Activitate Reddit — 14 zile</div>
+  <div class="card-title">{{ _("Reddit activity — 14 days") }}</div>
+  {% if explanation and (explanation.attention or explanation.apewisdom) %}<div class="muted" style="font-size:12px;margin:-4px 0 8px;">{{ attention_line(explanation.attention) }}{% if explanation.apewisdom %}{% if explanation.attention and (explanation.attention.mentions_vs_30d is not none or explanation.attention.calls_7d or explanation.attention.puts_7d) %} · {% endif %}{{ ape_line(explanation.apewisdom) }}{% endif %}</div>{% endif %}
   <div class="tk-chart-row">
     <div class="tk-chart-half">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Mentiuni</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">{{ _("Daily mentions") }}</div>
       <canvas id="mentions-chart" style="width:100%;height:120px;display:block;"></canvas>
     </div>
     <div class="tk-chart-half">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Sentiment mediu</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">{{ _("Average sentiment") }}</div>
       <canvas id="sentiment-chart" style="width:100%;height:120px;display:block;"></canvas>
     </div>
   </div>
@@ -319,17 +328,17 @@
 {# ═══ POSTARI REDDIT ═══ #}
 {% if posts %}
 <div class="card" style="margin-top:24px;">
-  <div class="card-title">Postari Reddit relevante</div>
+  <div class="card-title">{{ _("Relevant Reddit posts") }}</div>
   <div class="posts">
     {% for post in posts %}
     <article class="post" id="post-{{ post.source_id }}">
       <div class="post-meta">
-        <span class="badge">r/{{ post.subreddit or 'N/A' }}</span>
+        <span class="badge">r/{{ post.subreddit or _("N/A") }}</span>
         {% if post.score %}<span class="meta">↑ {{ post.score }}</span>{% endif %}
         {% if post.num_comments %}<span class="meta">💬 {{ post.num_comments }}</span>{% endif %}
         {% if post.created_utc %}<span class="meta">{{ post.created_utc.strftime('%d %b %Y') }}</span>{% endif %}
         <button class="btn-summarize" onclick="summarizePost('{{ post.source_id }}')">
-          ✦ Rezumeaza comentarii
+          ✦ {{ _("Summarize comments") }}
         </button>
       </div>
       <h4 class="post-title">
@@ -344,7 +353,15 @@
 
 <script>
 const chartData = {{ charts | safe }};
-const priceData = {{ price_history | safe }};
+const T = {{ {
+  "loading": _("Loading..."),
+  "fetching": _("Fetching comments and generating a summary with Gemini AI..."),
+  "summary_header": _("Gemini AI summary"),
+  "summary_done": _("Summary generated"),
+  "network_error": _("Network error"),
+  "summarize": _("Summarize comments"),
+  "no_data": _("No data"),
+}|tojson }};
 
 async function summarizePost(postId) {
   const btn = document.querySelector(`#post-${postId} .btn-summarize`);
@@ -352,9 +369,9 @@ async function summarizePost(postId) {
   if (!btn || !box) return;
 
   btn.disabled = true;
-  btn.textContent = '⏳ Se incarca...';
+  btn.textContent = '⏳ ' + T.loading;
   box.style.display = 'block';
-  box.innerHTML = '<div class="summary-loading">Prelua comentarii si genereaza rezumat cu Gemini AI...</div>';
+  box.innerHTML = `<div class="summary-loading">${T.fetching}</div>`;
 
   try {
     const resp = await fetch(`/api/post/${postId}/summarize`, { method: 'POST' });
@@ -370,17 +387,17 @@ async function summarizePost(postId) {
         return `<div class="summary-line">${s}</div>`;
       }).join('');
       const src = data.source ? ` · ${data.source}` : '';
-      box.innerHTML = `<div class="summary-header">Rezumat Gemini AI${src}</div>${html}`;
-      btn.textContent = '✓ Rezumat generat';
+      box.innerHTML = `<div class="summary-header">${T.summary_header}${src}</div>${html}`;
+      btn.textContent = '✓ ' + T.summary_done;
     }
   } catch (e) {
-    box.innerHTML = `<div class="summary-error">⚠ Eroare de retea: ${e.message}</div>`;
+    box.innerHTML = `<div class="summary-error">⚠ ${T.network_error}: ${e.message}</div>`;
     btn.disabled = false;
-    btn.textContent = '✦ Rezumeaza comentarii';
+    btn.textContent = '✦ ' + T.summarize;
   }
 }
 
-function drawChart(canvasId, values, color, filled) {
+function drawChart(canvasId, values, color, filled, emptyText) {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return;
   const dpr = window.devicePixelRatio || 1;
@@ -392,8 +409,8 @@ function drawChart(canvasId, values, color, filled) {
   const w = rect.width, h = rect.height;
 
   if (!values || values.length < 2) {
-    ctx.fillStyle = '#9fb0c1'; ctx.font = '12px sans-serif';
-    ctx.fillText('Fara date', 10, h / 2); return;
+    ctx.fillStyle = '#a2a89c'; ctx.font = '12px sans-serif';
+    ctx.fillText(emptyText || T.no_data, 10, h / 2); return;
   }
 
   const max = Math.max(...values), min = Math.min(...values);
@@ -419,13 +436,25 @@ function drawChart(canvasId, values, color, filled) {
   ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.stroke();
 
   // min/max labels
-  ctx.fillStyle = '#9fb0c180'; ctx.font = '10px sans-serif';
+  ctx.fillStyle = '#a2a89c99'; ctx.font = '10px sans-serif';
   ctx.fillText('$' + max.toFixed(max > 10 ? 0 : 2), pad.l + pw - 38, pad.t + 10);
   ctx.fillText('$' + min.toFixed(min > 10 ? 0 : 2), pad.l + pw - 38, pad.t + ph - 4);
 }
 
-drawChart('price-chart', priceData.prices || [], '#3ddc97');
-drawChart('mentions-chart', chartData.mentions || [], '#ffb347');
-drawChart('sentiment-chart', chartData.sentiment || [], '#74b9ff');
+// network data load after the page is shown: the 30-day price chart, and the fundamentals on a first visit
+drawChart('price-chart', [], '#e7e9e3', undefined, T.loading);
+fetch('/api/ticker/{{ symbol }}/price-history')
+  .then(r => r.ok ? r.json() : {})
+  .then(d => drawChart('price-chart', d.prices || [], '#e7e9e3'))
+  .catch(() => drawChart('price-chart', [], '#e7e9e3'));
+const fundLoading = document.getElementById('tk-fund-loading');
+if (fundLoading) {
+  fetch('/api/ticker/{{ symbol }}/fundamentals', {method: 'POST'})
+    .then(r => r.ok ? r.json() : {})
+    .then(d => { if (d.ok) location.reload(); else fundLoading.textContent = T.no_data; })
+    .catch(() => { fundLoading.textContent = T.network_error; });
+}
+drawChart('mentions-chart', chartData.mentions || [], '#a2a89c');
+drawChart('sentiment-chart', chartData.sentiment || [], '#e7e9e3');
 </script>
 {% endblock %}

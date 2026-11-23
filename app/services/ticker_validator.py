@@ -1,110 +1,156 @@
+"""Validarea simbolurilor extrase din text, cu cache în tabela `tickers`.
+
+Reguli de validitate (toate trebuie îndeplinite):
+- quoteType EQUITY sau ETF
+- listat pe o bursă americană majoră (NYSE, Nasdaq, NYSE American, NYSE Arca, Cboe)
+- preț ≥ $0.50
+- pentru acțiuni: market cap ≥ $50M
+
+Cache:
+- valid, verificat în ultimele 24h → nu se mai face apel de rețea
+- invalid → re-verificat abia după 30 de zile
+- eroare de rețea / răspuns gol → NU se marchează invalid (se reîncearcă data viitoare)
+"""
+
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
-from functools import lru_cache
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import yfinance as yf
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Ticker
+from app.services.finance_provider import fetch_info
 
 logger = logging.getLogger(__name__)
 
-_VALID_QUOTE_TYPES = {"EQUITY", "ETF", "MUTUALFUND", "INDEX", "FUTURE", "CURRENCY", "CRYPTOCURRENCY"}
+VALID_QUOTE_TYPES = {"EQUITY", "ETF"}
+# Coduri de bursă așa cum le întoarce yfinance
+MAJOR_US_EXCHANGES = {"NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS"}
+MIN_PRICE = 0.50
+MIN_MARKET_CAP = 50_000_000
+
+VALID_RECHECK = timedelta(hours=24)
+INVALID_RECHECK = timedelta(days=30)
+# Simbolurile pentru care yfinance nu a dat un răspuns util nu se re-interoghează 6h
+FAILED_LOOKUP_TTL_SECONDS = 6 * 3600
+_failed_lookups: dict[str, float] = {}
 
 
-@lru_cache(maxsize=2048)
-def _fetch_meta(symbol: str) -> dict[str, Any]:
-    try:
-        ticker = yf.Ticker(symbol)
-
-        info = {}
-        try:
-            info = ticker.get_info() or {}
-        except Exception:
-            info = {}
-
-        quote_type = info.get("quoteType", "")
-        if info and quote_type in _VALID_QUOTE_TYPES:
-            price = info.get("regularMarketPrice") or info.get("currentPrice") or info.get("previousClose")
-            if price:
-                # Respinge penny stocks si micro-caps extreme
-                if float(price) < 0.50:
-                    return {"valid": False, "company_name": None, "exchange": None, "market_cap": None, "current_price": None, "sector": None}
-                market_cap = info.get("marketCap")
-                if market_cap is not None and float(market_cap) < 50_000_000:  # sub $50M
-                    return {"valid": False, "company_name": None, "exchange": None, "market_cap": None, "current_price": None, "sector": None}
-                # Respinge OTC/Pink Sheets — pastreaza doar exchange-uri majore
-                exchange = info.get("exchange", "")
-                MAJOR_EXCHANGES = {"NYQ", "NMS", "NGM", "NCM", "NYSEArca", "BATS", "TSX", "LSE", "XETRA", "ASX"}
-                if exchange and exchange not in MAJOR_EXCHANGES and quote_type == "EQUITY":
-                    return {"valid": False, "company_name": None, "exchange": None, "market_cap": None, "current_price": None, "sector": None}
-                return {
-                    "valid": True,
-                    "company_name": info.get("shortName") or info.get("longName"),
-                    "exchange": info.get("exchange") or info.get("fullExchangeName"),
-                    "market_cap": info.get("marketCap"),
-                    "current_price": float(price),
-                    "sector": info.get("sector"),
-                }
-
-        history = ticker.history(period="5d")
-        if history is not None and not history.empty and len(history) >= 2:
-            return {"valid": True, "company_name": info.get("shortName"), "exchange": info.get("exchange"), "market_cap": info.get("marketCap"), "current_price": None, "sector": info.get("sector")}
-
-    except Exception as exc:
-        logger.debug("yfinance_lookup_failed", extra={"ticker": symbol, "error": str(exc)})
-
-    return {"valid": False, "company_name": None, "exchange": None, "market_cap": None, "current_price": None, "sector": None}
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def verify_ticker(db: Session, symbol: str) -> tuple[bool, dict[str, Any]]:
+def evaluate_info(info: dict[str, Any]) -> tuple[bool | None, dict[str, Any], str]:
+    """Aplică regulile pe răspunsul yfinance.
+
+    Întoarce (valid, meta, motiv). `valid=None` înseamnă „nu se poate decide"
+    (răspuns gol) — nu trebuie persistat ca invalid.
+    """
+    if not info:
+        return None, {}, "empty_info"
+
+    quote_type = str(info.get("quoteType") or "").upper()
+    exchange = info.get("exchange") or ""
+    price = info.get("regularMarketPrice") or info.get("currentPrice") or info.get("previousClose")
+    market_cap = info.get("marketCap")
+    meta = {
+        "company_name": info.get("shortName") or info.get("longName"),
+        "exchange": exchange or None,
+        "market_cap": float(market_cap) if isinstance(market_cap, (int, float)) else None,
+        "current_price": float(price) if isinstance(price, (int, float)) else None,
+        "sector": info.get("sector"),
+        "quote_type": quote_type or None,
+    }
+
+    if quote_type not in VALID_QUOTE_TYPES:
+        return False, meta, f"quote_type:{quote_type or 'none'}"
+    if exchange not in MAJOR_US_EXCHANGES:
+        return False, meta, f"exchange:{exchange or 'none'}"
+    if meta["current_price"] is None or meta["current_price"] < MIN_PRICE:
+        return False, meta, "price"
+    if quote_type == "EQUITY" and meta["market_cap"] is not None and meta["market_cap"] < MIN_MARKET_CAP:
+        return False, meta, "market_cap"
+    if not meta["company_name"]:
+        return False, meta, "no_name"
+    return True, meta, "ok"
+
+
+def _apply_meta(ticker: Ticker, meta: dict[str, Any]) -> None:
+    for field in ("company_name", "exchange", "market_cap", "current_price", "sector"):
+        if meta.get(field) is not None:
+            setattr(ticker, field, meta[field])
+
+
+def _recently_failed(symbol: str) -> bool:
+    ts = _failed_lookups.get(symbol)
+    return ts is not None and time.monotonic() - ts < FAILED_LOOKUP_TTL_SECONDS
+
+
+def verify_ticker(db: Session, symbol: str, force: bool = False,
+                  invalidate_on_failure: bool = False) -> tuple[bool, dict[str, Any]]:
+    """Verifică un simbol. `invalidate_on_failure` marchează invalid și când yfinance
+    nu răspunde util (folosit la re-validarea tickerelor suspecte)."""
     normalized = symbol.strip().upper()
     now = datetime.now(tz=timezone.utc)
-
     ticker = db.get(Ticker, normalized)
-    if ticker is not None and ticker.is_valid is False:
-        return False, {"cached": True}
+    known_good = bool(ticker and ticker.is_valid and ticker.company_name)
 
-    meta = _fetch_meta(normalized)
-    valid = bool(meta.get("valid"))
+    if ticker is not None and not force:
+        last_checked = _as_utc(ticker.last_seen)
+        if ticker.is_valid is False and last_checked and now - last_checked < INVALID_RECHECK:
+            return False, {"cached": True}
+        if known_good and last_checked and now - last_checked < VALID_RECHECK:
+            return True, {"cached": True}
+    if not force and not known_good and _recently_failed(normalized):
+        return False, {"cached_failure": True}
 
-    if ticker is not None:
-        ticker.is_valid = valid
-        ticker.last_seen = now
-        if meta.get("company_name"):
-            ticker.company_name = meta["company_name"]
-        if meta.get("exchange"):
-            ticker.exchange = meta["exchange"]
-        if meta.get("market_cap") is not None:
-            ticker.market_cap = meta["market_cap"]
-        if meta.get("current_price") is not None:
-            ticker.current_price = meta["current_price"]
-        if meta.get("sector"):
-            ticker.sector = meta["sector"]
-    else:
-        new_ticker = Ticker(
-            symbol=normalized,
-            first_seen=now,
-            last_seen=now,
-            is_valid=valid,
-            company_name=meta.get("company_name"),
-            exchange=meta.get("exchange"),
-            market_cap=meta.get("market_cap"),
-            current_price=meta.get("current_price"),
-            sector=meta.get("sector"),
-        )
-        try:
-            db.add(new_ticker)
-            db.flush()
-        except IntegrityError:
-            db.rollback()
-            existing = db.get(Ticker, normalized)
-            if existing:
-                existing.is_valid = valid
-                existing.last_seen = now
+    reason = ""
+    try:
+        info = fetch_info(normalized)
+        valid, meta, reason = evaluate_info(info)
+    except Exception as exc:
+        logger.info("ticker_lookup_failed", extra={"ticker": normalized, "error": str(exc)})
+        valid, meta, reason = None, {}, f"error:{exc}"[:200]
 
-    return valid, meta
+    if valid is None:
+        # Răspuns inutilizabil: de obicei simbol inexistent, uneori eroare de rețea.
+        _failed_lookups[normalized] = time.monotonic()
+        if not invalidate_on_failure:
+            return known_good, {"reason": reason}
+        valid = False
+
+    if ticker is None:
+        ticker = Ticker(symbol=normalized, first_seen=now)
+        db.add(ticker)
+    ticker.is_valid = valid
+    ticker.last_seen = now
+    if valid:
+        _apply_meta(ticker, meta)
+    db.flush()
+    return valid, {**meta, "reason": reason}
+
+
+def revalidate_tickers(db: Session, only_suspicious: bool = True) -> dict[str, int]:
+    """Re-verifică tickerele marcate valide cu regulile actuale.
+
+    `only_suspicious=True` → doar cele fără nume de companie (acceptate în trecut de
+    fallback-ul permisiv pe istoric de preț, ex. IRA, NOT, FAQ).
+    """
+    query = select(Ticker).where(Ticker.is_valid.is_(True))
+    if only_suspicious:
+        query = query.where(Ticker.company_name.is_(None))
+    tickers = db.execute(query).scalars().all()
+    stats = {"checked": 0, "invalidated": 0}
+    for ticker in tickers:
+        valid, _ = verify_ticker(db, ticker.symbol, force=True, invalidate_on_failure=only_suspicious)
+        db.commit()  # commit per ticker: apelul yfinance următor nu ține lock-ul de scriere
+        stats["checked"] += 1
+        if not valid and ticker.is_valid is False:
+            stats["invalidated"] += 1
+    return stats

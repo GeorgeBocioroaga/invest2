@@ -133,7 +133,7 @@ def _google_news(query: str, days: int) -> list[dict[str, Any]]:
     url = GOOGLE_NEWS_URL.format(query=quote_plus(f"{query} when:{days}d"))
     response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15, follow_redirects=True)
     response.raise_for_status()
-    return [{"title": item["title"], "url": item["url"], "snippet": "", "domain": "news.google.com",
+    return [{"title": item["title"], "url": item["url"], "snippet": "", "domain": item.get("domain") or "news.google.com",
              "source": item.get("source"), "date": item["published"].date().isoformat() if item.get("published") else None}
             for item in parse_google_news(response.text)]
 

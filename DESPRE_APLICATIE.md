@@ -483,6 +483,23 @@ estimări (consens istoric, KPI sector pentru grafice) rămâne la Gemini și se
 3. scrie note de cercetare JSON (fapt + temă + id-ul sursei, impus de schemă: doar id-uri reale);
 4. raportul primește notele, iar pagina arată cercetarea: notele pe teme cu linkuri și fiecare căutare făcută.
 
+**Sursele credibile** (`credible_sources.py`, din 23.11). Toate căutările sunt în engleză (regiunea us-en, Google
+News en-US); doar raportul se scrie în limba paginii. Sursele se împart în:
+- *primare*: compania (site-ul și relațiile cu investitorii), SEC, agențiile de comunicate (Business Wire, PR Newswire,
+  GlobeNewswire), statisticile guvernului SUA;
+- *presa financiară*: Reuters, AP, Bloomberg, WSJ, FT, NYT, The Economist, Nikkei Asia, CNBC, Barron's, MarketWatch,
+  Investor's Business Daily, Fortune, Business Insider, Axios, The Information, Morningstar, S&P Global, LSEG, FactSet …;
+- *de specialitate*: presa de sector a fiecărui profil (ex. SemiEngineering, STAT, Data Center Dynamics);
+- *blocate* (nu se folosesc niciodată): site-urile de promovare și paginile generate automat (Motley Fool, Zacks,
+  MarketBeat, TipRanks, Insider Monkey, Simply Wall St, GuruFocus …), brokerii și bursele crypto, marketingul ETF,
+  Reddit, X, YouTube, forumurile, Substack / Medium și motoarele AI (Perplexity);
+- *altele*: doar când lista dă prea puține rezultate (sub 3 la o căutare, sub 8 la știri), marcate „publicație
+  neverificată”.
+Modelul local nu poate citi o pagină blocată; la Gemini regula stă la începutul fiecărui prompt cu Google Search, iar
+estimările atribuite unui site blocat se elimină; în lista „Surse folosite de Gemini” site-urile necredibile sunt marcate.
+Știrile din feed-ul Yahoo găzduite chiar de Yahoo (editor necunoscut, des pagini preluate de la Zacks sau Insider Monkey)
+contează ca „altele”.
+
 Căutarea folosește librăria `ddgs` (metacăutare Bing / DuckDuckGo / Yahoo, fără cont); la știri, dacă eșuează,
 Google News RSS. Paginile se citesc cu `trafilatura`, cu un User-Agent onest: multe site-uri (Reuters, Bloomberg,
 paginile de relații cu investitorii) refuză — de aceea comunicatul vine direct din SEC. Adresele din rețeaua locală

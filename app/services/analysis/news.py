@@ -3,7 +3,9 @@
 - Google News RSS: agregă Reuters, Bloomberg, CNBC, WSJ, FT etc. (doar titluri și linkuri;
   conținutul articolelor nu se descarcă — multe au paywall și interzic extragerea automată).
 - Yahoo Finance RSS per ticker.
-Sursele majore sunt puse primele; duplicatele (același titlu) sunt eliminate.
+Only credible publishers (credible_sources.py: primary sources and the English financial press) count; stock-promotion
+sites (Motley Fool, Zacks, TipRanks …) are dropped; other publishers fill in only when there are fewer than MIN_NEWS
+credible stories, marked as unverified. Duplicates (the same title, or the same story) are kept once.
 """
 
 from __future__ import annotations
@@ -16,34 +18,24 @@ from urllib.parse import quote_plus
 
 import httpx
 
+from app.services.analysis import credible_sources as credible
 from app.services.rss_news import GOOGLE_NEWS_URL, YAHOO_URL, parse_google_news, parse_yahoo  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "invest2/1.0 (personal research app)"
 
-# Nivel 1: publicații financiare de referință; nivel 2: alte surse financiare cunoscute
-TIER_1 = {
-    "reuters", "bloomberg", "the wall street journal", "wsj", "financial times", "ft", "cnbc",
-    "barron's", "barrons", "marketwatch", "associated press", "ap news", "the information",
-    "the economist", "nikkei asia",
-}
-TIER_2 = {
-    "yahoo finance", "investor's business daily", "forbes", "fortune", "business insider",
-    "seeking alpha", "morningstar", "zacks", "the motley fool", "motley fool", "benzinga",
-    "tipranks", "nasdaq", "investing.com", "fox business", "axios", "techcrunch", "the verge",
-    "digitimes", "electronics weekly", "eetimes", "tom's hardware", "semafor",
-}
+MIN_NEWS = 8  # fewer credible stories than this: other publishers fill in, marked as unverified
 
 
-
-def source_tier(source: str | None) -> int:
-    name = (source or "").strip().lower()
-    if name in TIER_1 or any(name.startswith(t) for t in ("reuters", "bloomberg", "cnbc")):
-        return 1
-    if name in TIER_2:
-        return 2
-    return 3
+def source_tier(source: str | None, domain: str | None = None) -> int | None:
+    """1 = credible (primary source, financial press), 3 = other publisher, None = blocked (never shown)."""
+    grade = credible.classify(domain or source)
+    if grade == "other" and domain:  # the site is unknown: the name may still say it (e.g. "Reuters" via a redirect)
+        grade = credible.classify(source)
+    if grade == "blocked":
+        return None
+    return 1 if grade in credible.CREDIBLE else 3
 
 
 def _short_company_name(name: str | None) -> str:
@@ -79,10 +71,11 @@ def rank_news(items: list[dict[str, Any]], limit: int = 25) -> list[dict[str, An
     unique = []
     for item in items:
         key = re.sub(r"\W+", " ", item["title"].lower()).strip()[:90]
-        if not key or key in seen:
+        tier = source_tier(item.get("source"), item.get("domain"))
+        if not key or key in seen or tier is None:  # a blocked copy must not hide a credible telling
             continue
         seen.add(key)
-        unique.append({**item, "tier": source_tier(item.get("source"))})
+        unique.append({**item, "tier": tier})
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     # cele mai noi primele, apoi sursele majore câștigă la aceeași zi
     unique.sort(key=lambda i: ((i["published"] or epoch).date(), -i["tier"], i["published"] or epoch), reverse=True)
@@ -91,6 +84,8 @@ def rank_news(items: list[dict[str, Any]], limit: int = 25) -> list[dict[str, An
     kept: list[dict[str, Any]] = []
     kept_words: list[set[str]] = []
     for item in major + other:
+        if item["tier"] > 2 and len(kept) >= MIN_NEWS:
+            break  # enough credible stories: the other publishers are left out
         words = _title_words(item["title"])
         if any(_same_story(words, other_words) for other_words in kept_words):
             continue

@@ -189,6 +189,7 @@ app/
                           pipeline (opțiunile generării, fire de execuție, contextul cercetării),
                           sectors (profiluri de sector), earnings_release (comunicatul 8-K),
                           web_research (cercetarea pe internet a modelului local),
+                          credible_sources (lista surselor credibile în engleză: primare, presă, de sector, blocate),
                           runs + run_context + progress (generarea în fundal: coadă, etape, anulare, reluare),
                           diff (ce s-a schimbat față de raportul anterior), indicators (realizat vs. estimat),
                           store (cache, raportul anterior), verified_data (blocul DATE VERIFICATE),

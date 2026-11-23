@@ -22,6 +22,7 @@ import json_repair
 from app.core.i18n import DEFAULT_LANGUAGE, language_name
 from app.services import local_llm, web_search
 from app.services.analysis.page_excerpt import _terms, relevant_excerpt  # noqa: F401 - re-exported
+from app.services.analysis import credible_sources as credible
 from app.services.analysis.sectors import Playbook, search_hints, seed_queries
 
 logger = logging.getLogger(__name__)
@@ -70,10 +71,10 @@ THE REPORT THEMES (what you need to find out):
 Sector KPIs: {kpis}.
 Typical risks to check: {risks}.
 
-WHERE TO SEARCH: first primary sources (company releases, SEC, the earnings call transcript), then the financial press
-(Reuters, CNBC, Bloomberg, WSJ, FT, Barron's) and specialist sources. Results marked ✓ come from these sources or from
-the company's own site. Avoid anonymous blogs, "price prediction" aggregators, marketing sites and sponsored content;
-an important figure found only on a blog must be confirmed.
+WHERE TO SEARCH (in English): first primary sources (the company's releases and investor relations, SEC filings,
+the earnings call transcript), then the credible financial press ({press}) and the sector's specialist sources.
+Results marked ✓ come from this list. Results without ✓ appear only when the list gives too few; a figure found only
+there must be confirmed by a ✓ source. Never used (the tools drop them): {blocked}.
 {hints}
 
 RULES:
@@ -181,11 +182,17 @@ class _Tools:
         self.focus_terms = _terms((focus or []) + list(playbook.kpis) + list(playbook.themes))
         # sursele de încredere: cele ale profilului + site-ul companiei (ex. investor.nvidia.com)
         self.preferred = playbook.domains + ((company_domain,) if company_domain else ())
+        self.company_domain = company_domain
 
     def _mark(self, ids: list[str]) -> None:
         for sid in ids:
             item = self.book.items[sid]
-            item["trusted"] = web_search.is_preferred(item.get("domain") or "", self.preferred)
+            item["trusted"] = credible.is_credible(item.get("domain") or item.get("url"), self.playbook.domains,
+                                                   self.company_domain)
+
+    def _screen(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Only credible results, or the others too when the credible ones are fewer than 3; never the blocked."""
+        return credible.screen(rows, self.playbook.domains, self.company_domain)
 
     def run(self, name: str, args: dict[str, Any]) -> str:
         started = time.monotonic()
@@ -213,11 +220,12 @@ class _Tools:
                 return "The query is missing."
             self.focus_terms |= _terms([query])
             if name == SEARCH_WEB:
-                rows, kind = self.search(query, 6, self.preferred), "web"
+                rows, kind = self.search(query, 10, self.preferred), "web"
             else:
                 raw_days = args.get("days") or args.get("zile") or 30
                 days = int(raw_days) if str(raw_days).isdigit() else 30
-                rows, kind = self.news(query, days, 6, self.preferred), "stire"
+                rows, kind = self.news(query, days, 10, self.preferred), "stire"
+            rows = self._screen(rows)[:6]  # asks for 10: the blocked and the unverified ones make room
             ids = _add_results(self.book, rows, kind)
             self._mark(ids)
             entry.update(results=len(ids), ids=ids)
@@ -228,6 +236,10 @@ class _Tools:
             url = item["url"] if item else ref
             if not url.startswith(("http://", "https://")):
                 return f"The source '{ref}' does not exist; use an id from the results (e.g. W3) or a URL."
+            if credible.classify(url, self.playbook.domains, self.company_domain) == "blocked":
+                entry["error"] = "not a credible source"
+                return (f"{web_search.domain_of(url)} is not a credible source (stock promotion, social media or "
+                        "similar); use a source marked ✓.")
             page = dict(self.reader(url, PAGE_FETCH_CHARS))
             page["text"] = relevant_excerpt(page.get("text") or "", self.focus_terms, PAGE_CHARS)
             if item is None:
@@ -309,7 +321,7 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
             today=today.isoformat(), year=today.year, name=name, symbol=symbol, label=playbook.label,
             themes="\n".join(f"- {t}: {q}" for t, q in playbook.focus), kpis=", ".join(playbook.kpis),
             risks=", ".join(playbook.risks), hints=search_hints(playbook, name, symbol, today.year),
-            max_calls=max_calls)},
+            max_calls=max_calls, press=credible.prompt_list(), blocked=credible.prompt_blocked())},
         {"role": "user", "content": USER_PROMPT.format(
             release=release_line, seeds="\n".join(_line(book.items[i], 220) for i in seeds) or "  (no results)")},
     ]

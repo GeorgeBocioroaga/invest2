@@ -157,7 +157,7 @@ fundamental 0.07, sentiment −0.14, trend −0.17. Nothing proves the score pre
 | Resilience | A failed external source doesn't break the page; a failed report keeps the web research and shows the previous report; a restart loses no jobs, and an interrupted generation can be resumed. |
 | Security | Listens only on `127.0.0.1`; keys only in `.env`, never in logs or pages; web reading refuses local addresses; web text cannot command the model. |
 | Compliance | Reddit API terms; SEC fair access (≤ 10 req/s with contact email; the app uses 5/s); honest User-Agent; disclaimer on every page. |
-| Testability | Tests never touch the network, LM Studio or Gemini; all pass before any commit (327 today). |
+| Testability | Tests never touch the network, LM Studio or Gemini; all pass before any commit (333 today). |
 | Maintainability | New modules under ~400 lines; UI text in English through `_()` with Romanian catalogs; docs updated with each feature. |
 | Traceability | Each analysis saves its inputs (verified data, sources, research, options, model, language) so it can be re-checked. |
 

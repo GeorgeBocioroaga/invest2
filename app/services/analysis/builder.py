@@ -48,6 +48,7 @@ from app.services.analysis.report import (
 )
 from app.services.local_llm import LocalLLMCancelled, loaded_model
 from app.services.analysis import progress as stages
+from app.services.analysis import research as research_mod
 from app.services.analysis.pipeline import (  # noqa: F401 - re-exported (routes, runs, tests)
     MONTHS,
     PROVIDERS,
@@ -241,8 +242,10 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     revenue_research: dict[str, Any] = {}
     if reuse:
         raw = reuse["raw"]
-        research = {"data": {"estimates": raw.get("estimates"), "sector_kpi": raw.get("sector_kpi"),
-                             "profile": reuse["profile_points"]},
+        # filtered again: research saved before the list of credible sources (23.11) may cite blocked sites
+        research = {"data": research_mod.drop_blocked({"estimates": raw.get("estimates"),
+                                                       "sector_kpi": raw.get("sector_kpi"),
+                                                       "profile": reuse["profile_points"]}),
                     "sources": reuse["sources"], "queries": reuse["queries"]}
         if isinstance(raw.get("revenue_consensus"), list):  # None = apelul de atunci a eșuat → se reîncearcă
             revenue_research = {"data": {"revenue_consensus": raw["revenue_consensus"]}}

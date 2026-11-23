@@ -20,6 +20,7 @@ from typing import Any
 import json_repair
 
 from app.services import gemini_client
+from app.services.analysis import credible_sources as credible
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ syntax.
 
 REVENUE_PROMPT = """For {name} ({symbol}), find the analysts' CONSENSUS estimate for REVENUE that applied before each
 quarterly report below. These figures appear in the articles published at the report, e.g. CNBC ("revenue: $X vs. $Y
-expected, according to LSEG"), Reuters, Yahoo Finance, Zacks, Nasdaq.
+expected, according to LSEG"), Reuters, MarketWatch, Barron's.
 The ACTUAL revenue is given only so you can identify the right quarter:
 {revenue_actuals}
 
@@ -73,6 +74,23 @@ Answer ONLY with JSON:
 ```json
 {{"revenue_consensus": [{{"quarter": "Q3 FY26", "estimate": 29400000000, "source": "cnbc.com"}}]}}
 ```"""
+
+
+def sources_rule() -> str:
+    """Put before every Google Search prompt: which sites Gemini may use (credible_sources.py)."""
+    return ("SOURCES (search in English): use only the company's own releases and investor relations, SEC filings and "
+            f"the credible financial press: {credible.prompt_list()}. Never use {credible.prompt_blocked()}. "
+            "Name the site (e.g. reuters.com) in every 'source' field.\n\n")
+
+
+def drop_blocked(data: Any) -> Any:
+    """The items (estimates, KPI values, profile points) whose source is a blocked site are removed."""
+    if isinstance(data, dict):
+        return {key: drop_blocked(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [drop_blocked(item) for item in data
+                if not (isinstance(item, dict) and credible.classify(str(item.get("source") or "")) == "blocked")]
+    return data
 
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL)
@@ -109,7 +127,8 @@ def _sources(candidate: dict[str, Any]) -> list[dict[str, str]]:
         uri, title = web.get("uri"), web.get("title") or web.get("domain")
         if uri and uri not in seen:
             seen.add(uri)
-            sources.append({"title": title or uri, "uri": uri})
+            # Gemini's links are redirects; the title is the site (e.g. "reuters.com")
+            sources.append({"title": title or uri, "uri": uri, "credibility": credible.classify(title)})
     return sources
 
 
@@ -120,7 +139,7 @@ def grounded_call(prompt: str, api_key: str, model: str, timeout: float = 150.0)
         # la 2.5, tokenii de „gândire" intră în același buget cu răspunsul
         generation_config["thinkingConfig"] = {"thinkingBudget": 4096}
     payload = gemini_client.generate(model, api_key, {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"parts": [{"text": sources_rule() + prompt}]}],
         "tools": [{"google_search": {}}],
         "generationConfig": generation_config,
     }, timeout=timeout)
@@ -180,9 +199,11 @@ def repair_json(broken: str, api_key: str, model: str, timeout: float = 90.0) ->
 
 
 def run_research(context: dict[str, Any], api_key: str, model: str) -> dict[str, Any]:
-    return grounded_call(build_prompt(context), api_key, model)
+    result = grounded_call(build_prompt(context), api_key, model)
+    return {**result, "data": drop_blocked(result["data"])}
 
 
 def run_revenue_consensus(context: dict[str, Any], api_key: str, model: str) -> dict[str, Any]:
     """Apel țintit: consensul de venituri dinaintea fiecărei raportări (din articolele de după raportare)."""
-    return grounded_call(REVENUE_PROMPT.format(**context), api_key, model)
+    result = grounded_call(REVENUE_PROMPT.format(**context), api_key, model)
+    return {**result, "data": drop_blocked(result["data"])}

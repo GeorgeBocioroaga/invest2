@@ -13,9 +13,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-# General financial sources, valid for any sector (many are paywalled: the title and snippet still help)
-FINANCIAL_DOMAINS = ("sec.gov", "reuters.com", "cnbc.com", "bloomberg.com", "wsj.com", "ft.com", "barrons.com",
-                     "marketwatch.com", "finance.yahoo.com", "investors.com")
+from app.services.analysis.credible_sources import PRESS, PRIMARY
+
+# General credible sources, valid for any sector: primary sources + the financial press (credible_sources.py; many
+# are paywalled: the title and snippet still help)
+FINANCIAL_DOMAINS = PRIMARY + PRESS
 
 AI_WORDS = ("artificial intelligence", "generative", "machine learning", "accelerated computing", "data center",
             "datacenter", "gpu", "hyperscale", "large language", "inference", "ai infrastructure", "ai-")

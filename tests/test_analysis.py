@@ -227,7 +227,7 @@ def test_grounded_call_parses_json_and_sources(monkeypatch):
     monkeypatch.setattr(gemini_client.httpx, "post", fake_post)
     result = research.grounded_call("prompt", "key", "gemini-2.5-flash")
     assert result["data"]["risks"][0]["detail"] == "linie\nnouă"
-    assert result["sources"] == [{"title": "reuters.com", "uri": "https://x/1"}]
+    assert result["sources"] == [{"title": "reuters.com", "uri": "https://x/1", "credibility": "press"}]
     assert calls[0]["tools"] == [{"google_search": {}}]
     assert calls[0]["generationConfig"]["thinkingConfig"]["thinkingBudget"] > 0
 

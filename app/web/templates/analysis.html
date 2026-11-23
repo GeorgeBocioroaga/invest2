@@ -300,7 +300,7 @@
           {% for n in payload.news[:15] %}
             <li class="tier-{{ n.tier }}">
               <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.title }}</a>
-              <span class="muted">{{ n.source }}{% if n.published %} · {{ n.published[:10] }}{% endif %}</span>
+              <span class="muted">{{ n.source }}{% if n.published %} · {{ n.published[:10] }}{% endif %}{% if n.tier == 3 %} · {{ _("unverified publisher") }}{% endif %}</span>
             </li>
           {% else %}
             <li class="muted">{{ _("No news found.") }}</li>
@@ -325,7 +325,7 @@
     <details class="card">
       <summary class="card-title">{{ _("Sources used by Gemini (%(count)s)", count=payload.research_sources|length) }}</summary>
       <ul class="an-news">
-        {% for s in payload.research_sources %}<li><a href="{{ s.uri }}" target="_blank" rel="noopener">{{ s.title }}</a></li>{% endfor %}
+        {% for s in payload.research_sources %}<li><a href="{{ s.uri }}" target="_blank" rel="noopener">{{ s.title }}</a>{% if s.credibility == "blocked" %} <span class="muted">· {{ _("not a credible site: values attributed to it are dropped") }}</span>{% elif s.credibility == "other" %} <span class="muted">· {{ _("unverified publisher") }}</span>{% endif %}</li>{% endfor %}
       </ul>
       {% if payload.research_queries %}<div class="muted">{{ _("Searches: %(queries)s", queries=payload.research_queries|join(' · ')) }}</div>{% endif %}
     </details>

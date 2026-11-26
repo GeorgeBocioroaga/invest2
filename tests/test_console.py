@@ -126,3 +126,11 @@ def test_fetch_price_histories_downloads_once_and_caches(monkeypatch):
     monkeypatch.setattr(fp.yf, "download", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     assert fp.fetch_price_histories(["CCC"], "1mo") == {"CCC": {"dates": [], "prices": []}}
     fp._history_cache.clear()
+
+
+def test_target_chart_skips_days_without_a_price():
+    from app.web.charts import render_target_chart
+
+    history = {"dates": ["2026-11-18", "2026-11-19", "2026-11-20"], "prices": [100.0, float("nan"), 102.0]}
+    html = str(render_target_chart(history, [{"day": "2026-11-19", "target": 120.0, "firm": "X"}], {"mean": 115.0}))
+    assert "<svg" in html and "nan" not in html.lower()

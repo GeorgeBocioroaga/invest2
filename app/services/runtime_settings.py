@@ -20,6 +20,7 @@ from app.db.models import SubredditConfig
 KEY_WEIGHT_TREND = "score.weight.trend"
 KEY_WEIGHT_SENTIMENT = "score.weight.sentiment"
 KEY_WEIGHT_FUTURE = "score.weight.fundamental"  # nume istoric, păstrat pentru compatibilitate
+KEY_WEIGHT_MOMENTUM = "score.weight.momentum"
 KEY_LOW_MENTIONS_THRESHOLD = "score.low_mentions_threshold"
 KEY_PENALTY_LOW_MENTIONS = "score.penalty.low_mentions"
 KEY_MICROCAP_THRESHOLD = "score.microcap_threshold"
@@ -59,6 +60,7 @@ class ScoringConfig:
     weight_trend: float
     weight_sentiment: float
     weight_future: float
+    weight_momentum: float
     low_mentions_threshold: int
     penalty_low_mentions: float
     microcap_threshold: float
@@ -70,7 +72,8 @@ class ScoringConfig:
 
     @property
     def weights(self) -> dict[str, float]:
-        return {"trend": self.weight_trend, "sentiment": self.weight_sentiment, "future": self.weight_future}
+        return {"trend": self.weight_trend, "sentiment": self.weight_sentiment, "future": self.weight_future,
+                "momentum": self.weight_momentum}
 
 
 def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
@@ -78,6 +81,7 @@ def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
         weight_trend=_float(db, KEY_WEIGHT_TREND, settings.SCORE_WEIGHT_TREND),
         weight_sentiment=_float(db, KEY_WEIGHT_SENTIMENT, settings.SCORE_WEIGHT_SENTIMENT),
         weight_future=_float(db, KEY_WEIGHT_FUTURE, settings.SCORE_WEIGHT_FUNDAMENTAL),
+        weight_momentum=_float(db, KEY_WEIGHT_MOMENTUM, settings.SCORE_WEIGHT_MOMENTUM),
         low_mentions_threshold=max(1, int(_float(db, KEY_LOW_MENTIONS_THRESHOLD, settings.LOW_MENTIONS_THRESHOLD))),
         penalty_low_mentions=_float(db, KEY_PENALTY_LOW_MENTIONS, settings.PENALTY_LOW_MENTIONS),
         microcap_threshold=_float(db, KEY_MICROCAP_THRESHOLD, settings.MICROCAP_THRESHOLD),
@@ -89,8 +93,9 @@ def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
     )
 
 
-def save_scoring_weights(db: Session, trend: float, sentiment: float, future: float) -> None:
-    for key, value in ((KEY_WEIGHT_TREND, trend), (KEY_WEIGHT_SENTIMENT, sentiment), (KEY_WEIGHT_FUTURE, future)):
+def save_scoring_weights(db: Session, trend: float, sentiment: float, future: float, momentum: float = 0.0) -> None:
+    for key, value in ((KEY_WEIGHT_TREND, trend), (KEY_WEIGHT_SENTIMENT, sentiment), (KEY_WEIGHT_FUTURE, future),
+                       (KEY_WEIGHT_MOMENTUM, momentum)):
         if value < 0:
             raise ValueError(_("Weights cannot be negative"))
         kv.set_raw(db, key, str(float(value)))

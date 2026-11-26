@@ -24,6 +24,7 @@ from app.db.session import SessionLocal
 from app.services.aggregations import compute_daily_aggs, process_posts
 from app.services.backtest import run_backtest_cycle
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
+from app.services.momentum import refresh_prices
 from app.services.ranking import ape_rank_limit, candidate_symbols, rank_all
 from app.services.reddit_ingest import ingest_all_subreddits
 from app.services.ticker_validator import revalidate_tickers
@@ -70,7 +71,13 @@ def _fundamentals(db: Session, settings: Settings) -> dict:
         if get_ratios_and_financials(db, symbol):
             refreshed += 1
         db.commit()
-    return {"revalidated": revalidated, "symbols": len(symbols), "refreshed": refreshed}
+    # the daily closes behind the momentum component (the ranking only reads them)
+    try:
+        prices = refresh_prices(db, symbols)
+    except Exception as exc:  # no prices today: the momentum of the last ones stays
+        logger.warning("momentum_prices_failed", extra={"error": str(exc)[:200]})
+        prices = {"error": str(exc)[:200]}
+    return {"revalidated": revalidated, "symbols": len(symbols), "refreshed": refreshed, "prices": prices}
 
 
 def _earnings(db: Session, settings: Settings) -> dict:
@@ -109,7 +116,8 @@ JOBS: dict[str, JobSpec] = {
         JobSpec("process", _process, "reddit", 1800, "Ticker extraction + aggregates only"),
         JobSpec("apewisdom", _apewisdom, "reddit", 900, "ApeWisdom: mentions across Reddit in the past 24 hours"),
         JobSpec("ranking", _ranking, "ranking", 1800, "Score calculation"),
-        JobSpec("fundamentals", _fundamentals, "fundamentals", 3600, "Ticker re-validation + yfinance fundamentals"),
+        JobSpec("fundamentals", _fundamentals, "fundamentals", 3600,
+                "Ticker re-validation + yfinance fundamentals + daily prices (momentum)"),
         JobSpec("earnings", _earnings, "earnings", 1800, "Earnings calendar for the watchlist"),
         JobSpec("backtest", _backtest, "backtest", 3600, "Signal capture + returns"),
         JobSpec("backup", _backup, "backup", 1800, "Daily database copy (VACUUM INTO), keeps the last N"),

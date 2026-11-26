@@ -36,6 +36,23 @@ def _no_local_model(monkeypatch):
     from app.web.routes import analysis as analysis_routes
 
     monkeypatch.setattr(analysis_routes, "loaded_model", lambda *a, **k: None)
+    # never the real `lms`: a report with "Local model" would start LM Studio and load the model (LOCAL_LLM_AUTOSTART)
+    # on the user's GPU — it did on 24.11. test_lmstudio_control replaces lms_path / _run with a fake LM Studio.
+    from app.services import lmstudio_control
+
+    monkeypatch.setattr(lmstudio_control, "lms_path", lambda: None)
+    monkeypatch.setattr(lmstudio_control, "_run", _no_real_lms)
+    # nor LM Studio's API: with its server on, any request naming a model makes LM Studio load it by itself (its
+    # "just in time" loading). Tests get an address where nothing listens; the ones that need answers fake them.
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LOCAL_LLM_URL", "http://127.0.0.1:9")
+    get_settings.cache_clear()
+    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: None)
+
+
+def _no_real_lms(args, timeout):
+    raise AssertionError(f"a test tried to run the real LM Studio command: {args}")
 
 
 @pytest.fixture(autouse=True)

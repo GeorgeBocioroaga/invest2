@@ -156,6 +156,7 @@ app/
     reddit_ingest.py      orchestrare ingestie pe moduri
     ticker_extractor.py   extragere simboluri ($cashtag / bursă / majuscule)
     ticker_precision.py   precizia extragerii pe mențiunile etichetate (TKR-03)
+    sentiment_eval.py     metodele de sentiment pe mențiunile etichetate (SEN-03)
     ticker_validator.py   validare yfinance + cache în tabela tickers
     sentiment.py          VADER + lexicon WSB, mediat cu FinTwitBERT (local, CPU); sentiment per ticker
     aggregations.py       mențiuni + agregate zilnice
@@ -177,6 +178,8 @@ app/
     arctic_shift.py       clientul Arctic Shift (arhiva Reddit): pagini de titluri, cu ritm și așteptare la refuz
     reddit_history.py     importul istoric (totaluri zilnice pe subreddit și simbol, reluabil) și prețurile zilnice
     history_backtest.py   backtestul istoric: atenția, atenția anormală și tonul față de randamentele următoare
+    price_factors.py      backtestul factorilor de preț pe 10 ani (momentum, maxim 52 săpt., revenire, volatilitate)
+    momentum.py           componenta momentum a scorului (percentile) și prețurile zilnice ținute la zi
     lmstudio_control.py   butonul „Pornește modelul local”: serverul LM Studio și modelul, prin comanda lms
     reddit_attention.py   capturile zilnice ApeWisdom: filtrarea simbolurilor, salvarea, statisticile pentru scor
     movers.py             schimbările de scor pe 24 h (doar față de o captură de cel mult 3 ferestre)
@@ -190,6 +193,8 @@ app/
                           pipeline (opțiunile generării, fire de execuție, contextul cercetării),
                           sectors (profiluri de sector), earnings_release (comunicatul 8-K),
                           web_research (cercetarea pe internet a modelului local),
+                          valuation_signals (reacția la raportări, creșterea inclusă în preț — DCF invers),
+                          capex_depreciation (investiții vs. amortizare, durata de viață implicită, scenariul pe 3 ani),
                           credible_sources (lista surselor credibile în engleză: primare, presă, de sector, blocate),
                           runs + run_context + progress (generarea în fundal: coadă, etape, anulare, reluare),
                           diff (ce s-a schimbat față de raportul anterior), indicators (realizat vs. estimat),
@@ -209,7 +214,8 @@ app/
   web/static/js/shell.js  starea datelor din meniul lateral, meniul pe telefon, scurtăturile g + literă
   web/routes/             câte un router pe pagină + admin
 alembic/                  migrări schemă
-eval/                     seturi etichetate manual: ticker_precision.jsonl (200 de mențiuni, TKR-03)
+eval/                     seturi etichetate manual: ticker_precision.jsonl (200 de mențiuni, TKR-03),
+                          sentiment_labels.jsonl (95 de mențiuni, SEN-03)
 scripts/                  start_invest2.ps1 / stop_invest2.ps1 (pornire ascunsă + browser / oprire),
                           arctic_import.py + after_arctic_import.ps1 (importul istoric în fundal, apoi backtestul),
                           create_desktop_shortcut.ps1 (iconița de pe desktop), make_icon.py (iconița),

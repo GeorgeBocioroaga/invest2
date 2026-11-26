@@ -104,7 +104,7 @@ def test_effective_weights_partial_coverage_sums_to_one():
 
 def test_effective_weights_all_zero_guard():
     ew = _effective_weights({"trend": 0.0, "sentiment": 0.0, "future": 0.0}, 1.0)
-    assert ew == {"trend": 0.0, "sentiment": 0.0, "future": 0.0}
+    assert ew == {"trend": 0.0, "sentiment": 0.0, "future": 0.0, "momentum": 0.0}
 
 
 def test_total_score_no_longer_buries_missing_data():

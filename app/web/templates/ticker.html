@@ -65,6 +65,11 @@
     <div class="tk-sc-sub">{{ _("future potential") }}</div>
   </div>
   <div class="tk-score-cell">
+    <div class="tk-sc-label">{{ _("Momentum") }}</div>
+    <div class="tk-sc-value">{{ '%.1f'|format(snapshot.momentum_score) if snapshot and snapshot.momentum_score is not none else '—' }}</div>
+    <div class="tk-sc-sub">{{ _("price trend vs. the other stocks") }}</div>
+  </div>
+  <div class="tk-score-cell">
     <div class="tk-sc-label">{{ _("Reddit trend") }}</div>
     <div class="tk-sc-value">{{ '%.1f'|format(snapshot.reddit_trend_score or 0) if snapshot else '—' }}</div>
     <div class="tk-sc-sub">{{ _("social buzz") }}</div>

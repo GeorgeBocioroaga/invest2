@@ -38,8 +38,10 @@ _FORMULA_RE = re.compile(
 )
 
 
-_DURATION_RE = re.compile(r"\s*-?\s*(?:de\s+)?(?:zile|zi|săptămâni|luni|ani|trimestre|ore|minute|days?|weeks?|months?|"
-                          r"years?|quarters?|hours?|minutes?)\b", re.IGNORECASE)
+# "90 de zile", "12 luni", and the abbreviations written right after the number ("maximul 52s" = 52 de săptămâni,
+# "52w", "90d", "90z", "5y"; not "m", which is millions)
+_DURATION_RE = re.compile(r"\s*-?\s*(?:de\s+)?(?:zile|zi|săptămâni|săpt|luni|ani|trimestre|ore|minute|days?|weeks?|"
+                          r"wks?|months?|years?|quarters?|hours?|minutes?)\b|(?:s|w|wk|d|z|y)\b", re.IGNORECASE)
 
 
 @dataclass

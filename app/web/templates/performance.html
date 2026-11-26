@@ -109,9 +109,9 @@
           <th>{{ _("Mean IC (independent)") }}</th><th>{{ _("t") }}</th><th>{{ _("IC controlling for the prior 20-day return") }}</th><th>{{ _("Verdict") }}</th></tr>
       </thead>
       <tbody>
-        {% set names = {'total': _('Total'), 'trend': _('Trend'), 'sentiment': _('Sentiment'), 'fundamental': _('Fundamental')} %}
+        {% set names = {'total': _('Total'), 'trend': _('Trend'), 'sentiment': _('Sentiment'), 'fundamental': _('Fundamental'), 'momentum': _('Momentum')} %}
         {% set verdicts = {'not_enough': _('too little data'), 'no_signal': _('no signal'), 'positive': _('predicts higher returns'), 'negative': _('predicts lower returns')} %}
-        {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}
+        {% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}
         {% set c = ev.components[key] %}
         <tr>
           <td><strong>{{ names[key] }}</strong></td>
@@ -138,15 +138,42 @@
   </div>
 
 
+  {% if factors and factors.available %}
+  {% set fb = factors %}
+  <div class="card perf-eval" id="factors">
+    <h3>{{ _("Price factors: what predicts the excess return over SPY (backtest on the daily prices)") }}</h3>
+    <p class="muted" style="margin-top:0;">{{ _("%(weeks)s weeks from %(start)s to %(end)s, %(symbols)s stocks (those discussed on Reddit), %(obs)s stock-weeks. A factor counts when the t on independent weeks is at least 2, with the expected sign, and the same sign in both halves of the period.", weeks=fb.weeks, start=fb.start, end=fb.end, symbols=fb.symbols, obs="{:,}".format(fb.observations)) }}</p>
+    {% set fnames = {"mom_12_1": _("12-month momentum (without the last month)"), "mom_6_1": _("6-month momentum"), "high_52w": _("Price vs. the 52-week high"), "ret_1m": _("Last month's return (reversal)"), "vol_3m": _("3-month volatility")} %}
+    <table class="table">
+      <thead><tr><th></th><th>{{ _("Horizon") }}</th><th>{{ _("Expected") }}</th><th>{{ _("Mean IC") }}</th><th>{{ _("t (independent)") }}</th><th>{{ _("1st half / 2nd half") }}</th><th>{{ _("Top − bottom fifth") }}</th><th>{{ _("Holds") }}</th></tr></thead>
+      <tbody>
+        {% for r in fb.results %}
+        <tr>
+          <td>{% if r.horizon == 5 %}<strong>{{ fnames[r.factor] }}</strong>{% endif %}</td>
+          <td>{{ _("%(n)s trading days", n=r.horizon) }}</td>
+          <td>{{ "+" if r.expected > 0 else "−" }}</td>
+          <td>{{ "%.3f"|format(r.all.mean) if r.all.mean is not none else "—" }}</td>
+          <td>{{ r.independent.t if r.independent.t is not none else "—" }} <span class="muted">({{ r.independent.n }})</span></td>
+          <td>{{ "%.3f"|format(r.first_half.mean) if r.first_half.mean is not none else "—" }} / {{ "%.3f"|format(r.second_half.mean) if r.second_half.mean is not none else "—" }}</td>
+          <td>{{ "%+.2f%%"|format(r.spread.mean) if r.spread.mean is not none else "—" }}</td>
+          <td><span class="chip {% if r.holds %}positive{% else %}neutral{% endif %}">{{ _("yes") if r.holds else _("no") }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">{{ _("The momentum component of the score uses the 12-month momentum and the price vs. the 52-week high (the percentile among the stocks ranked together). Limits: the stocks are the ones discussed on Reddit today, so they lean to winners that still exist (survivorship); adjusted prices, no trading costs. Computed on %(when)s by: python -m app.cli price-factors", when=fb.generated_at) }}</p>
+  </div>
+  {% endif %}
+
   {% if decay %}
   <div class="card">
     <h3>{{ _("How the signal fades with the horizon (mean IC per date)") }}</h3>
     <table class="table compact">
-      <thead><tr><th>{{ _("Horizon") }}</th><th>{{ _("Dates") }}</th><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th></tr></thead>
+      <thead><tr><th>{{ _("Horizon") }}</th><th>{{ _("Dates") }}</th><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th><th>{{ _("Momentum") }}</th></tr></thead>
       <tbody>
         {% for d in decay %}
         <tr><td>{{ _("+%(days)s days", days=d.horizon) }}</td><td>{{ d.dates }}</td>
-          {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}<td>{{ '%.3f'|format(d[key]) if d[key] is not none else '—' }}</td>{% endfor %}</tr>
+          {% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}<td>{{ '%.3f'|format(d[key]) if d[key] is not none else '—' }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>
     </table>
@@ -161,11 +188,11 @@
     </p>
     <table class="table">
       <thead>
-        <tr><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th></tr>
+        <tr><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th><th>{{ _("Momentum") }}</th></tr>
       </thead>
       <tbody>
         <tr>
-          {% for key in ['total', 'trend', 'sentiment', 'fundamental'] %}
+          {% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}
           {% set c = perf.correlations[key] %}
           <td{% if c is not none and c > 0.1 %} style="color:#16a34a; font-weight:600;"{% elif c is not none and c < -0.1 %} style="color:#dc2626; font-weight:600;"{% endif %}>
             {% if c is not none %}{{ "%.3f"|format(c) }}{% else %}—{% endif %}

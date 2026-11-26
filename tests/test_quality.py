@@ -67,3 +67,12 @@ def test_quality_command_prints_the_table(db_session, monkeypatch, capsys):
     cli.print_quality(["nvda", "jpm"])
     out = capsys.readouterr().out
     assert "NVDA" in out and "FAIL" in out and "no saved report" in out and "1 of 2 measured, 0 pass" in out
+
+
+def test_durations_and_their_abbreviations_are_not_figures():
+    from app.services.analysis.verify import extract_numbers
+
+    found = lambda text: [t.raw for t in extract_numbers(text)]  # noqa: E731
+    assert found("18 tăieri în 90 de zile, cotă -59,1% sub maximul 52s") == ["59,1%"]
+    assert found("below the 52w high after 90d; 120 weeks") == []
+    assert found("revenue of 250 and 52 million") == ["250", "52 million"]  # numbers and amounts stay figures

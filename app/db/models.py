@@ -194,6 +194,7 @@ class ScoreSnapshot(Base):
     reddit_trend_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     reddit_sentiment_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     fundamental_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    momentum_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # price momentum, 0-100 (migration 0011)
     penalties: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     explanation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -244,6 +245,7 @@ class SignalOutcome(Base):
     trend_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     sentiment_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     fundamental_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    momentum_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     mentions: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     entry_price: Mapped[float | None] = mapped_column(Float, nullable=True)

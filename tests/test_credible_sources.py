@@ -18,6 +18,8 @@ def test_classify_sites_names_and_urls():
     assert credible.classify("old.reddit.com") == "blocked" and credible.classify("coindcx.com") == "blocked"
     assert credible.classify("semiengineering.com", specialist=("semiengineering.com",)) == "specialist"
     assert credible.classify("finance.yahoo.com") == "other" and credible.classify("") == "other"
+    assert credible.classify("kucoin.com") == "blocked" and credible.classify("pmarketresearch.com") == "blocked"
+    assert credible.classify("www.gartner.com") == "press" and credible.classify("omdia.tech.informa.com") == "press"
 
 
 def test_screen_drops_blocked_and_keeps_other_only_when_credible_are_few():
@@ -27,6 +29,8 @@ def test_screen_drops_blocked_and_keeps_other_only_when_credible_are_few():
     rows += [{"domain": "reuters.com"}]
     assert [r["domain"] for r in credible.screen(rows)] == ["sec.gov", "cnbc.com", "reuters.com"]
     assert all(r["credibility"] != "blocked" for r in credible.screen(rows))
+    many_other = [{"domain": f"blog{i}.net"} for i in range(5)] + [{"domain": "cnbc.com"}]
+    assert [r["domain"] for r in credible.screen(many_other)] == ["cnbc.com", "blog0.net", "blog1.net"]
 
 
 def test_feeds_carry_the_publisher_site():

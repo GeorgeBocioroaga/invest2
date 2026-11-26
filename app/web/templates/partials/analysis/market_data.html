@@ -39,6 +39,60 @@
       <p class="muted">{{ _("Not available in this analysis — press “Regenerate”.") }}</p>
     {% endif %}
 
+    {# ── Earnings reactions and the growth the price implies (valuation_signals.py) ──────────── #}
+    {% set vd = (payload or {}).get("verified_data") or {} %}
+    {% set er = vd.get("earnings_reactions") or {} %}{% set ig = vd.get("implied_growth") or {} %}
+    {% if er.get("reports") or ig %}
+    <h3 class="an-h3" id="evaluare">{{ _("Reaction to earnings and the growth the price implies") }}</h3>
+    {% if er.get("reports") %}{% set es = er.summary %}
+    <div class="card an-table-card">
+      <p class="muted" style="margin-top:0;">{{ _("The move on the first trading day after each report (after the close: the next day; before the open: the same day) and over the next 5 days, both against SPY.") }}
+        {% if es %}{{ _("On average the stock moved %(abs)s%% (either way) against SPY; after %(beats)s beats it rose %(up)s times (mean %(after_beat)s%%).", abs=es.mean_abs_excess_1d_pct, beats=es.beats, up=es.beats_followed_by_rise, after_beat=("%+.1f"|format(es.mean_excess_1d_after_beat_pct)) if es.mean_excess_1d_after_beat_pct is not none else "—") }}{% if es.misses %} {{ _("After %(n)s misses: mean %(after_miss)s%%.", n=es.misses, after_miss=("%+.1f"|format(es.mean_excess_1d_after_miss_pct)) if es.mean_excess_1d_after_miss_pct is not none else "—") }}{% endif %}{% endif %}</p>
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Quarter") }}</th><th>{{ _("Reported") }}</th><th>{{ _("EPS surprise") }}</th><th>{{ _("Move, 1 day") }}</th><th>{{ _("vs. SPY, 1 day") }}</th><th>{{ _("vs. SPY, 5 days") }}</th></tr></thead>
+        <tbody>
+          {% for r in er.reports %}
+          <tr><td><strong>{{ r.quarter }}</strong></td>
+            <td>{{ r.announced }} <span class="muted">{{ _("after the close") if r.timing == "after_close" else _("before the open") }}</span></td>
+            <td class="{{ 'pos' if (r.eps_surprise_pct or 0) > 0 else 'neg' if (r.eps_surprise_pct or 0) < 0 else '' }}">{{ '%+.1f%%'|format(r.eps_surprise_pct) if r.eps_surprise_pct is not none else '—' }}</td>
+            <td>{{ '%+.1f%%'|format(r.move_1d_pct) if r.move_1d_pct is not none else '—' }}</td>
+            <td class="{{ 'pos' if (r.excess_1d_pct or 0) > 0 else 'neg' }}">{{ '%+.1f%%'|format(r.excess_1d_pct) if r.excess_1d_pct is not none else '—' }}</td>
+            <td class="{{ 'pos' if (r.excess_5d_pct or 0) > 0 else 'neg' }}">{{ '%+.1f%%'|format(r.excess_5d_pct) if r.excess_5d_pct is not none else '—' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if ig %}
+    <div class="card">
+      <h4 style="margin-top:0;">{{ _("What growth is priced in (reverse DCF)") }}</h4>
+      {% if ig.get("reason") == "financial_sector" %}
+        <p class="muted">{{ _("Not calculated for banks and insurers: their cash flow is not a free cash flow.") }}</p>
+      {% elif ig.get("bases") %}
+        <p class="muted" style="margin-top:0;">{{ _("The yearly growth of the free cash flow, for %(years)s years, that today's enterprise value (%(ev)s) needs, with a discount rate of %(rate)s%% (risk-free + beta × equity premium) and %(terminal)s%% growth afterwards. The answer depends on the rate: the ±1 point columns show by how much.", years=ig.years, ev=fmt(ig.enterprise_value_usd, 'usd'), rate=ig.discount_rate_pct, terminal=ig.terminal_growth_pct) }}</p>
+        <table class="table an-table">
+          <thead><tr><th>{{ _("Cash flow used") }}</th><th>{{ _("Free cash flow") }}</th><th>{{ _("FCF yield") }}</th><th>{{ _("Implied growth / year") }}</th><th>{{ _("rate −1 pt") }}</th><th>{{ _("rate +1 pt") }}</th></tr></thead>
+          <tbody>
+            {% for b in ig.bases %}
+            <tr><td><strong>{{ _("last 12 months") if b.basis == "ttm" else _("fiscal year %(label)s", label=b.basis) }}</strong></td>
+              <td>{{ fmt(b.free_cashflow_usd, 'usd') if b.free_cashflow_usd is not none else '—' }}</td>
+              <td>{{ '%.1f%%'|format(b.fcf_yield_pct) if b.get("fcf_yield_pct") is not none else '—' }}</td>
+              {% if b.get("implied_fcf_growth_pct") is not none %}
+              <td><strong>{{ '%+.1f%%'|format(b.implied_fcf_growth_pct) }}</strong></td>
+              <td>{{ '%+.1f%%'|format(b.at_rate_minus_1_pct) if b.at_rate_minus_1_pct is not none else '—' }}</td>
+              <td>{{ '%+.1f%%'|format(b.at_rate_plus_1_pct) if b.at_rate_plus_1_pct is not none else '—' }}</td>
+              {% else %}
+              <td colspan="3" class="muted">{{ _("negative or missing cash flow: the method does not apply") if b.get("reason") in ("negative_fcf", "missing_data") else _("outside the range the method can solve") }}</td>
+              {% endif %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="muted">{{ _("Compare it with the growth the company has had and what the analysts expect (Future estimates above). A year of heavy investment can make the last 12 months' cash flow near zero; the fiscal-year line is steadier but older.") }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% endif %}
+
     {# ── Price targets ──────────────────────────────────────────────────── #}
     <h3 class="an-h3" id="tinte">{{ _("Analyst price targets") }}</h3>
     {% if analysts and analysts.consensus %}
@@ -215,6 +269,62 @@
     {% endif %}
 
     {# ── Insider transactions ───────────────────────────────────────────── #}
+    {# ── Capex and depreciation (capex_depreciation.py: Burry's argument on the AI cloud providers) ── #}
+    {% set cd = ((payload or {}).get("verified_data") or {}).get("capex_depreciation") or {} %}
+    {% if cd.get("available") %}
+    <h3 class="an-h3" id="amortizare">{{ _("Capex and depreciation") }}</h3>
+    <div class="card an-table-card">
+      <p class="muted" style="margin-top:0;">{{ _("Michael Burry's argument (Nov. 2025): the AI cloud providers depreciate their servers over 5–6 years when they last 2–3, so depreciation is too low and earnings too high. Implied useful life = the depreciable assets (without land and construction in progress) / the year's depreciation; it blends buildings and servers, so its trend says more than its level.") }}</p>
+      {% for f in cd.flags %}
+        <p class="note warn">{% if f == "depreciation_wave" %}{{ _("Capex is far above depreciation (last 4 quarters): as the new assets enter service, depreciation will rise.") }}{% elif f == "life_lengthening" %}{{ _("The implied useful life lengthened while capex grew: depreciation is spread over more years exactly when spending peaks.") }}{% elif f == "young_assets" %}{{ _("Less than 30% of the assets is depreciated: most of their depreciation is still ahead.") }}{% endif %}</p>
+      {% endfor %}
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Fiscal year") }}</th><th>{{ _("Capex") }}</th><th>{{ _("% of revenue") }}</th><th>{{ _("% of operating cash flow") }}</th><th>{{ _("Capex / depreciation") }}</th><th>{{ _("Implied useful life") }}</th><th>{{ _("Already depreciated") }}</th><th>{{ _("Construction in progress") }}</th></tr></thead>
+        <tbody>
+          {% if cd.ttm %}
+          <tr><td><strong>{{ _("last 4 quarters") }}</strong><div class="muted">{{ _("to %(day)s", day=cd.ttm.quarter_end) }}</div></td>
+            <td>{{ fmt(cd.ttm.capex_usd, 'usd') }}</td><td>—</td><td>—</td>
+            <td class="{{ 'neg' if (cd.ttm.capex_to_depreciation or 0) >= 2.5 else '' }}"><strong>{{ '%.1f×'|format(cd.ttm.capex_to_depreciation) if cd.ttm.capex_to_depreciation is not none else '—' }}</strong></td>
+            <td colspan="3" class="muted">{{ _("latest quarter: capex %(capex)s, depreciation %(dep)s", capex=fmt(cd.ttm.latest_quarter_capex_usd, 'usd'), dep=fmt(cd.ttm.latest_quarter_depreciation_usd, 'usd')) }}</td></tr>
+          {% endif %}
+          {% for y in cd.years %}
+          <tr><td><strong>{{ y.fiscal_year_end }}</strong></td>
+            <td>{{ fmt(y.capex_usd, 'usd') if y.capex_usd is not none else '—' }}</td>
+            <td>{{ '%.1f%%'|format(y.capex_pct_revenue) if y.capex_pct_revenue is not none else '—' }}</td>
+            <td>{{ '%.0f%%'|format(y.capex_pct_ocf) if y.capex_pct_ocf is not none else '—' }}</td>
+            <td>{{ '%.1f×'|format(y.capex_to_depreciation) if y.capex_to_depreciation is not none else '—' }}</td>
+            <td>{{ _("%(n)s years", n=y.implied_useful_life_years) if y.implied_useful_life_years is not none else '—' }}{% if cd.construction_gaps and not y.construction_known %} *{% endif %}</td>
+            <td>{{ '%.0f%%'|format(y.share_depreciated_pct) if y.share_depreciated_pct is not none else '—' }}</td>
+            <td>{{ fmt(y.construction_in_progress_usd, 'usd') if y.construction_in_progress_usd else '—' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if cd.construction_gaps %}<p class="muted">{{ _("* Yahoo gives no construction in progress for this year: the base holds assets not yet in service, so the useful life is overstated and not comparable with the other years.") }}</p>{% endif %}
+      {% if cd.get("policy_changes") %}
+      <p class="muted">{{ _("Useful lives declared in the annual reports:") }} {% for c in cd.policy_changes %}{{ _(c) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
+      {% endif %}
+      {% set sc = cd.scenario %}
+      {% if sc %}
+      <h4>{{ _("Scenario: servers depreciated over %(short)s years instead of %(life)s", short=sc.scenario_life_years|int, life='%g'|format(sc.company_life_years)) }}</h4>
+      {% set re = sc.get("realistic") %}{% set ub = sc.get("upper_bound") %}
+      <table class="table an-table">
+        <thead><tr><th></th><th>{{ _("Assets re-depreciated") }}</th><th>{{ _("Extra depreciation / year") }}</th><th>{{ _("% of pre-tax income") }}</th><th>{{ _("Per share, after tax") }}</th></tr></thead>
+        <tbody>
+          {% if re %}<tr><td><strong>{{ _("realistic") }}</strong><div class="muted">{{ _("%(pct)s%% of the last 3 years' capex (the servers)", pct=(sc.server_share * 100)|int) }}</div></td>
+            <td>{{ fmt(re.servers_bought_usd, 'usd') }}</td><td><strong>{{ fmt(re.extra_depreciation_usd, 'usd') }}</strong></td>
+            <td>{{ '%.1f%%'|format(re.pct_of_pretax_income) if re.pct_of_pretax_income is not none else '—' }}</td>
+            <td>{{ '−$%.2f'|format(re.eps_impact_usd) if re.eps_impact_usd is not none else '—' }}</td></tr>{% endif %}
+          {% if ub %}<tr><td><strong>{{ _("upper bound") }}</strong><div class="muted">{{ _("the whole equipment line") }}</div></td>
+            <td>{{ fmt(ub.equipment_gross_usd, 'usd') }}</td><td>{{ fmt(ub.extra_depreciation_usd, 'usd') }}</td>
+            <td>{{ '%.1f%%'|format(ub.pct_of_pretax_income) if ub.pct_of_pretax_income is not none else '—' }}</td>
+            <td>{{ '−$%.2f'|format(ub.eps_impact_usd) if ub.eps_impact_usd is not none else '—' }}</td></tr>{% endif %}
+        </tbody>
+      </table>
+      <p class="muted">{{ _("Scenarios, not facts. Realistic: half of the capex of the last 3 fiscal years is servers (Microsoft's CFO: about half goes to CPUs, GPUs and other short-lived assets); for the five large cloud providers it lands near Burry's own estimate ($176 billion over 2026–2028). Upper bound: the whole equipment line (gross PP&E minus land, buildings, leases and construction in progress), which for some companies still holds data-centre buildings. Against Burry: H100 chips from 2022–23 still rent at about $3 an hour in 2026, so the physical life is longer than 2–3 years; what falls fast is the value (rents down 60–75%% from the 2024 peak). The %(life)s years are the server life the company discloses%(known)s.", life='%g'|format(sc.company_life_years), known="" if sc.company_life_known else _(" (unknown here: the usual 6 years)")) }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
     <h3 class="an-h3" id="insideri">{{ _("Insider transactions (management, directors)") }}</h3>
     {% if insiders %}
     {% set s = insiders.summary %}{% set w90 = s.recent %}{% set w12 = s.year %}

@@ -67,7 +67,7 @@ def format_surprise(value: float | None, unit: str = "") -> str:
 
 def _nice_ticks(lo: float, hi: float, count: int = 4) -> list[float]:
     span = hi - lo
-    if span <= 0:
+    if not math.isfinite(span) or span <= 0:
         return [lo]
     raw = span / count
     magnitude = 10 ** math.floor(math.log10(raw))
@@ -190,8 +190,9 @@ def render_target_chart(history: dict[str, list] | None, actions: list[dict[str,
     from datetime import date as _date
 
     history = history or {}
+    # yfinance sometimes leaves a day without a price (NaN): skipped, or the axis cannot be drawn
     prices = [(_date.fromisoformat(d), p) for d, p in zip(history.get("dates") or [], history.get("prices") or [])
-              if p is not None]
+              if isinstance(p, (int, float)) and math.isfinite(p)]
     targets = [(_date.fromisoformat(a["day"]), a) for a in actions if a.get("target")]
     if not prices and not targets:
         return Markup(f'<div class="chart-empty">{escape(_("No price or target data."))}</div>')

@@ -17,7 +17,8 @@
     'localModel': _('Local model — %(model)s'),
     'lmStopped': _('LM Studio stopped'),
     'lmStarting': _('LM Studio is starting…'),
-    'noLocalModel': _('The local model is not ready: with "Local model" the generation would end without a new report. Start it with the button (1–2 minutes), or choose Automatic / Gemini.'),
+    'details': {'starting the local model in LM Studio': _('starting the local model in LM Studio')},
+    'noLocalModel': _('The local model is not loaded: the generation will first start it in LM Studio (1–2 minutes more). You can also start it now with the button, or choose Automatic / Gemini.'),
     'status': {
       'queued': _('Waiting in the queue'), 'running': _('Generating…'), 'cancelling': _('Stopping…'),
       'done': _('Done'), 'done_partial': _('Done (partial)'), 'failed': _('The generation failed'),
@@ -61,7 +62,7 @@
   function refresh() {
     if (web) web.disabled = provider && provider.value === 'gemini';
     if (!hint) return;
-    // "Local model" chosen while LM Studio has no model loaded: the generation would end without a new report
+    // "Local model" chosen while LM Studio has no model loaded: the generation starts it first (LOCAL_LLM_AUTOSTART)
     const noModel = provider && provider.value === 'local' && hint.dataset.checked && !hint.dataset.local;
     hint.textContent = noModel ? T.noLocalModel : fill(T.hint, {duration: expected()});
     hint.classList.toggle('an-gen-warn', !!noModel);
@@ -123,7 +124,7 @@
       if (st.seconds) parts.push(minSec(st.seconds));
       if (st.tokens) parts.push(fill(T.tokens, {count: st.tokens}));
       if (st.tps) parts.push(fill(T.tps, {tps: Number(st.tps).toFixed(1)}));
-      if (st.detail) parts.push(st.detail);
+      if (st.detail) parts.push(T.details[st.detail] || st.detail);
       li.textContent = parts.join(' · ');
       return li;
     }));

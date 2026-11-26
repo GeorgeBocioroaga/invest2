@@ -9,6 +9,8 @@ Exemple:
     python -m app.cli quality          # cifre verzi / albastre / roșii pe setul de referință (fără rețea)
     python -m app.cli reddit-history   # importul istoric Arctic Shift (2 ani de titluri) + prețuri + backtest
     python -m app.cli ticker-precision # precizia extragerii tickerelor pe setul etichetat (TKR-03, fără rețea)
+    python -m app.cli sentiment-eval   # metodele de sentiment pe mențiunile etichetate (SEN-03)
+    python -m app.cli price-factors    # backtestul factorilor de preț pe prețurile zilnice (momentum etc.)
 """
 
 from __future__ import annotations
@@ -39,6 +41,38 @@ def print_ticker_precision() -> None:
                         ("REAL TICKERS LOST:", result["lost_true"])):
         if rows:
             print(title, ", ".join(f"#{r['n']} {r['symbol']}" for r in rows))
+
+
+def print_sentiment_eval() -> None:
+    """SEN-03: VADER and the app's method on the hand-labelled mentions (eval/sentiment_labels.jsonl)."""
+    from app.services import sentiment_eval
+
+    result = sentiment_eval.evaluate()
+    print(f"{result['total']} labelled mentions, {result['vader']['n']} about the stock (the rest: not about it)")
+    print(f"{'method':<34}{'Spearman':>9}{'bullish':>9}{'bearish':>9}{'neutral':>9}")
+    for name, v in (("VADER + WSB lexicon", result["vader"]), (result["app_method"], result["app"])):
+        cells = "".join(f"{a}/{b}".rjust(9) for a, b in (v["bullish"], v["bearish"], v["neutral"]))
+        rho = "-" if v["spearman"] is None else f"{v['spearman']:.2f}"
+        print(f"{name[:33]:<34}{rho:>9}{cells}")
+    print("bullish / bearish: on the right side of +/-0.05; neutral: inside it")
+
+
+def print_price_factors() -> None:
+    """The price-factor backtest on daily_prices (saved for the performance page)."""
+    from app.services import price_factors
+
+    with SessionLocal() as db:
+        result = price_factors.run_and_store(db)
+    if not result.get("available"):
+        print("no prices: run python -m app.cli reddit-history --skip-import first")
+        return
+    print(f"{result['weeks']} weeks {result['start']} -> {result['end']}, {result['symbols']} stocks, "
+          f"{result['observations']} stock-weeks")
+    print(f"{'factor':<10}{'h':>4}{'exp':>5}{'IC':>8}{'t indep':>9}{'1st':>8}{'2nd':>8}{'spread%':>9}  holds")
+    for r in result["results"]:
+        a, i, f, s, sp = r["all"], r["independent"], r["first_half"], r["second_half"], r["spread"]
+        print(f"{r['factor']:<10}{r['horizon']:>4}{'+' if r['expected'] > 0 else '-':>5}{a['mean']!s:>8}"
+              f"{i['t']!s:>9}{f['mean']!s:>8}{s['mean']!s:>8}{sp['mean']!s:>9}  {'yes' if r['holds'] else 'no'}")
 
 
 def print_quality(symbols: list[str]) -> None:
@@ -117,6 +151,8 @@ def main() -> None:
     qual = sub.add_parser("quality", help="Calitatea rapoartelor salvate pe setul de referință (Q-01), fără rețea")
     qual.add_argument("symbols", nargs="*", help="Alte tickere decât setul de referință")
     sub.add_parser("ticker-precision", help="Precizia extragerii tickerelor pe mențiunile etichetate (TKR-03)")
+    sub.add_parser("sentiment-eval", help="Metodele de sentiment pe mențiunile etichetate manual (SEN-03)")
+    sub.add_parser("price-factors", help="Backtestul factorilor de preț (momentum, maxim 52 săpt.) pe prețurile zilnice")
     hist = sub.add_parser("reddit-history", help="Import istoric din arhiva Arctic Shift (titluri de postări), apoi "
                                                  "prețurile zilnice și backtestul istoric")
     hist.add_argument("--since", default=None, help="Prima zi (implicit: acum 2 ani)")
@@ -128,6 +164,13 @@ def main() -> None:
 
     if args.command == "ticker-precision":
         print_ticker_precision()
+        return
+    if args.command == "sentiment-eval":
+        print_sentiment_eval()
+        return
+    if args.command == "price-factors":
+        init_db()
+        print_price_factors()
         return
     if args.command == "show-config":
         data = get_settings().model_dump()

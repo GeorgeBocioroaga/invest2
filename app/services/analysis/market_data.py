@@ -18,6 +18,7 @@ from typing import Any
 import yfinance as yf
 
 from app.services.analysis.analysts import build_analyst_view
+from app.services.analysis.capex_depreciation import capex_depreciation
 from app.services.analysis.financial_health import analyze_financial_health
 from app.services.analysis.holders import build_holders_view
 from app.services.analysis.insiders import parse_yahoo_transactions
@@ -58,7 +59,9 @@ def _eps_history(ticker: yf.Ticker, fy_end_month: int) -> dict[FiscalQuarter, di
                 continue
             fq = reported_quarter(idx.date(), fy_end_month)
             surprise = _num(row.get("Surprise(%)"))
-            history[fq] = {"actual": actual, "estimate": _num(row.get("EPS Estimate")), "surprise_pct": surprise}
+            # the announcement time (with its time zone): before the open or after the close (valuation_signals)
+            history[fq] = {"actual": actual, "estimate": _num(row.get("EPS Estimate")), "surprise_pct": surprise,
+                           "announced": idx.isoformat()}
 
     try:
         eh = ticker.earnings_history
@@ -281,6 +284,9 @@ def fetch_market_data(symbol: str) -> dict[str, Any]:
         _safe("insider_transactions")), [])
     income = _safe("quarterly_income_stmt")
     cashflow = _safe("quarterly_cashflow")
+    # capex vs. depreciation and the implied useful life (Burry's argument on the AI cloud providers)
+    data["capex_depreciation"] = _guard("capex_depreciation", lambda: capex_depreciation(
+        _safe("balance_sheet"), _safe("cashflow"), _safe("income_stmt"), cashflow, symbol), {"available": False})
     data["actuals"] = {
         "revenue": _statement_row(income, ("Total Revenue", "Operating Revenue"), fy_end_month),
         "gross_profit": _statement_row(income, ("Gross Profit",), fy_end_month),

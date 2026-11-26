@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.services.backtest import ALL_HORIZONS, compute_performance
 from app.services.evaluation import evaluate_by_date, ic_decay
 from app.services.history_backtest import cached as history_cached
+from app.services.price_factors import cached as factors_cached
 from app.web.templating import templates
 
 router = APIRouter()
@@ -24,6 +25,8 @@ def performance(request: Request, db: Session = Depends(get_db), horizon: int = 
         "decay": ic_decay(db),
         # the historical backtest on the Arctic Shift archive, computed by the CLI (only read here)
         "history": history_cached(db),
+        # the price factors over 10 years (python -m app.cli price-factors; only read here)
+        "factors": factors_cached(db),
     })
 
 

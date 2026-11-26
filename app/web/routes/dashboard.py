@@ -113,7 +113,7 @@ def api_movers(
 
 
 CSV_COLUMNS = (
-    "symbol", "company_name", "total_score", "trend_score", "sentiment_score", "fundamental_score",
+    "symbol", "company_name", "total_score", "trend_score", "sentiment_score", "fundamental_score", "momentum_score",
     "mentions", "current_price", "upside_pct", "data_coverage", "sector", "ape_mentions",
 )
 

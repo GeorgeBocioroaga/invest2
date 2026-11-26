@@ -38,7 +38,8 @@ def _current_values(db: Session) -> dict:
             indent=2,
         ),
         "weights_json": json.dumps(
-            {"trend": config.weight_trend, "sentiment": config.weight_sentiment, "fundamental": config.weight_future},
+            {"trend": config.weight_trend, "sentiment": config.weight_sentiment, "fundamental": config.weight_future,
+             "momentum": config.weight_momentum},
             indent=2,
         ),
         "microcap": f"{config.microcap_threshold:.0f}",
@@ -75,11 +76,12 @@ def _apply(db: Session, subreddits_json: str, weights_json: str, min_market_cap:
         trend = float(weights.get("trend", 0))
         sentiment = float(weights.get("sentiment", 0))
         future = float(weights.get("fundamental", weights.get("future", 0)))
+        momentum_weight = float(weights.get("momentum", 0))
     except (TypeError, ValueError) as exc:
         raise ValueError(_("Weights must be numbers")) from exc
-    if trend + sentiment + future <= 0:
+    if trend + sentiment + future + momentum_weight <= 0:
         raise ValueError(_("The sum of the weights must be positive"))
-    rs.save_scoring_weights(db, trend, sentiment, future)
+    rs.save_scoring_weights(db, trend, sentiment, future, momentum_weight)
 
     try:
         rs.save_microcap_threshold(db, float(min_market_cap.replace("_", "").replace(",", "")))

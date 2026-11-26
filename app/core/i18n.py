@@ -87,8 +87,12 @@ def gettext(message: Any, lang: str | None = None, **params: Any) -> str:
         try:
             return text % params
         except (KeyError, TypeError, ValueError):
-            logger.warning("translation_format_failed", extra={"message": str(message)[:80]})
-            return str(message) % params
+            # "message" is a reserved LogRecord field: using it as an extra key made this warning itself raise
+            logger.warning("translation_format_failed", extra={"msgid": str(message)[:80]})
+            try:
+                return str(message) % params
+            except (KeyError, TypeError, ValueError):
+                return str(message)  # a stray "%" in the English text too: show it unformatted, never a 500
     return text
 
 

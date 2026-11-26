@@ -11,11 +11,15 @@ from app.core.config import Settings
 from app.db.models import ScoreSnapshot, Ticker, TickerMention, WatchlistItem
 from app.services.finance_provider import get_ratios_and_financials
 from app.services.future_scoring import compute_future_score
+from app.services import momentum
 from app.services.hype import hype_risk, price_run_up
 from app.services.reddit_attention import recent_symbols
 from app.services.reddit_scoring import get_reddit_scores
 from app.services.ticker_extractor import INDEX_ETFS
 from app.services.runtime_settings import ScoringConfig, load_scoring_config
+
+
+MOMENTUM_NEUTRAL = 50.0  # the momentum used for a stock without enough price history
 
 
 def _penalty_low_mentions(count: int, threshold: int, penalty: float) -> float:
@@ -38,7 +42,7 @@ def _penalty_low_data(coverage: float, penalty: float, enabled: bool) -> float:
     return penalty * (1.0 - coverage)
 
 
-def _effective_weights(weights: dict[str, float], coverage: float) -> dict[str, float]:
+def _effective_weights(weights: dict[str, float], coverage: float, has_momentum: bool = True) -> dict[str, float]:
     """
     Ponderi adaptive (2026-06) — rezolvă problema "Future Score = 0 pentru ~40% din acțiuni".
 
@@ -56,16 +60,20 @@ def _effective_weights(weights: dict[str, float], coverage: float) -> dict[str, 
     Lipsa datelor rămâne vizibilă în scor prin penalizarea separată `low_data`
     (vezi _penalty_low_data) — astfel o acțiune cu date complete păstrează un
     avantaj corect față de una identică dar fără date analyst.
+
+    Momentum (2026-11-24): ponderea lui iese doar când rularea nu are deloc date de momentum (has_momentum=False);
+    o acțiune fără istoric de prețuri primește valoarea neutră 50, nu ponderea mutată la Future Score.
     """
     coverage = max(0.0, min(1.0, coverage))
     eff = {
         "trend": max(0.0, weights.get("trend", 0.0)),
         "sentiment": max(0.0, weights.get("sentiment", 0.0)),
         "future": max(0.0, weights.get("future", 0.0)) * coverage,
+        "momentum": max(0.0, weights.get("momentum", 0.0)) if has_momentum else 0.0,
     }
     total = sum(eff.values())
     if total <= 0.0:
-        return {"trend": 0.0, "sentiment": 0.0, "future": 0.0}
+        return {key: 0.0 for key in eff}
     return {k: v / total for k, v in eff.items()}
 
 
@@ -94,7 +102,8 @@ def ape_rank_limit(settings: Settings) -> int | None:
 
 
 def compute_total_score(db: Session, symbol: str, settings: Settings,
-                        config: ScoringConfig | None = None) -> dict[str, Any]:
+                        config: ScoringConfig | None = None, momentum_row: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`momentum_row`: this stock's row from momentum.compute (the percentile among the stocks of the same run)."""
     config = config or load_scoring_config(db, settings)
     weights = config.weights
 
@@ -108,10 +117,15 @@ def compute_total_score(db: Session, symbol: str, settings: Settings,
     future_score = future.score
     coverage = future.weight_coverage
 
-    eff_weights = _effective_weights(weights, coverage)
+    momentum_score = (momentum_row or {}).get("score")
+    # without ~6 months of prices (a recent listing) the momentum is unknown: the neutral middle (50) counts, not
+    # nothing — moving its weight to the Future Score (often 95-100) put such stocks at the top of the ranking
+    momentum_used = momentum_score if momentum_score is not None else MOMENTUM_NEUTRAL
+    eff_weights = _effective_weights(weights, coverage, has_momentum=momentum_row is not None)
     base_score = (eff_weights["trend"] * trend_score
                   + eff_weights["sentiment"] * sentiment_score
-                  + eff_weights["future"] * future_score)
+                  + eff_weights["future"] * future_score
+                  + eff_weights["momentum"] * momentum_used)
 
     # the mentions behind the trend: the app's own, or ApeWisdom's when it sees more (trend_source)
     mentions_7d = int(reddit.get("mentions_7d_effective") or reddit.get("total_mentions_7d") or 0)
@@ -136,6 +150,10 @@ def compute_total_score(db: Session, symbol: str, settings: Settings,
         "future_score": future_score,
         "future_components_used": future.components_used,
         "future_explanation": future.explanation,
+        "momentum_score": momentum_score,
+        "momentum_used": momentum_used,
+        # the price factors behind it: 12-month momentum without the last month, price / 52-week high, 6-month
+        "momentum": {k: (momentum_row or {}).get(k) for k in ("mom_12_1", "high_52w", "mom_6_1", "days")},
         "mentions_count": mentions_7d,
         "total_mentions_7d": mentions_7d,
         "own_mentions_7d": int(reddit.get("total_mentions_7d") or 0),
@@ -169,7 +187,7 @@ def compute_total_score(db: Session, symbol: str, settings: Settings,
     db.add(ScoreSnapshot(
         symbol=symbol, as_of_ts=datetime.now(tz=timezone.utc),
         reddit_trend_score=trend_score, reddit_sentiment_score=sentiment_score,
-        fundamental_score=future_score, penalties=sum(penalties.values()),
+        fundamental_score=future_score, momentum_score=momentum_score, penalties=sum(penalties.values()),
         total_score=total_score, explanation_json=json.dumps(explanation),
     ))
     return {"symbol": symbol, "total_score": round(total_score, 2)}
@@ -178,7 +196,10 @@ def compute_total_score(db: Session, symbol: str, settings: Settings,
 def rank_all(db: Session, settings: Settings) -> list[dict[str, Any]]:
     config = load_scoring_config(db, settings)
     results = []
-    for symbol in candidate_symbols(db, settings.RANKING_LOOKBACK_DAYS, ape_rank_limit(settings)):
-        results.append(compute_total_score(db, symbol, settings, config))
+    symbols = candidate_symbols(db, settings.RANKING_LOOKBACK_DAYS, ape_rank_limit(settings))
+    # momentum is relative: each stock's percentile among the stocks of this run (prices from daily_prices only)
+    momentum_rows = momentum.compute(db, symbols)
+    for symbol in symbols:
+        results.append(compute_total_score(db, symbol, settings, config, momentum_rows.get(symbol)))
         db.commit()  # tranzacții scurte: fundamentalele pot face apeluri de rețea
     return results

@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     # What the "Start the local model" button loads (lms load <key>), and with what context (thinking needs 32768)
     LOCAL_LLM_LOAD_MODEL: str = "qwen/qwen3.8-27b"
     LOCAL_LLM_CONTEXT: int = 32768
+    # LM Studio unloads the model after this many minutes without use (frees the GPU memory); 0 = keep it loaded
+    LOCAL_LLM_IDLE_MINUTES: int = 60
+    # a report with "Local model" chosen starts LM Studio and loads the model by itself when it is not ready
+    LOCAL_LLM_AUTOSTART: bool = True
     # medium = „gândește" înainte (pe AVGO: 46 de cifre verificate vs. 24, dar ~20 min în loc de ~6; cere context 32768);
     # none = răspunde direct; low / high = mai puțină / mai multă gândire
     LOCAL_LLM_REASONING: str = "medium"
@@ -152,9 +156,12 @@ class Settings(BaseSettings):
     # The Reddit trend is not rewarded until it proves itself (SCR-07): studies find attention spikes are followed by
     # negative returns over 1–20 days, and the app's own backtest has too few dates to say otherwise. Spikes are
     # shown as a "hype risk" warning instead. Sentiment keeps a small weight (accuracy on Reddit text tops out ~69%).
+    # 2026-11-24, from the backtests: Reddit attention and tone predicted nothing over two years (history_backtest),
+    # price momentum did over nine (price_factors); the analysts' Future Score is still being measured live
     SCORE_WEIGHT_TREND: float = 0.0
-    SCORE_WEIGHT_SENTIMENT: float = 0.05
-    SCORE_WEIGHT_FUNDAMENTAL: float = 0.95
+    SCORE_WEIGHT_SENTIMENT: float = 0.0
+    SCORE_WEIGHT_FUNDAMENTAL: float = 0.5
+    SCORE_WEIGHT_MOMENTUM: float = 0.5
     LOW_MENTIONS_THRESHOLD: int = 5
     PENALTY_LOW_MENTIONS: float = 10.0
     MICROCAP_THRESHOLD: float = 2_000_000_000

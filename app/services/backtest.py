@@ -85,6 +85,7 @@ def capture_signals(db: Session) -> dict[str, Any]:
             symbol=symbol, as_of_date=snap_date, as_of_ts=snap.as_of_ts,
             total_score=snap.total_score, trend_score=snap.reddit_trend_score,
             sentiment_score=snap.reddit_sentiment_score, fundamental_score=snap.fundamental_score,
+            momentum_score=snap.momentum_score,
             entry_price=entry_price, status="pending",
         ))
         captured += 1
@@ -240,7 +241,7 @@ def _excess_return(outcome: SignalOutcome, horizon: int) -> float | None:
 
 
 COMPONENTS = (("total", "total_score"), ("trend", "trend_score"), ("sentiment", "sentiment_score"),
-              ("fundamental", "fundamental_score"))
+              ("fundamental", "fundamental_score"), ("momentum", "momentum_score"))
 
 
 def spearman(xs: list[float], ys: list[float]) -> float | None:

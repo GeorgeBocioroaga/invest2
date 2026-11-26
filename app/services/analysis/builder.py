@@ -46,9 +46,11 @@ from app.services.analysis.report import (
     run_report,
     run_report_local,
 )
+from app.services import lmstudio_control
 from app.services.local_llm import LocalLLMCancelled, loaded_model
 from app.services.analysis import progress as stages
 from app.services.analysis import research as research_mod
+from app.services.analysis.valuation_signals import earnings_reactions, implied_growth
 from app.services.analysis.pipeline import (  # noqa: F401 - re-exported (routes, runs, tests)
     MONTHS,
     PROVIDERS,
@@ -122,6 +124,11 @@ def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any],
     web, web_error = None, None
     if mode in ("auto", "local"):
         model = loaded_model(settings.LOCAL_LLM_URL, settings.LOCAL_LLM_MODEL)
+        if model is None and mode == "local" and settings.LOCAL_LLM_AUTOSTART:
+            # "Local model" chosen but not loaded (e.g. unloaded after an hour unused): start it, as the button does
+            progress.stage(stages.REPORT, "running", "starting the local model in LM Studio")
+            if lmstudio_control.ensure_ready(settings, check=progress.check):
+                model = loaded_model(settings.LOCAL_LLM_URL, settings.LOCAL_LLM_MODEL)
         if model:
             if use_web:
                 web = progress.saved(stages.WEB)
@@ -211,6 +218,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         news = fetch_news(symbol, profile.get("short_name") or profile.get("name"))
         peers = fetch_peers(market.get("industry_key"), symbol)
         price_history = fetch_price_history(symbol, "1y")  # pentru graficul „ținte vs. preț"
+        # 3 years, with SPY: the reaction to the last earnings reports (valuation_signals)
+        long_history, spy_history = fetch_price_history(symbol, "3y"), fetch_price_history("SPY", "3y")
     except Exception as exc:
         progress.stage(stages.COLLECT, "failed", str(exc)[:200])
         raise
@@ -234,6 +243,15 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     release = fetch_earnings_release(sec.get("earnings_filing"), settings.SEC_CONTACT_EMAIL)
     # Construit ÎNAINTE de merge_research: conține doar yfinance + SEC, nimic de la Gemini
     verified = build_verified_data(symbol, market, indicators, peers)
+    # calculated by the app from yfinance data: the reaction to past reports and the growth the price implies
+    verified["earnings_reactions"] = earnings_reactions(market.get("eps_history") or {}, long_history, spy_history)
+    # banks and insurers: their property is not the business (as for the reverse DCF)
+    verified["capex_depreciation"] = ({"available": False, "reason": "financial_sector"}
+                                      if (market.get("financial_health") or {}).get("financial_sector")
+                                      else market.get("capex_depreciation") or {"available": False})
+    verified["implied_growth"] = implied_growth(verified.get("valuation_and_price") or {},
+                                                verified.get("profitability_and_health") or {},
+                                                market.get("financial_health"))
 
     # Cercetarea web (consens istoric, KPI de sector, profil) se refolosește cât timp nu s-a raportat alt
     # trimestru → până la 2 cereri Gemini mai puțin; la fiecare generare rămâne doar raportul

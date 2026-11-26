@@ -99,7 +99,7 @@ def test_runtime_settings_roundtrip(db_session):
     db_session.commit()
 
     config = rs.load_scoring_config(db_session, settings)
-    assert config.weights == {"trend": 0.5, "sentiment": 0.2, "future": 0.3}
+    assert config.weights == {"trend": 0.5, "sentiment": 0.2, "future": 0.3, "momentum": 0.0}
     assert config.microcap_threshold == 1e9
     assert rs.get_reddit_sorts(db_session, settings) == ["new", "hot"]
 

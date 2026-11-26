@@ -123,7 +123,8 @@ PLAYBOOKS: tuple[Playbook, ...] = (
         ),
         kpis=("backlog / RPO", "AI / data center orders", "contracted capacity (MW)", "capex and debt"),
         risks=("concentration on a few customers", "high debt / refinancing (neocloud)", "delivery and grid "
-               "connection delays", "margin compression", "contracts cancelled or renegotiated"),
+               "connection delays", "margin compression", "contracts cancelled or renegotiated",
+               "GPU useful life shorter than the depreciation schedule (capex_depreciation in the verified data)"),
         queries=("{name} AI data center orders backlog", "{name} contract hyperscaler {year}",
                  "{name} guidance capacity megawatts", "{name} debt financing capex"),
         domains=FINANCIAL_DOMAINS + ("datacenterdynamics.com", "datacenterknowledge.com", "nextplatform.com",
@@ -147,6 +148,7 @@ PLAYBOOKS: tuple[Playbook, ...] = (
         kpis=("cloud growth (%)", "quarterly capex and full-year guidance", "cloud RPO / backlog",
               "free cash flow after capex"),
         risks=("capex without returns (over-investment)", "rising depreciation erodes margins",
+               "server useful life stretched while capex peaks (capex_depreciation in the verified data)",
                "dependence on one large AI customer", "regulation / antitrust", "power constraints"),
         queries=("{name} cloud growth AI capex guidance", "{name} capital expenditures {year} AI",
                  "{name} backlog remaining performance obligations", "{name} AI revenue run rate"),

@@ -63,6 +63,9 @@ Componentele lipsă sunt sărite, iar ponderile rămase se renormalizează.
   - doar VADER: 21/26 bullish și 4/7 bearish prinse;
   - media VADER + FinTwitBERT: 23/26 bullish și 6/7 bearish prinse.
   FinBERT și FinSense (antrenate pe știri) au dat aproape tot „neutru" pe Reddit.
+  Setul e în `eval/sentiment_labels.jsonl`; `python -m app.cli sentiment-eval` reface comparația (Spearman: VADER
+  0,36, media 0,39). Tot acolo se vede un defect al mediei: din 30 de mențiuni neutre doar una rămâne între ±0,05
+  (VADER: 10), adică media împinge textele neutre (liste de poziții, întrebări) spre pozitiv.
   Fără torch/transformers revine automat la VADER (`SENTIMENT_MODEL=vader` îl oprește explicit).
 - ambele metode folosesc doar **frazele care menționează tickerul** când textul are mai multe tickere
   („NVDA zboară, INTC e un dezastru" nu mai dă același scor ambelor)
@@ -122,11 +125,25 @@ Penalizări:
 Ponderile, pragul microcap și sortările Reddit se modifică din `/settings`
 (salvate în `settings_kv`, suprascriu `.env`).
 
-**Ponderi implicite (din 2026-11-22): trend 0, sentiment 0,05, Future 0,95.** Trendul Reddit nu mai e
-recompensat: studiile despre atenția investitorilor de retail (Robinhood, Stocktwits, WallStreetBets) găsesc
-că vârfurile de atenție sunt urmate în medie de randamente negative pe 1–20 de zile, iar backtestul propriu are
-prea puține date ca să spună altceva (vezi „Evaluarea scorului”). Clasamentul rămâne un „radar de atenție”:
-apar acțiunile discutate, ordonate după fundamentale. Dacă `.env` fixează alte ponderi, ele au prioritate.
+**Ponderi implicite (din 2026-11-24): Future 0,5, Momentum 0,5, trend 0, sentiment 0.** De ce:
+- **Reddit nu prezice randamentele.** Backtestul istoric (446.000 de titluri, 100 de săptămâni, 161 de acțiuni) a dat
+  corelații de ~0 pentru atenție, atenția anormală și ton, la 5 și 20 de ședințe (t ≤ 1). Clasamentul rămâne un
+  „radar de atenție”: apar acțiunile discutate, ordonate după fundamentale și momentum.
+- **Momentumul prețului prezice.** Backtestul factorilor de preț (`python -m app.cli price-factors`, 474 de
+  săptămâni, 2017–2026, aceleași acțiuni): momentumul pe 12 luni fără ultima lună (IC +0,052 la 20 de ședințe,
+  t 2,9) și prețul față de maximul pe 52 de săptămâni (IC +0,049, t 2,2), cu același semn în ambele jumătăți ale
+  perioadei; cincimea cu cel mai bun momentum a bătut-o pe cea mai slabă cu ~1,9% pe 20 de ședințe. Revenirea pe o
+  lună și volatilitatea nu au arătat nimic. Limită: acțiunile sunt cele discutate azi pe Reddit (înclină spre
+  câștigătoare care încă există), deci mărimea efectului poate fi umflată.
+- **Future Score** (analiștii) nu are istoric gratuit; se măsoară live pe `/performance`. Până atunci 50/50.
+Dacă `.env` fixează alte ponderi, ele au prioritate; `/settings` le schimbă pe toate (cheia `momentum` în JSON).
+
+**Momentum** (0–100, `momentum.py`): pentru fiecare acțiune, percentila între acțiunile clasate în aceeași rulare
+pentru momentumul pe 12 luni (fără ultima lună) și pentru prețul față de maximul pe 52 de săptămâni, mediate (sub un
+an de prețuri: momentumul pe 6 luni). Fără ~6 luni de prețuri (listare recentă) scorul e necunoscut și contează
+mijlocul neutru, 50 — altfel ponderea s-ar muta la Future Score (des 95–100) și listările noi ar urca în vârf.
+Prețurile zilnice (`daily_prices`) le aduce la zi jobul `fundamentals` (zilnic, o descărcare yfinance la 40 de
+simboluri); clasamentul doar le citește.
 
 **Avertismentul „hype risk”** (doar afișat, nu schimbă scorul) apare pe dashboard și pe pagina de ticker când:
 - mențiunile din ultimele 24h sunt ≥ 3× media zilnică din cele 7 zile anterioare (sau burst ≥ 1,5), cu cel puțin 5 mențiuni;
@@ -271,6 +288,40 @@ dashboard": grafice bar comparative realizat vs. estimat, apoi zonele de risc.
 Reguli de siguranță pentru valorile venite de la Gemini: nu înlocuiesc consensul yfinance;
 scara (miliarde/milioane) se corectează față de valoarea realizată, iar valorile implauzibile se
 resping; estimările de marjă cu altă bază (non-GAAP) se resping. Răspunsul brut se păstrează în analiză.
+
+**Reacția la raportări și creșterea inclusă în preț** (din 24.11, `valuation_signals.py`; secțiunea „Reacții și
+creștere implicită”, intră și în DATE VERIFICATE, deci modelul le poate cita):
+- *reacția la ultimele 8 raportări*: mișcarea din prima ședință după raportare (după închidere: ziua următoare;
+  înainte de deschidere: aceeași zi, din ora anunțului dată de yfinance) și din următoarele 5 ședințe, ambele față
+  de SPY, lângă surpriza EPS; rezumat: mișcarea medie (în orice sens), de câte ori o depășire a estimărilor a fost
+  urmată de creștere, reacția medie după depășiri și după rezultate sub estimări. Exemplu: NVDA a depășit estimările
+  la toate cele 8 raportări, dar a bătut SPY a doua zi doar de 2 ori (în medie −0,7%): depășirile erau deja în preț;
+- *creșterea inclusă în preț (DCF invers)*: creșterea anuală constantă a fluxului de numerar liber, pe 10 ani, care
+  dă valoarea de azi a firmei (capitalizare + datorii − numerar), cu rata fără risc 4,3% + beta × 5% (între 7% și
+  13%) și 3% creștere după aceea; și la ±1 punct de rată. Pe două baze, pentru că diferă mult: ultimele 12 luni
+  (Yahoo; actual, dar un an de investiții mari îl aduce aproape de zero — GOOGL: −1,2 mld. $) și ultimul an fiscal
+  (situațiile anuale). Nu pentru bănci și asigurători și nici la un flux negativ.
+
+**Investiții și amortizare** (din 25.11, `capex_depreciation.py`; secțiunea cu același nume, în DATE VERIFICATE și
+în riscurile profilurilor „AI — infrastructură” și „AI — hyperscaleri”). Verifică argumentul lui Michael Burry
+(nov. 2025): marii furnizori de cloud își amortizează serverele în 5–6 ani, deși ele durează 2–3, deci profitul e umflat.
+Din situațiile anuale și trimestriale yfinance, pe fiecare an fiscal: investiții / venituri, investiții / fluxul
+operațional, investiții / amortizare, durata de viață implicită (activele amortizabile, fără teren și lucrări în curs,
+împărțite la amortizarea anului; amestecă clădiri și servere, deci contează tendința), cât e deja amortizat și lucrările
+în curs; plus ultimele 4 trimestre. Semnale: investiții de peste 2,5× amortizarea (vine un val de amortizare), durată
+care se lungește când investițiile cresc (comparată doar între ani la fel de completi: Yahoo omite uneori lucrările în
+curs, ceea ce umflă durata — marcat cu *), active amortizate sub 30%. Două scenarii, cu 3 ani în loc de durata
+declarată a serverelor (verificată pe 26.11 în rapoartele anuale: Microsoft, Alphabet, Oracle, CoreWeave 6 ani; Meta
+5,5; Amazon și Nebius 5; schimbările declarate apar pe pagină — din 2020 aproape toate au lungit duratele, iar Microsoft
+trece clădirile și centrele de date de la 15 la 25 de ani din anul fiscal 2027):
+- *realist*: jumătate din investițiile ultimilor 3 ani fiscali sunt servere (directoarea financiară a Microsoft: cam
+  jumătate merge în CPU, GPU și alte active de scurtă durată; două treimi în trimestrul până în decembrie 2025);
+- *limită superioară*: toată linia de echipamente (activele brute minus teren, clădiri, leasing, lucrări în curs).
+Pentru cei cinci mari furnizori de cloud, scenariul realist dă ~68 de miliarde $ pe an (Microsoft −11% din profitul
+înainte de taxe, Alphabet −9%, Meta −12%, Amazon −18%, Oracle −36%), aproape de estimarea lui Burry (176 de miliarde $
+în 2026–2028); limita superioară, ~181 de miliarde $ pe an. Contra-argument afișat: cipurile H100 din 2022–23 se
+închiriază și în 2026 (~3 $/oră), deci durata fizică depășește 2–3 ani; scade repede valoarea (chiriile −60–75% față
+de vârful din 2024). Nu pentru bănci și asigurători.
 
 Punctele forte (3, cu dovadă) și zonele vulnerabile (3) vin din raportul de analist (mai jos). Apelul de cercetare cu
 Google Search completează doar ce nu oferă nicio librărie gratuită: consensul istoric, KPI-ul de sector și 3–5 puncte
@@ -497,13 +548,16 @@ News en-US); doar raportul se scrie în limba paginii. Sursele se împart în:
 - *primare*: compania (site-ul și relațiile cu investitorii), SEC, agențiile de comunicate (Business Wire, PR Newswire,
   GlobeNewswire), statisticile guvernului SUA;
 - *presa financiară*: Reuters, AP, Bloomberg, WSJ, FT, NYT, The Economist, Nikkei Asia, CNBC, Barron's, MarketWatch,
-  Investor's Business Daily, Fortune, Business Insider, Axios, The Information, Morningstar, S&P Global, LSEG, FactSet …;
+  Investor's Business Daily, Fortune, Business Insider, Axios, The Information, Morningstar, S&P Global, LSEG, FactSet …,
+  plus firmele de cercetare de industrie (Gartner, IDC, Omdia, Counterpoint, Canalys, TechInsights, SEMI);
 - *de specialitate*: presa de sector a fiecărui profil (ex. SemiEngineering, STAT, Data Center Dynamics);
 - *blocate* (nu se folosesc niciodată): site-urile de promovare și paginile generate automat (Motley Fool, Zacks,
   MarketBeat, TipRanks, Insider Monkey, Simply Wall St, GuruFocus …), brokerii și bursele crypto, marketingul ETF,
-  Reddit, X, YouTube, forumurile, Substack / Medium și motoarele AI (Perplexity);
-- *altele*: doar când lista dă prea puține rezultate (sub 3 la o căutare, sub 8 la știri), marcate „publicație
-  neverificată”.
+  Reddit, X, YouTube, forumurile, Substack / Medium, motoarele AI (Perplexity), bursele crypto (KuCoin, Binance …)
+  și „fabricile” de studii de piață (pmarketresearch, marketgrowthreports …, cu mărimi de piață inventate);
+- *altele*: doar când lista dă prea puține rezultate (sub 3 la o căutare: cel mult 2 altele; sub 8 la știri), marcate
+  „publicație neverificată”. Primul raport de test (AMAT, 23.11) a arătat că fără plafon o căutare de nișă aducea
+  zeci de site-uri neverificate.
 Modelul local nu poate citi o pagină blocată; la Gemini regula stă la începutul fiecărui prompt cu Google Search, iar
 estimările atribuite unui site blocat se elimină; în lista „Surse folosite de Gemini” site-urile necredibile sunt marcate.
 Știrile din feed-ul Yahoo găzduite chiar de Yahoo (editor necunoscut, des pagini preluate de la Zacks sau Insider Monkey)
@@ -636,6 +690,9 @@ Deschide **http://127.0.0.1:8000**.
 LM Studio (`lms server start`) și încarcă `LOCAL_LLM_LOAD_MODEL` (implicit `qwen/qwen3.8-27b`) cu contextul
 `LOCAL_LLM_CONTEXT` (32.768, necesar pentru rapoartele cu „gândire”). Un model încărcat din fereastra LM Studio cu
 contextul implicit (8.192) e reîncărcat cu 32.768. „Descarcă modelul” eliberează memoria plăcii video.
+Modelul încărcat de aplicație se descarcă singur după `LOCAL_LLM_IDLE_MINUTES` (60) de minute nefolosit, ca placa video
+să fie liberă; un raport cu „Model local” ales îl pornește din nou singur (`LOCAL_LLM_AUTOSTART`, etapa „pornesc
+modelul local în LM Studio”, încă 1–2 minute). La „Automat”, un model descărcat înseamnă raport scris de Gemini.
 
 **Iconița de pe desktop** („invest2”, pătratul verde „i2”): pornește serverul ascuns dacă nu rulează deja (jurnalul în
 `data\server.log`) și deschide pagina în browser; dacă rulează, doar deschide pagina. Serverul merge până îl oprești

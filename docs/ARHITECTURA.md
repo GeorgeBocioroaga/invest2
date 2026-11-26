@@ -131,7 +131,7 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 ## 5. Date
 
-SQLite în `data/app.db` (8 MB). Schema e gestionată de Alembic (migrările 0001–0010); la pornire, `init_db` creează
+SQLite în `data/app.db` (8 MB). Schema e gestionată de Alembic (migrările 0001–0011); la pornire, `init_db` creează
 tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`), deci o bază veche merge și fără `alembic upgrade`.
 
 | Tabel | Subsistem | Rânduri (19.11) | Rol |
@@ -255,7 +255,7 @@ ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de
 
 ### 6.7 Teste
 
-345 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
+368 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
 - yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
 - `conftest.py` oprește cercetarea web și detectarea modelului local.
 

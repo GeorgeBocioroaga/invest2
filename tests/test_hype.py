@@ -45,7 +45,8 @@ def test_price_run_up_from_daily_snapshots(db_session):
 def test_default_weights_do_not_reward_the_trend():
     settings = Settings(_env_file=None)
     assert settings.SCORE_WEIGHT_TREND == 0.0
-    assert abs(settings.SCORE_WEIGHT_SENTIMENT + settings.SCORE_WEIGHT_FUNDAMENTAL - 1.0) < 1e-9
+    assert settings.SCORE_WEIGHT_SENTIMENT == 0.0  # the tone predicted nothing either (history_backtest)
+    assert abs(settings.SCORE_WEIGHT_FUNDAMENTAL + settings.SCORE_WEIGHT_MOMENTUM - 1.0) < 1e-9
 
 
 def test_short_interest_and_word_tickers_need_a_cashtag():

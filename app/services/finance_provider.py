@@ -120,9 +120,11 @@ def fetch_price_history(symbol: str, period: str = "30d") -> dict[str, list]:
     try:
         hist = yf.Ticker(key[0]).history(period=period)
         if hist is not None and not hist.empty:
+            # a day without a closing price (NaN) is left out: it breaks the charts and is not valid JSON
+            rows = [(d, float(p)) for d, p in zip(hist.index, hist["Close"].tolist()) if p == p and p is not None]
             result = {
-                "dates": [d.strftime("%Y-%m-%d") for d in hist.index],
-                "prices": [round(float(p), 2) for p in hist["Close"].tolist()],
+                "dates": [d.strftime("%Y-%m-%d") for d, _ in rows],
+                "prices": [round(p, 2) for _, p in rows],
             }
     except Exception as exc:
         logger.warning("price_history_failed", extra={"symbol": key[0], "error": str(exc)})

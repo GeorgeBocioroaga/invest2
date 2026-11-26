@@ -150,6 +150,7 @@ def scoreboard(db: Session, days: int, min_mentions: int, source: str) -> list[d
             "trend_score": snapshot.reddit_trend_score,
             "sentiment_score": snapshot.reddit_sentiment_score,
             "fundamental_score": snapshot.fundamental_score,
+            "momentum_score": snapshot.momentum_score,
             "mentions": mentions,
             "ape_mentions": ape,
             "ape_change_pct": _change_pct(*ape_rows[symbol]) if symbol in ape_rows else None,

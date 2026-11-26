@@ -30,8 +30,10 @@ PRESS = (
     # financial and business news
     "cnbc.com", "barrons.com", "marketwatch.com", "investors.com", "fortune.com", "businessinsider.com", "axios.com",
     "semafor.com", "theinformation.com", "foxbusiness.com", "cnn.com",
-    # research and consensus data
+    # research and consensus data; industry research firms and associations
     "morningstar.com", "spglobal.com", "lseg.com", "factset.com", "visiblealpha.com",
+    "gartner.com", "idc.com", "omdia.com", "omdia.tech.informa.com", "counterpointresearch.com", "canalys.com",
+    "techinsights.com", "semi.org",
 )
 BLOCKED = (
     # stock promotion, auto-generated or ghost-written stock pages
@@ -39,10 +41,16 @@ BLOCKED = (
     "ainvest.com", "investorplace.com", "247wallst.com", "tikr.com", "stockinvest.us", "macroaxis.com",
     "wallstreetzen.com", "stockcounterparts.com", "tradingkey.com", "finsee.ai", "driven.ai", "betafinch.com",
     "preseen.com", "fourweekmba.com", "savest-financial.com", "kalkine.com.au", "kalkinemedia.com", "biggo.com",
-    "umbrex.com", "coincodex.com", "marketpulse.com",
+    "umbrex.com", "coincodex.com", "marketpulse.com", "tickeron.com", "invezz.com", "quantflowlab.com",
+    "sesamedisk.com", "insiderfinance.io", "ad-hoc-news.de",
+    # market-research press-release mills (made-up market sizes)
+    "pmarketresearch.com", "marketgrowthreports.com", "marketresearchfuture.com", "fortunebusinessinsights.com",
+    "precedenceresearch.com", "semiconductorinsight.com",
     # brokers, crypto exchanges, ETF issuers (marketing)
     "moomoo.com", "itiger.com", "pluang.com", "coindcx.com", "ig.com", "fnb.co.za", "leverageshares.com",
-    "graniteshares.com", "rexshares.com", "etoro.com", "robinhood.com", "webull.com",
+    "graniteshares.com", "rexshares.com", "etoro.com", "robinhood.com", "webull.com", "tmgm.com",
+    "kucoin.com", "binance.com", "coinbase.com", "okx.com", "bybit.com", "bitget.com", "cryptobriefing.com",
+    "blockchain.news",
     # social networks, forums, video, newsletters, AI answer engines
     "reddit.com", "stocktwits.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "tiktok.com",
     "linkedin.com", "youtube.com", "quora.com", "medium.com", "substack.com", "perplexity.ai", "chatgpt.com",
@@ -65,7 +73,8 @@ NAMES = {
     "investorplace": "investorplace.com", "24/7 wall st.": "247wallst.com", "ainvest": "ainvest.com",
 }
 CREDIBLE = ("primary", "press", "specialist")
-MIN_CREDIBLE = 3  # fewer credible results than this: the "other" ones are added, marked as unverified
+MIN_CREDIBLE = 3  # fewer credible results than this: some "other" ones are added, marked as unverified
+MAX_OTHER = 2  # at most this many unverified results per search (23.11: niche searches let in a dozen)
 _DOMAIN_RE = re.compile(r"\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b")
 
 
@@ -111,10 +120,10 @@ def is_credible(value: str | None, specialist: tuple[str, ...] = (), company_dom
 
 
 def screen(rows: list[dict[str, Any]], specialist: tuple[str, ...] = (), company_domain: str = "",
-           min_credible: int = MIN_CREDIBLE, key: str = "domain") -> list[dict[str, Any]]:
+           min_credible: int = MIN_CREDIBLE, key: str = "domain", max_other: int = MAX_OTHER) -> list[dict[str, Any]]:
     """The blocked results are dropped; the credible ones come first (primary, press, specialist, in the engine's
     order within each); the other ones are kept only while there are fewer than `min_credible` credible results.
-    Each row gets "credibility"."""
+    Each row gets "credibility". At most `max_other` unverified rows are added."""
     order = {"primary": 0, "press": 1, "specialist": 2}
     graded = []
     for row in rows:
@@ -123,7 +132,7 @@ def screen(rows: list[dict[str, Any]], specialist: tuple[str, ...] = (), company
             graded.append({**row, "credibility": grade})
     credible = sorted((r for r in graded if r["credibility"] in order), key=lambda r: order[r["credibility"]])
     other = [r for r in graded if r["credibility"] not in order]
-    return credible + (other if len(credible) < min_credible else [])
+    return credible + (other[:max_other] if len(credible) < min_credible else [])
 
 
 def prompt_list() -> str:

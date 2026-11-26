@@ -79,6 +79,11 @@
         <div class="bar"><i style="width:{{ (r.total_score or 0)|round }}%"></i></div>
         <dt>{{ _("Fundamental") }}{% if d.weights.future is defined %} ({{ d.weights.future }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.fundamental_score) if r.fundamental_score is not none else '—' }}</dd>
         <div class="bar"><i style="width:{{ (r.fundamental_score or 0)|round }}%"></i></div>
+        <dt>{{ _("Momentum") }}{% if d.weights.momentum is defined %} ({{ d.weights.momentum }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.momentum_score) if r.momentum_score is not none else '—' }}</dd>
+        <div class="bar"><i style="width:{{ (r.momentum_score or 0)|round }}%"></i></div>
+        {% set mo = d.expl.momentum or {} %}
+        {% if mo.get("mom_12_1") is not none %}<dt class="sub">{{ _("12-month return, without the last month") }}</dt><dd>{{ '%+.0f'|format(mo.mom_12_1 * 100) }}%</dd>{% endif %}
+        {% if mo.get("high_52w") is not none %}<dt class="sub">{{ _("Price vs. the 52-week high") }}</dt><dd>{{ '%.0f'|format(mo.high_52w * 100) }}%</dd>{% endif %}
         <dt>{{ _("Sentiment") }}{% if d.weights.sentiment is defined %} ({{ d.weights.sentiment }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.sentiment_score) if r.sentiment_score is not none else '—' }}</dd>
         <dt>{{ _("Trend") }}{% if d.weights.trend is defined %} ({{ d.weights.trend }}%){% endif %}</dt><dd>{{ '%.0f'|format(r.trend_score) if r.trend_score is not none else '—' }}</dd>
       </dl>

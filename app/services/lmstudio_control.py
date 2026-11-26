@@ -10,6 +10,8 @@ loaded chat model. A model can be loaded in the LM Studio window while the serve
      thinking need 32768): that model is unloaded and loaded again (a 27B model takes a minute or two).
 It runs in a background thread; the page asks for the state every few seconds. Stopping unloads the models
 (`lms unload --all`), which frees the GPU memory; the server stays on.
+The model is loaded with `--ttl` (LOCAL_LLM_IDLE_MINUTES, default 60): LM Studio unloads it by itself after that long
+without use. A report with "Local model" chosen starts it again by itself (`ensure_ready`, LOCAL_LLM_AUTOSTART).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import httpx
@@ -146,7 +148,8 @@ def _start(settings: Settings) -> None:
                 _set("error", "LOCAL_LLM_LOAD_MODEL is not set: which model should be loaded?")
                 return
             _set("loading", f"loading {target}")
-            done = _run([lms, "load", target, "--context-length", str(settings.LOCAL_LLM_CONTEXT), "--yes"],
+            idle = ["--ttl", str(settings.LOCAL_LLM_IDLE_MINUTES * 60)] if settings.LOCAL_LLM_IDLE_MINUTES > 0 else []
+            done = _run([lms, "load", target, "--context-length", str(settings.LOCAL_LLM_CONTEXT), *idle, "--yes"],
                         timeout=LOAD_TIMEOUT)
             if done.returncode != 0 or not loaded_chat_models(server_models(settings.LOCAL_LLM_URL)):
                 _set("error", (done.stderr or done.stdout or "the model did not load").strip()[-300:])
@@ -170,6 +173,33 @@ def start(settings: Settings) -> dict[str, Any]:
     if not busy:
         threading.Thread(target=_start, args=(settings,), name="lmstudio-start", daemon=True).start()
     return status(settings)
+
+
+def ready(settings: Settings) -> bool:
+    current = status(settings)
+    return bool(current["server"] and current["loaded"] and current["context_ok"])
+
+
+def ensure_ready(settings: Settings, wait: float = LOAD_TIMEOUT, check: Callable[[], None] | None = None) -> bool:
+    """For a report with the local model: starts the server and loads the model when needed (as the button does)
+    and waits until it is ready. `check` raises when the run is cancelled. False: no lms, an error or too long."""
+    if lms_path() is None:
+        return False
+    if ready(settings):
+        return True
+    start(settings)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if check is not None:
+            check()
+        with _lock:
+            state = _job["state"]
+        if state == "ready":
+            return True
+        if state == "error":
+            return False
+        time.sleep(3)
+    return False
 
 
 def stop(settings: Settings) -> dict[str, Any]:

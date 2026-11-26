@@ -71,7 +71,7 @@ def test_a_model_loaded_with_a_small_context_is_reloaded(monkeypatch):
     lc.start(SETTINGS)
     _wait()
     assert calls == [["lms", "server", "start"], ["lms", "unload", "qwen/qwen3.8-27b"],
-                     ["lms", "load", "qwen/qwen3.8-27b", "--context-length", "32768", "--yes"]]
+                     ["lms", "load", "qwen/qwen3.8-27b", "--context-length", "32768", "--ttl", "3600", "--yes"]]
     assert lc._job["state"] == "ready" and lc.status(SETTINGS)["context"] == 32768
 
 
@@ -79,7 +79,7 @@ def test_server_on_without_a_model_loads_it_with_the_thinking_context(monkeypatc
     calls = fake_lms(monkeypatch, server_on=True, loaded=False)
     lc.start(SETTINGS)
     _wait()
-    assert calls == [["lms", "load", "qwen/qwen3.8-27b", "--context-length", "32768", "--yes"]]
+    assert calls == [["lms", "load", "qwen/qwen3.8-27b", "--context-length", "32768", "--ttl", "3600", "--yes"]]
     assert lc._job["state"] == "ready"
 
 
@@ -130,3 +130,30 @@ def test_port_check_is_quick_when_the_server_is_off():
     assert not lc._port_open(f"http://localhost:{port}")  # now closed
     assert lc.server_models(f"http://localhost:{port}") is None
     assert time.monotonic() - started < 2.5
+
+
+def test_idle_unload_can_be_turned_off(monkeypatch):
+    calls = fake_lms(monkeypatch, server_on=True, loaded=False)
+    lc.start(Settings(_env_file=None, LOCAL_LLM_LOAD_MODEL="qwen/qwen3.8-27b", LOCAL_LLM_IDLE_MINUTES=0))
+    _wait()
+    assert "--ttl" not in calls[0]
+
+
+def test_ensure_ready_starts_the_model_and_waits(monkeypatch):
+    calls = fake_lms(monkeypatch, server_on=False, loaded=False)
+    assert lc.ensure_ready(SETTINGS, wait=5) is True
+    assert [c[1] for c in calls] == ["server", "load"] and lc.ready(SETTINGS)
+    assert lc.ensure_ready(SETTINGS, wait=5) is True and len(calls) == 2  # already ready: nothing more
+
+    fake_lms(monkeypatch, server_on=False, loaded=False, server_starts=False)
+    lc._job.update(state="idle")
+    assert lc.ensure_ready(SETTINGS, wait=5) is False  # the error is reported, no endless wait
+
+    def cancelled():
+        raise RuntimeError("cancelled")
+
+    fake_lms(monkeypatch, server_on=False, loaded=False)
+    lc._job.update(state="idle")
+    monkeypatch.setattr(lc, "start", lambda settings: None)  # the start never finishes
+    with pytest.raises(RuntimeError):
+        lc.ensure_ready(SETTINGS, wait=5, check=cancelled)

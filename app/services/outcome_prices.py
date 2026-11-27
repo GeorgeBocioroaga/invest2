@@ -103,7 +103,7 @@ def fill_trading(extra: dict[str, Any], symbol_closes: dict[date, float], bench_
     returns: dict[str, Any] = extra.setdefault("trading_returns", {})
     changed = False
     first = bisect_left(calendar, as_of)
-    entry_day = calendar[first] if first < len(calendar) else None
+    entry_day = calendar[first] if first < len(calendar) and calendar[first] <= today else None
     entry = close_on_or_after(symbol_closes, entry_day) if entry_day else None
     bench_entry = bench_closes.get(entry_day) if entry_day else None
     if entry and "trading_entry" not in extra:
@@ -114,6 +114,8 @@ def fill_trading(extra: dict[str, Any], symbol_closes: dict[date, float], bench_
         if key in returns or not entry or first + horizon >= len(calendar):
             continue
         target_day = calendar[first + horizon]
+        if target_day > today:
+            continue
         target = close_on_or_before(symbol_closes, target_day)
         if not target:
             continue

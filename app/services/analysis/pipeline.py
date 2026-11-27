@@ -41,19 +41,38 @@ PROVIDERS = ("auto", "local", "gemini")
 
 @dataclass(frozen=True)
 class ReportOptions:
-    """Alegerile din pagină pentru o generare; None = valoarea din setări (.env)."""
+    """Alegerile din pagină pentru o generare; None = valoarea din setări (/settings sau .env)."""
     provider: str | None = None  # auto / local / gemini
     web: bool | None = None  # modelul local caută pe internet înainte de raport
     sector: str | None = None  # cheia profilului de sector; None / „auto" = detectare automată
     lang: str | None = None  # limba textelor raportului (en / ro); None = limba cererii (cookie), altfel engleza
+    gemini_model: str | None = None  # model Gemini ales pentru această rulare; None = modelul din /settings / .env
+    gemini_key: str | None = None  # profilul de cheie API (id, niciodată cheia brută); None = profilul activ
 
     @classmethod
     def parse(cls, provider: str | None = None, web: str | bool | None = None,
-              sector: str | None = None, lang: str | None = None) -> "ReportOptions":
+              sector: str | None = None, lang: str | None = None,
+              gemini_model: str | None = None, gemini_key: str | None = None) -> "ReportOptions":
+        from app.services.runtime_settings import validate_model_id
+
         chosen = (provider or "").strip().lower()
         flag = web if isinstance(web, bool) or web is None else str(web).strip().lower() in ("1", "true", "da", "on")
+        try:
+            clean_model = validate_model_id(gemini_model) or None
+        except ValueError:
+            clean_model = None
+        clean_key = (gemini_key or "").strip().lower() or None
         return cls(provider=chosen if chosen in PROVIDERS else None, web=flag,
-                   sector=(sector or "").strip().lower() or None, lang=i18n.normalize(lang))
+                   sector=(sector or "").strip().lower() or None, lang=i18n.normalize(lang),
+                   gemini_model=clean_model, gemini_key=clean_key)
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"provider": self.provider, "web": self.web, "sector": self.sector, "lang": self.lang}
+        if self.gemini_model:
+            data["gemini_model"] = self.gemini_model
+        if self.gemini_key:
+            data["gemini_key"] = self.gemini_key
+        return data
 
 
 # ── Utilitare ────────────────────────────────────────────────────────────────

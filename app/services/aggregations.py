@@ -90,7 +90,8 @@ class _SymbolGate:
         if match.symbol not in self._verified:
             valid, meta = verify_ticker(self.db, match.symbol)
             self._verified[match.symbol] = valid
-            if not valid and (str(meta.get("reason") or "").startswith("error:") or meta.get("cached_failure")):
+            reason = str(meta.get("reason") or "")
+            if not valid and (reason.startswith("error:") or (meta.get("cached_failure") and not reason)):
                 self._undecided.add(match.symbol)
             if not meta.get("cached"):
                 self.db.commit()  # nu ținem lock-ul de scriere SQLite peste apeluri de rețea

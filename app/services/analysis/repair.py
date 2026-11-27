@@ -178,8 +178,7 @@ def gemini_ask(api_key: str, model: str) -> Callable[[str], Any]:
             config["thinkingConfig"] = {"thinkingBudget": 0}
         payload = gemini_client.generate(model, api_key, {"contents": [{"parts": [{"text": prompt}]}],
                                                           "generationConfig": config}, timeout=90)
-        parts = (((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-        return json.loads("".join(p.get("text", "") for p in parts), strict=False)
+        return json.loads(gemini_client.extract_text(payload), strict=False)
 
     return ask
 

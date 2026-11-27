@@ -130,7 +130,7 @@ def test_write_report_prefers_local_model(monkeypatch):
 def test_write_report_falls_back_to_gemini(monkeypatch):
     calls = _providers(monkeypatch, local_fails=True)
     result = builder.write_report("AVGO", {}, {}, [], _settings())
-    assert calls == ["local", "gemini"] and result["provider"] == "gemini" and result["model"] == "gemini-2.5-flash"
+    assert calls == ["local", "gemini"] and result["provider"] == "gemini" and result["model"] == _settings().GEMINI_MODEL
     calls = _providers(monkeypatch, local_model=None)  # LM Studio oprit
     assert builder.write_report("AVGO", {}, {}, [], _settings())["provider"] == "gemini" and calls == ["gemini"]
 

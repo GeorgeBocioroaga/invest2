@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.i18n import _
 from app.db.session import get_db
+from app.services import gemini_client
 from app.services import runtime_settings as rs
 from app.web.templating import templates
 
@@ -32,6 +33,7 @@ def _current_values(db: Session) -> dict:
     rs.ensure_subreddits_seeded(db, settings)
     db.flush()
     config = rs.load_scoring_config(db, settings)
+    gemini = rs.resolve_gemini_config(db, settings)
     return {
         "subreddits_json": json.dumps(
             [{"subreddit": s.subreddit, "enabled": s.enabled, "weight": s.weight} for s in rs.list_subreddits(db)],
@@ -46,6 +48,11 @@ def _current_values(db: Session) -> dict:
         "sorts": ",".join(rs.get_reddit_sorts(db, settings)),
         "reddit_mode": rs.get_reddit_mode(db, settings),
         "reddit_modes": mode_options(settings),
+        "gemini_keys": rs.list_gemini_keys(db, settings),
+        "gemini_active_key": gemini.key_id,
+        "gemini_model": gemini.model,
+        "gemini_research_model": gemini.research_model,
+        "gemini_models": rs.gemini_model_choices((gemini.model, gemini.research_model)),
     }
 
 
@@ -56,8 +63,21 @@ def settings_view(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "settings.html", {**values, "message": None, "error": None})
 
 
-def _apply(db: Session, subreddits_json: str, weights_json: str, min_market_cap: str, ingest_sorts: str,
-           reddit_source: str = "") -> None:
+def _apply(
+    db: Session,
+    subreddits_json: str,
+    weights_json: str,
+    min_market_cap: str,
+    ingest_sorts: str,
+    reddit_source: str = "",
+    *,
+    gemini_submitted: bool = False,
+    gemini_active_key: str = "",
+    gemini_model: str = "",
+    gemini_research_model: str = "",
+    gemini_custom_model: str = "",
+    gemini_custom_research_model: str = "",
+) -> None:
     try:
         subreddits = json.loads(subreddits_json)
     except ValueError as exc:
@@ -91,6 +111,15 @@ def _apply(db: Session, subreddits_json: str, weights_json: str, min_market_cap:
     rs.save_reddit_sorts(db, rs.parse_sorts(ingest_sorts))
     if reddit_source:
         rs.save_reddit_mode(db, reddit_source)
+    if gemini_submitted:
+        chosen_model = (gemini_custom_model or gemini_model).strip()
+        chosen_research = (gemini_custom_research_model or gemini_research_model).strip()
+        rs.save_gemini_settings(
+            db,
+            active_key_id=gemini_active_key or rs.ENV_KEY_ID,
+            model=chosen_model,
+            research_model=chosen_research,
+        )
 
 
 @router.post("/settings", response_class=HTMLResponse)
@@ -101,20 +130,39 @@ def settings_post(
     min_market_cap: str = Form(...),
     ingest_sorts: str = Form(...),
     reddit_source: str = Form(""),
+    gemini_submitted: str = Form(""),
+    gemini_active_key: str = Form(""),
+    gemini_model: str = Form(""),
+    gemini_research_model: str = Form(""),
+    gemini_custom_model: str = Form(""),
+    gemini_custom_research_model: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
-        _apply(db, subreddits_json, weights_json, min_market_cap, ingest_sorts, reddit_source)
+        _apply(
+            db, subreddits_json, weights_json, min_market_cap, ingest_sorts, reddit_source,
+            gemini_submitted=gemini_submitted == "1",
+            gemini_active_key=gemini_active_key,
+            gemini_model=gemini_model,
+            gemini_research_model=gemini_research_model,
+            gemini_custom_model=gemini_custom_model,
+            gemini_custom_research_model=gemini_custom_research_model,
+        )
         db.commit()
     except ValueError as exc:
         db.rollback()
+        current = _current_values(db)
         return templates.TemplateResponse(request, "settings.html", {
+            **current,
             "subreddits_json": subreddits_json,
             "weights_json": weights_json,
             "microcap": min_market_cap,
             "sorts": ingest_sorts,
-            "reddit_mode": reddit_source or rs.get_reddit_mode(db, get_settings()),
-            "reddit_modes": mode_options(get_settings()),
+            "reddit_mode": reddit_source or current["reddit_mode"],
+            "gemini_active_key": gemini_active_key or current["gemini_active_key"],
+            "gemini_model": (gemini_custom_model or gemini_model or current["gemini_model"]).strip(),
+            "gemini_research_model": (gemini_custom_research_model or gemini_research_model).strip()
+            if gemini_submitted == "1" else current["gemini_research_model"],
             "message": None,
             "error": str(exc),
         }, status_code=400)
@@ -123,3 +171,57 @@ def settings_post(
         request, "settings.html",
         {**_current_values(db), "message": _("Settings saved. They take effect at the next ranking run."), "error": None},
     )
+
+
+@router.post("/settings/gemini-keys/add", response_class=HTMLResponse)
+def settings_add_gemini_key(
+    request: Request,
+    label: str = Form(""),
+    api_key: str = Form(""),
+    activate: str = Form("1"),
+    db: Session = Depends(get_db),
+):
+    try:
+        rs.add_gemini_key(db, label, api_key, activate=activate in ("1", "true", "on"))
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        return templates.TemplateResponse(
+            request, "settings.html",
+            {**_current_values(db), "message": None, "error": str(exc)},
+            status_code=400,
+        )
+    return templates.TemplateResponse(
+        request, "settings.html",
+        {**_current_values(db), "message": _("Gemini API key saved."), "error": None},
+    )
+
+
+@router.post("/settings/gemini-keys/delete", response_class=HTMLResponse)
+def settings_delete_gemini_key(
+    request: Request,
+    key_id: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    removed = rs.delete_gemini_key(db, key_id)
+    db.commit()
+    msg = _("Gemini API key removed.") if removed else None
+    err = None if removed else _("Unknown Gemini API key profile")
+    return templates.TemplateResponse(
+        request, "settings.html",
+        {**_current_values(db), "message": msg, "error": err},
+        status_code=200 if removed else 400,
+    )
+
+
+@router.get("/api/settings/gemini-models")
+def settings_gemini_models(key_id: str | None = Query(None), db: Session = Depends(get_db)):
+    """Queries Google's metadata endpoint with the selected API key (no generation quota spent)."""
+    cfg = rs.resolve_gemini_config(db, get_settings(), key_id=key_id)
+    if not cfg.configured:
+        return JSONResponse({"error": _("No Gemini API key is configured. Add one in /settings or .env.")}, status_code=400)
+    try:
+        models = gemini_client.list_models(cfg.api_key)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)[:250]}, status_code=502)
+    return JSONResponse({"key_id": cfg.key_id, "models": models})

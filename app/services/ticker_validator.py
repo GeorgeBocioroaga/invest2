@@ -35,9 +35,9 @@ MIN_MARKET_CAP = 50_000_000
 
 VALID_RECHECK = timedelta(hours=24)
 INVALID_RECHECK = timedelta(days=30)
-# Simbolurile pentru care yfinance nu a dat un răspuns util nu se re-interoghează 6h
+# Simbolurile pentru care yfinance nu a dat un răspuns util nu se re-interoghează 6h (timestamp + motiv)
 FAILED_LOOKUP_TTL_SECONDS = 6 * 3600
-_failed_lookups: dict[str, float] = {}
+_failed_lookups: dict[str, tuple[float, str] | float] = {}
 
 
 def _as_utc(dt: datetime | None) -> datetime | None:
@@ -87,9 +87,21 @@ def _apply_meta(ticker: Ticker, meta: dict[str, Any]) -> None:
             setattr(ticker, field, meta[field])
 
 
+def _recent_failure_reason(symbol: str) -> str | None:
+    entry = _failed_lookups.get(symbol)
+    if entry is None:
+        return None
+    if isinstance(entry, tuple):
+        ts, reason = entry
+    else:
+        ts, reason = float(entry), ""
+    if time.monotonic() - ts < FAILED_LOOKUP_TTL_SECONDS:
+        return reason
+    return None
+
+
 def _recently_failed(symbol: str) -> bool:
-    ts = _failed_lookups.get(symbol)
-    return ts is not None and time.monotonic() - ts < FAILED_LOOKUP_TTL_SECONDS
+    return _recent_failure_reason(symbol) is not None
 
 
 def verify_ticker(db: Session, symbol: str, force: bool = False,
@@ -107,8 +119,13 @@ def verify_ticker(db: Session, symbol: str, force: bool = False,
             return False, {"cached": True}
         if known_good and last_checked and now - last_checked < VALID_RECHECK:
             return True, {"cached": True}
-    if not force and not known_good and _recently_failed(normalized):
-        return False, {"cached_failure": True}
+    if not force and not known_good:
+        prev_reason = _recent_failure_reason(normalized)
+        if prev_reason is not None:
+            meta_out: dict[str, Any] = {"cached_failure": True}
+            if prev_reason:
+                meta_out["reason"] = prev_reason
+            return False, meta_out
 
     reason = ""
     try:
@@ -120,7 +137,7 @@ def verify_ticker(db: Session, symbol: str, force: bool = False,
 
     if valid is None:
         # Răspuns inutilizabil: de obicei simbol inexistent, uneori eroare de rețea.
-        _failed_lookups[normalized] = time.monotonic()
+        _failed_lookups[normalized] = (time.monotonic(), reason)
         if not invalidate_on_failure:
             return known_good, {"reason": reason}
         valid = False

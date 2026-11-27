@@ -287,7 +287,46 @@ def run_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any], a
     if release:
         result["sources"] = [{"title": f"[S1] Earnings release (SEC 8-K, {release['filed']})",
                               "uri": release["url"]}] + list(result.get("sources") or [])
+    result.setdefault("grounded", True)
     return result
+
+
+def run_report_gemini_direct(symbol: str, profile: dict[str, Any], verified: dict[str, Any],
+                             news: list[dict[str, Any]], api_key: str, model: str,
+                             playbook: Playbook | None = None, release: dict[str, Any] | None = None,
+                             lang: str = DEFAULT_LANGUAGE) -> dict[str, Any]:
+    """Structured Gemini report without Google Search (fallback when a free-tier key has no Search grounding quota).
+    Uses the same verified data, SEC 8-K release and RSS news as the local model."""
+    from app.services import gemini_client
+    from app.services.analysis.research import parse_json_response, repair_json_locally
+
+    playbook = playbook or DEFAULT_PLAYBOOK
+    prompt = build_report_prompt(symbol, profile, verified, local_sources_section(news, release, None), playbook, lang)
+    config: dict[str, Any] = {
+        "temperature": 0.2,
+        "maxOutputTokens": 32768,
+        "responseMimeType": "application/json",
+        "responseSchema": REPORT_SCHEMA,
+    }
+    if model.startswith("gemini-2.5"):
+        config["thinkingConfig"] = {"thinkingBudget": 4096}
+    payload = gemini_client.generate(model, api_key, {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": config,
+    }, timeout=150.0)
+    text = gemini_client.extract_text(payload)
+    if not text.strip():
+        candidate = (payload.get("candidates") or [{}])[0]
+        raise RuntimeError(f"Gemini returned no text (finishReason={candidate.get('finishReason')})")
+    try:
+        data = parse_json_response(text)
+    except ValueError:
+        data = repair_json_locally(text)
+        if data is None:
+            raise
+    if not report_is_usable(normalize_report(data)):
+        data = conform_report(data, api_key, model)
+    return {"data": data, "sources": report_sources(news, release, None), "grounded": False}
 
 
 # ── Schemă impusă (plasă de siguranță) ───────────────────────────────────────
@@ -372,6 +411,5 @@ def conform_report(raw: Any, api_key: str, model: str) -> dict[str, Any]:
         "contents": [{"parts": [{"text": CONFORM_PROMPT + json.dumps(raw, ensure_ascii=False, default=str)}]}],
         "generationConfig": config,
     }, timeout=90)
-    parts = (((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-    data = json.loads("".join(p.get("text", "") for p in parts), strict=False)
+    data = json.loads(gemini_client.extract_text(payload), strict=False)
     return data if isinstance(data, dict) else {}

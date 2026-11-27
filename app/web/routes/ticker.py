@@ -21,6 +21,7 @@ from app.services.finance_provider import (
     snapshot_to_dict,
 )
 from app.services.gemini_summarizer import summarize_post
+from app.services import runtime_settings as rs
 from app.web.queries import chart_series, latest_score, parse_explanation, posts_for_symbol
 from app.web.templating import templates
 
@@ -88,12 +89,12 @@ def summarize(source_id: str, db: Session = Depends(get_db)):
     post = db.get(SocialPost, source_id)
     if post is None:
         return JSONResponse({"error": _("The post does not exist in the database.")}, status_code=404)
-    settings = get_settings()
-    if not settings.GEMINI_API_KEY:
-        return JSONResponse({"error": _("GEMINI_API_KEY is not configured in .env.")}, status_code=503)
+    cfg = rs.resolve_gemini_config(db, get_settings())
+    if not cfg.configured:
+        return JSONResponse({"error": _("No Gemini API key is configured. Add one in /settings or .env.")}, status_code=503)
 
     symbols = db.execute(
         select(TickerMention.symbol).where(TickerMention.post_source_id == source_id).distinct()
     ).scalars().all()
-    result = summarize_post(db, post, ", ".join(symbols) or "the stock", settings.GEMINI_API_KEY, settings.GEMINI_MODEL)
+    result = summarize_post(db, post, ", ".join(symbols) or "the stock", cfg.api_key, cfg.model)
     return JSONResponse(result, status_code=200 if "summary" in result else 502)

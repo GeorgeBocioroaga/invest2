@@ -141,6 +141,8 @@ def add_missing_indexes(bind) -> list[str]:
 def init_db() -> None:
     _ensure_sqlite_dir()
     if settings.AUTO_CREATE_DB:
+        import app.db.models  # noqa: F401 - register ORM tables on Base.metadata
+
         Base.metadata.create_all(bind=engine)
         add_missing_columns(engine)
         add_missing_indexes(engine)

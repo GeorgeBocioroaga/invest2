@@ -130,17 +130,42 @@ def _block(frame: Any, symbol: str) -> Any:
     return frame
 
 
+RESCALE_TOLERANCE = 0.005  # >0.5% jump on overlapping adjusted closes signals a split or dividend rescale
+
+
 def import_prices(db: Session, symbols: list[str], start: date, end: date, batch: int = 40,
-                  download: Callable[..., Any] | None = None) -> dict[str, int]:
-    """Daily adjusted closes from yfinance (one download per batch of symbols) into daily_prices; SPY included."""
+                  download: Callable[..., Any] | None = None, *, include_spy: bool = True,
+                  _check_rescale: bool = True) -> dict[str, int]:
+    """Daily adjusted closes from yfinance (one download per batch of symbols) into daily_prices; SPY included.
+
+    When an incremental update (`start` later than a symbol's stored history) sees an adjusted-close shift larger
+    than RESCALE_TOLERANCE on the overlapping days (split or dividend rescale), that symbol's stored history is
+    reloaded on the new adjusted basis so returns never cross a split boundary."""
     if download is None:
         import yfinance as yf
 
         download = yf.download
-    wanted = list(dict.fromkeys(["SPY", *symbols]))
+    wanted = list(dict.fromkeys((["SPY"] if include_spy else []) + list(symbols)))
     stored, missing = 0, 0
+    rescaled: dict[str, date] = {}
     for i in range(0, len(wanted), batch):
         chunk = wanted[i:i + batch]
+        earliest_by_symbol: dict[str, date] = {}
+        existing_closes: dict[str, dict[date, float]] = defaultdict(dict)
+        if _check_rescale:
+            for sym, first_day in db.execute(
+                select(DailyPrice.symbol, func.min(DailyPrice.date))
+                .where(DailyPrice.symbol.in_(chunk))
+                .group_by(DailyPrice.symbol)
+            ).all():
+                if first_day is not None:
+                    earliest_by_symbol[sym] = first_day
+            for sym, day, close in db.execute(
+                select(DailyPrice.symbol, DailyPrice.date, DailyPrice.close)
+                .where(DailyPrice.symbol.in_(chunk), DailyPrice.date >= start)
+            ).all():
+                if close:
+                    existing_closes[sym][day] = float(close)
         frame = download(" ".join(chunk), start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
                          group_by="ticker", auto_adjust=True, progress=False, threads=True)
         for symbol in chunk:
@@ -155,8 +180,20 @@ def import_prices(db: Session, symbols: list[str], start: date, end: date, batch
             if not rows:
                 missing += 1
                 continue
+            if _check_rescale and symbol in earliest_by_symbol and earliest_by_symbol[symbol] < min(r["date"] for r in rows):
+                old_map = existing_closes.get(symbol) or {}
+                for row in rows:
+                    old = old_map.get(row["date"])
+                    if old and abs(row["close"] - old) / abs(old) > RESCALE_TOLERANCE:
+                        rescaled[symbol] = earliest_by_symbol[symbol]
+                        break
             stmt = insert(DailyPrice).values(rows)
             db.execute(stmt.on_conflict_do_update(index_elements=["symbol", "date"], set_={"close": stmt.excluded.close}))
             stored += len(rows)
         db.commit()
-    return {"symbols": len(wanted), "rows": stored, "missing": missing}
+    if _check_rescale and rescaled:
+        logger.info("daily_prices_rescaled", extra={"symbols": sorted(rescaled)})
+        extra = import_prices(db, sorted(rescaled), min(rescaled.values()), end, batch=batch, download=download,
+                              include_spy=False, _check_rescale=False)
+        stored += extra["rows"]
+    return {"symbols": len(wanted), "rows": stored, "missing": missing, "rescaled": len(rescaled)}

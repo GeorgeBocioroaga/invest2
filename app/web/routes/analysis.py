@@ -13,6 +13,7 @@ from app.core.i18n import _
 from app.db.models import AnalysisRun, CompanyAnalysis
 from app.db.session import get_db
 from app.services import gemini_quota
+from app.services import runtime_settings as rs
 from app.services.analysis import diff as report_diff
 from app.services.analysis import runs
 from app.services.analysis.builder import (
@@ -60,13 +61,19 @@ def _recent(db: Session, limit: int = 15) -> list[dict]:
 
 
 def _generation_options(settings, db: Session) -> dict:
-    """Alegerile pentru „Regenerează": cine scrie raportul, căutarea pe internet, profilul de sector.
+    """Alegerile pentru „Regenerează": cine scrie raportul, căutarea pe internet, profilul de sector, modelul și cheia Gemini.
     Which model LM Studio has loaded is asked by the page after it loads (`/api/analiza/local-model`)."""
+    cfg = rs.resolve_gemini_config(db, settings)
+    keys = [k for k in rs.list_gemini_keys(db, settings) if k["configured"]]
     return {
         "provider": (settings.REPORT_PROVIDER or "auto").lower(),
         "web": settings.LOCAL_LLM_WEB,
-        "has_gemini": bool(settings.GEMINI_API_KEY),
+        "has_gemini": cfg.configured,
         "gemini": gemini_quota.status(db, settings),
+        "gemini_model": cfg.effective_analysis_model,
+        "gemini_models": rs.gemini_model_choices((cfg.model, cfg.research_model)),
+        "gemini_key": cfg.key_id,
+        "gemini_keys": keys,
         "budgets": {"web": settings.ANALYSIS_WEB_BUDGET_MIN, "report": settings.ANALYSIS_REPORT_BUDGET_MIN,
                     "total": settings.ANALYSIS_TOTAL_BUDGET_MIN},
         "playbooks": playbook_choices(),
@@ -136,7 +143,8 @@ def analysis_page(request: Request, symbol: str, db: Session = Depends(get_db)):
         "report": report,
         "report_fallback": report_fallback,
         "report_sources": report_payload.get("report_sources") or [],
-        "report_by": {"provider": report_payload.get("report_provider"), "model": report_payload.get("report_model")}
+        "report_by": {"provider": report_payload.get("report_provider"), "model": report_payload.get("report_model"),
+                      "grounded": report_payload.get("report_grounded")}
         if report_payload.get("report_provider") else None,
         # cercetarea nouă se arată și când raportul nou a eșuat (ex. limita de timp a modelului local)
         "web": web_view((payload or {}).get("web_research") or report_payload.get("web_research")),
@@ -176,17 +184,21 @@ def analysis_page(request: Request, symbol: str, db: Session = Depends(get_db)):
 
 @router.post("/api/analiza/{symbol}")
 def analysis_generate(symbol: str, force: bool = Query(False), provider: str | None = Query(None),
-                      web: str | None = Query(None), sector: str | None = Query(None), db: Session = Depends(get_db)):
+                      web: str | None = Query(None), sector: str | None = Query(None),
+                      gemini_model: str | None = Query(None), gemini_key: str | None = Query(None),
+                      db: Session = Depends(get_db)):
     """Queues a generation (background run) and answers at once; the page then follows /run.
 
-    provider = auto / local / gemini; web = 1 / 0 (modelul local caută pe internet); sector = cheia profilului.
+    provider = auto / local / gemini; web = 1 / 0 (modelul local caută pe internet); sector = cheia profilului;
+    gemini_model / gemini_key = optional per-run overrides (key is a safe profile id, never the raw secret).
     Without force, a fresh analysis (ANALYSIS_CACHE_HOURS) is returned instead of generating again."""
     symbol = normalize_symbol(symbol)
     if not force:
         cached = latest_analysis(db, symbol)
         if cached is not None and is_fresh(cached, get_settings().ANALYSIS_CACHE_HOURS):
             return JSONResponse({"status": "ok", "symbol": symbol, "created_at": cached.created_at.isoformat()})
-    run = runs.start_run(db, symbol, ReportOptions.parse(provider, web, sector))
+    run = runs.start_run(db, symbol, ReportOptions.parse(provider, web, sector,
+                                                         gemini_model=gemini_model, gemini_key=gemini_key))
     view = runs.run_view(db, run)
     if run.status == "failed":  # visible at once only when the queue runs inline (tests)
         return JSONResponse({**view, "status": "error", "error": run.error}, status_code=422)

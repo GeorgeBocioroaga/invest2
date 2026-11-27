@@ -268,5 +268,10 @@
   "Figures calculated by the app (%(count)s), cited by the model as {F…}": "Cifre calculate de aplicație (%(count)s), citate de model ca {F…}",
   "The model cited ids that do not exist, shown as [?]: %(ids)s": "Modelul a citat ID-uri care nu există, afișate ca [?]: %(ids)s",
   "The repair of the sentences with unverified figures failed (%(error)s).": "Repararea frazelor cu cifre neverificate a eșuat (%(error)s).",
-  "Repair: %(fixed)s of %(tried)s sentences with unverified figures were rewritten by the model and checked again.": "Reparare: %(fixed)s din %(tried)s fraze cu cifre neverificate au fost rescrise de model și verificate din nou."
+  "Repair: %(fixed)s of %(tried)s sentences with unverified figures were rewritten by the model and checked again.": "Reparare: %(fixed)s din %(tried)s fraze cu cifre neverificate au fost rescrise de model și verificate din nou.",
+  "Gemini model": "Model Gemini",
+  "API key": "Cheie API",
+  "Manage keys": "Gestionează cheile",
+  "Written by Gemini (%(model)s) from verified data, the SEC earnings release and RSS news.": "Scris de Gemini (%(model)s) din datele verificate, comunicatul de rezultate SEC și știrile RSS.",
+  "Written by Gemini (%(model)s) from verified data and RSS news.": "Scris de Gemini (%(model)s) din datele verificate și știrile RSS."
 }

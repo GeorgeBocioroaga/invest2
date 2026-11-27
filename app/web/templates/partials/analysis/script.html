@@ -43,6 +43,8 @@
   const provider = document.getElementById('an-provider');
   const web = document.getElementById('an-web');
   const sector = document.getElementById('an-sector');
+  const geminiModel = document.getElementById('an-gemini-model');
+  const geminiKey = document.getElementById('an-gemini-key');
   const hint = document.getElementById('an-gen-hint');
   const store = {  // the choice is remembered for next time (only in this browser)
     get(k) { try { return localStorage.getItem('an-' + k); } catch (e) { return null; } },
@@ -50,6 +52,12 @@
   };
   if (provider && store.get('provider') && [...provider.options].some(o => o.value === store.get('provider') && !o.disabled)) {
     provider.value = store.get('provider');
+  }
+  if (geminiModel && store.get('gemini-model') && [...geminiModel.options].some(o => o.value === store.get('gemini-model'))) {
+    geminiModel.value = store.get('gemini-model');
+  }
+  if (geminiKey && store.get('gemini-key') && [...geminiKey.options].some(o => o.value === store.get('gemini-key'))) {
+    geminiKey.value = store.get('gemini-key');
   }
   if (web && store.get('web') !== null) web.checked = store.get('web') === '1';
   function usesLocal() {
@@ -61,6 +69,9 @@
   }
   function refresh() {
     if (web) web.disabled = provider && provider.value === 'gemini';
+    const onlyLocal = provider && provider.value === 'local';
+    if (geminiModel) geminiModel.disabled = !!onlyLocal;
+    if (geminiKey) geminiKey.disabled = !!onlyLocal;
     if (!hint) return;
     // "Local model" chosen while LM Studio has no model loaded: the generation starts it first (LOCAL_LLM_AUTOSTART)
     const noModel = provider && provider.value === 'local' && hint.dataset.checked && !hint.dataset.local;
@@ -75,9 +86,11 @@
     llmBusy = true; llmBtn.hidden = true;
     if (window.invest2Llm) window.invest2Llm.start();
   });
-  [provider, web].forEach(el => el && el.addEventListener('change', () => {
-    store.set('provider', provider.value);
-    store.set('web', web.checked ? '1' : '0');
+  [provider, web, geminiModel, geminiKey].forEach(el => el && el.addEventListener('change', () => {
+    if (provider) store.set('provider', provider.value);
+    if (web) store.set('web', web.checked ? '1' : '0');
+    if (geminiModel) store.set('gemini-model', geminiModel.value);
+    if (geminiKey) store.set('gemini-key', geminiKey.value);
     refresh();
   }));
   refresh();
@@ -166,6 +179,8 @@
     if (provider) params.set('provider', provider.value);
     if (web) params.set('web', web.checked ? '1' : '0');
     if (sector) params.set('sector', sector.value);
+    if (geminiModel && !geminiModel.disabled) params.set('gemini_model', geminiModel.value);
+    if (geminiKey && !geminiKey.disabled) params.set('gemini_key', geminiKey.value);
     try {
       const data = await post(`/api/analiza/${symbol}?${params}`);
       if (!data.id) { window.location.reload(); return; }  // a fresh analysis already existed

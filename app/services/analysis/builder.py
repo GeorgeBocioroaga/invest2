@@ -44,9 +44,11 @@ from app.services.analysis.report import (
     build_verified_data,
     normalize_report,
     run_report,
+    run_report_gemini_direct,
     run_report_local,
 )
 from app.services import lmstudio_control
+from app.services.gemini_client import GeminiQuotaError
 from app.services.local_llm import LocalLLMCancelled, loaded_model
 from app.services.analysis import progress as stages
 from app.services.analysis import research as research_mod
@@ -180,12 +182,20 @@ def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any],
         if not settings.GEMINI_API_KEY:
             problems.append("GEMINI_API_KEY is not configured.")
         else:
-            model = settings.GEMINI_RESEARCH_MODEL or settings.GEMINI_MODEL
+            model = options.gemini_model or settings.GEMINI_RESEARCH_MODEL or settings.GEMINI_MODEL
             progress.stage(stages.REPORT, "running", model)
             try:
-                result = {**run_report(symbol, profile, verified, settings.GEMINI_API_KEY, model,
-                                       playbook=playbook, release=release, lang=lang),
-                          "provider": "gemini", "model": model}
+                try:
+                    raw = run_report(symbol, profile, verified, settings.GEMINI_API_KEY, model,
+                                     playbook=playbook, release=release, lang=lang)
+                except GeminiQuotaError as exc:
+                    if "counted by the app" in str(exc):
+                        raise
+                    logger.info("gemini_search_quota_fallback_direct",
+                                extra={"symbol": symbol, "model": model, "error": str(exc)[:160]})
+                    raw = run_report_gemini_direct(symbol, profile, verified, news, settings.GEMINI_API_KEY, model,
+                                                   playbook=playbook, release=release, lang=lang)
+                result = {**raw, "provider": "gemini", "model": model}
                 if web is not None or web_error:  # the local research survives a fallback to Gemini
                     result.update(web=web, web_error=web_error)
                 progress.save(stages.REPORT, result)
@@ -283,7 +293,7 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     # cercetarea (Gemini cu căutare, ~1 min) și raportul (local sau Gemini) rulează în paralel; firele sunt
     # daemon, iar fiecare etapă își salvează singură rezultatul (o anulare nu pierde o cerere Gemini deja făcută)
     if settings.GEMINI_API_KEY:
-        model = settings.GEMINI_RESEARCH_MODEL or settings.GEMINI_MODEL
+        model = options.gemini_model or settings.GEMINI_RESEARCH_MODEL or settings.GEMINI_MODEL
         context = _research_context(symbol, profile, market["fy_end_month"], indicators, playbook, options.lang)
         if reuse:
             progress.stage(stages.RESEARCH, "reused")
@@ -364,7 +374,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         "report_sources": report.get("sources") or [],
         "report_provider": report.get("provider"),  # "local" (LM Studio) sau "gemini"
         "report_model": report.get("model"),
-        "report_options": asdict(options),
+        "report_grounded": report.get("grounded"),
+        "report_options": options.to_dict(),
         "report_lang": options.lang,  # limba textelor raportului (en / ro)
         "facts": facts,  # the figures calculated by the app, cited by the model as {F…}
         "report_unknown_facts": sorted(set(unknown_facts)),
@@ -422,7 +433,12 @@ def get_or_create_analysis(db: Session, symbol: str, settings: Settings, force: 
     if not lock.acquire(blocking=False):
         raise AnalysisBusyError(symbol)
     try:
-        payload = generate_analysis(symbol, settings, cached_research=find_cached_research(db, symbol),
+        from app.services import runtime_settings as rs
+
+        opts = options or ReportOptions()
+        effective = rs.apply_gemini_override(
+            settings, rs.resolve_gemini_config(db, settings, key_id=opts.gemini_key, model=opts.gemini_model))
+        payload = generate_analysis(symbol, effective, cached_research=find_cached_research(db, symbol),
                                     options=options)
         row = CompanyAnalysis(
             symbol=symbol,

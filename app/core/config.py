@@ -99,7 +99,7 @@ class Settings(BaseSettings):
 
     # ── AI ───────────────────────────────────────────────────────────────────
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-4-hydrogen"
     # Model pentru analiza de companie (cu Google Search); gol = GEMINI_MODEL
     GEMINI_RESEARCH_MODEL: str = ""
 

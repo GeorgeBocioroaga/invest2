@@ -176,6 +176,10 @@ class RunQueue:
             options = _options(run.options_json)
             previous = _loads(run.progress_json)
             cached = builder.find_cached_research(db, symbol)
+            from app.services import runtime_settings as rs
+
+            cfg = rs.resolve_gemini_config(db, settings, key_id=options.gemini_key, model=options.gemini_model)
+            settings = rs.apply_gemini_override(settings, cfg)
         event = self._cancel.setdefault(run_id, threading.Event())
         context = RunContext(run_id, settings, factory, event, attempt=int(previous.get("attempt") or 0) + 1)
         self._contexts[run_id] = context
@@ -254,7 +258,7 @@ def start_run(db: Session, symbol: str, options: builder.ReportOptions | None = 
     with begin_immediate(db):
         existing = active_run(db, symbol)
         if existing is None:
-            run = AnalysisRun(symbol=symbol, status="queued", options_json=json.dumps(asdict(options)),
+            run = AnalysisRun(symbol=symbol, status="queued", options_json=json.dumps(options.to_dict()),
                               created_at=_now())
             db.add(run)
     if existing is not None:

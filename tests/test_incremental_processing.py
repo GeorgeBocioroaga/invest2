@@ -149,3 +149,37 @@ def test_daily_aggregates_do_not_query_per_symbol(db_session):
     latest = db_session.execute(select(TickerDailyAgg).where(TickerDailyAgg.symbol == "S0",
                                                        TickerDailyAgg.date == NOW.date())).scalar_one()
     assert latest.trend_7d is not None and latest.mentions_count == 1
+
+
+def test_empty_info_and_network_error_cached_failures_behave_consistently(db_session, monkeypatch):
+    """empty_info is decided consistently across cached_failure hits (no 6h rescan loop); real errors stay undecided."""
+    from app.services import ticker_validator
+
+    monkeypatch.setattr(ticker_validator, "_failed_lookups", {})
+
+    def fake_fetch(symbol, ttl_seconds=0):
+        if symbol == "XYZW":
+            return {}
+        if symbol == "NERR":
+            raise RuntimeError("timeout")
+        return {}
+
+    monkeypatch.setattr(ticker_validator, "fetch_info", fake_fetch)
+    db_session.add(_post("p_empty_1", "Watching $XYZW closely"))
+    db_session.add(_post("p_err_1", "Watching $NERR closely"))
+    db_session.commit()
+
+    first = process_posts(db_session, SETTINGS)
+    assert db_session.get(SocialPost, "p_empty_1").processed_at is not None
+    assert db_session.get(SocialPost, "p_err_1").processed_at is None
+    assert first["left_for_next_run"] == 1
+
+    # Second run inside the 6h _failed_lookups window: cached_failure carries the original reason
+    db_session.add(_post("p_empty_2", "Still talking about $XYZW"))
+    db_session.add(_post("p_err_2", "Still talking about $NERR"))
+    db_session.commit()
+
+    second = process_posts(db_session, SETTINGS)
+    assert db_session.get(SocialPost, "p_empty_2").processed_at is not None  # decided, not stuck in rescan loop
+    assert db_session.get(SocialPost, "p_err_2").processed_at is None        # genuine network error stays undecided
+    assert second["left_for_next_run"] == 2

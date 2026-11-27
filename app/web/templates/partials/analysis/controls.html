@@ -15,6 +15,21 @@
       {% for pb in gen.playbooks %}<option value="{{ pb.key }}" {% if sector_profile and not sector_profile.auto and sector_profile.key == pb.key %}selected{% endif %}>{{ _(pb.label) }}</option>{% endfor %}
     </select>
   </label>
+  {% if gen.has_gemini %}
+  <label id="an-gemini-model-wrap">{{ _("Gemini model") }}
+    <select id="an-gemini-model">
+      {% for m in gen.gemini_models %}<option value="{{ m.id }}" {% if m.id == gen.gemini_model %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if gen.gemini_keys|length > 1 %}
+  <label id="an-gemini-key-wrap">{{ _("API key") }}
+    <select id="an-gemini-key">
+      {% for k in gen.gemini_keys %}<option value="{{ k.id }}" {% if k.id == gen.gemini_key %}selected{% endif %}>{{ k.label }} ({{ k.masked }})</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <a class="muted" href="/settings#gemini-settings">{{ _("Manage keys") }}</a>
+  {% endif %}
   <span class="muted an-gen-hint" id="an-gen-hint" data-local=""></span>
   <button class="btn an-llm-start" id="an-llm-start" type="button" hidden>{{ _("Start the local model") }}</button>
   {% if gen.gemini and gen.gemini.configured %}

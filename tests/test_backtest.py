@@ -179,3 +179,48 @@ def test_a_legacy_entry_price_is_kept_but_trading_returns_use_daily_prices(db_se
     extra = json.loads(row.extra_json)
     assert extra["trading_entry"]["close"] == db_session.get(DailyPrice, ("MU", SIGNAL_DAY)).close
     assert backtest.outcome_return(row, 20, basis="trading") == extra["trading_returns"]["20"]["excess"]
+
+
+def test_fill_trading_does_not_leak_future_prices_on_historical_replay(db_session):
+    """Q-01: calling update_outcomes(today=past_date) when daily_prices already has later closes must not look ahead."""
+    _prices(db_session, "MU", date(2026, 6, 1), date(2026, 11, 20), base=100.0, step=1.0)
+    _prices(db_session, "SPY", date(2026, 6, 1), date(2026, 11, 20), base=500.0, step=0.0)
+    row = _outcome(db_session, day=date(2026, 7, 1))
+    db_session.commit()
+
+    backtest.update_outcomes(db_session, today=date(2026, 7, 2), download=_no_download)
+    extra = json.loads(row.extra_json)
+    assert set(extra["trading_returns"]) == {"1"}
+    assert extra.get("trading_done") is not True
+
+
+def test_import_prices_rescales_history_after_split(db_session):
+    """Q-02: an incremental refresh whose overlap jumps >0.5% (2:1 split) reloads the symbol's full stored history."""
+    from app.services import reddit_history
+
+    for day, close in ((date(2026, 6, 1), 200.0), (date(2026, 6, 10), 210.0), (date(2026, 6, 15), 220.0)):
+        db_session.add(DailyPrice(symbol="NVDA", date=day, close=close))
+    db_session.commit()
+
+    calls: list[tuple[str, str, str]] = []
+
+    def fake_download(tickers, start, end, **kwargs):
+        calls.append((tickers, start, end))
+        names = tickers.split()
+        if start <= "2026-06-01":
+            dates = [date(2026, 6, 1), date(2026, 6, 10), date(2026, 6, 15), date(2026, 6, 18)]
+            vals = {"NVDA": [100.0, 105.0, 110.0, 112.0], "SPY": [500.0, 501.0, 502.0, 503.0]}
+        else:
+            dates = [date(2026, 6, 15), date(2026, 6, 18)]
+            vals = {"NVDA": [110.0, 112.0], "SPY": [502.0, 503.0]}
+        index = pd.DatetimeIndex([pd.Timestamp(d) for d in dates])
+        columns = pd.MultiIndex.from_product([names, ["Close"]])
+        data = [[vals[n][i] for n in names] for i in range(len(dates))]
+        return pd.DataFrame(data, index=index, columns=columns)
+
+    result = reddit_history.import_prices(db_session, ["NVDA"], date(2026, 6, 12), date(2026, 6, 18),
+                                          download=fake_download)
+    assert result["rescaled"] == 1
+    assert len(calls) == 2 and calls[1][0] == "NVDA" and calls[1][1] == "2026-06-01"
+    assert db_session.get(DailyPrice, ("NVDA", date(2026, 6, 1))).close == 100.0
+    assert db_session.get(DailyPrice, ("NVDA", date(2026, 6, 18))).close == 112.0

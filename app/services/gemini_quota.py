@@ -55,11 +55,14 @@ def record(db: Session, now: datetime | None = None) -> int:
 
 
 def status(db: Session, settings: Settings, now: datetime | None = None) -> dict[str, Any]:
+    from app.services import runtime_settings as rs
+
     used = used_today(db, now)
     limit = max(int(settings.GEMINI_DAILY_LIMIT or 0), 0)
+    configured = rs.resolve_gemini_config(db, settings).configured
     return {"used": used, "limit": limit or None, "remaining": max(limit - used, 0) if limit else None,
             "reached": bool(limit) and used >= limit, "resets_in_h": resets_in_hours(now),
-            "configured": bool(settings.GEMINI_API_KEY)}
+            "configured": configured}
 
 
 def _session() -> Session:

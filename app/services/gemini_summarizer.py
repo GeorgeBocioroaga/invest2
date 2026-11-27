@@ -58,7 +58,7 @@ def build_prompt(post: SocialPost, symbol: str, comments: list[str]) -> tuple[st
 
 
 def _call_gemini(prompt: str, api_key: str, model: str) -> str:
-    generation_config: dict[str, Any] = {"temperature": 0.2, "maxOutputTokens": 400}
+    generation_config: dict[str, Any] = {"temperature": 0.2, "maxOutputTokens": 400 if model.startswith("gemini-2.5-flash") else 2048}
     if model.startswith("gemini-2.5-flash"):
         # rezumat scurt: fără „thinking", ca bugetul de tokeni să meargă în răspuns
         generation_config["thinkingConfig"] = {"thinkingBudget": 0}
@@ -68,8 +68,7 @@ def _call_gemini(prompt: str, api_key: str, model: str) -> str:
         {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config},
         timeout=30, max_retries=1,
     )
-    parts = ((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-    return "".join(p.get("text", "") for p in parts).strip()
+    return gemini_client.extract_text(payload).strip()
 
 
 def summarize_post(db: Session, post: SocialPost, symbol: str, api_key: str, model: str) -> dict[str, Any]:

@@ -144,7 +144,7 @@ def grounded_call(prompt: str, api_key: str, model: str, timeout: float = 150.0)
         "generationConfig": generation_config,
     }, timeout=timeout)
     candidate = (payload.get("candidates") or [{}])[0]
-    text = "".join(p.get("text", "") for p in (candidate.get("content") or {}).get("parts") or [])
+    text = gemini_client.extract_text(payload)
     if not text.strip():
         raise RuntimeError(f"Gemini returned no text (finishReason={candidate.get('finishReason')})")
     try:
@@ -193,9 +193,7 @@ def repair_json(broken: str, api_key: str, model: str, timeout: float = 90.0) ->
         "contents": [{"parts": [{"text": REPAIR_PROMPT + broken}]}],
         "generationConfig": generation_config,
     }, timeout=timeout)
-    candidate = (payload.get("candidates") or [{}])[0]
-    text = "".join(p.get("text", "") for p in (candidate.get("content") or {}).get("parts") or [])
-    return parse_json_response(text)
+    return parse_json_response(gemini_client.extract_text(payload))
 
 
 def run_research(context: dict[str, Any], api_key: str, model: str) -> dict[str, Any]:

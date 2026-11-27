@@ -44,10 +44,76 @@ def _notify(model: str, status: int) -> None:
             logger.warning("gemini_listener_failed", extra={"error": str(exc)})
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 MAX_RETRIES = 2
 MAX_RETRY_DELAY = 65.0
 DEFAULT_MINUTE_DELAY = 20.0
 OVERLOAD_DELAYS = (5.0, 15.0)
+
+_NON_TEXT_MODEL_MARKERS = (
+    "-tts", "-image", "embedding", "lyria", "robotics", "computer-use",
+    "transcribe", "nano-banana", "omni", "antigravity", "deep-research",
+)
+
+
+def extract_text(payload: dict[str, Any]) -> str:
+    """Concatenates non-thought text parts from the first candidate (thinking models may emit thought=True parts)."""
+    candidate = (payload.get("candidates") or [{}])[0]
+    parts = (candidate.get("content") or {}).get("parts") or []
+    return "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+
+
+def _model_sort_key(model_id: str) -> tuple[int, str]:
+    low = model_id.lower()
+    if low.startswith("gemini-4-"):
+        return (0, low)
+    if low.startswith("gemini-3.8"):
+        return (1, low)
+    if low.startswith("gemini-3."):
+        return (2, low)
+    if low.startswith("gemini-3-"):
+        return (3, low)
+    if low.endswith("-latest"):
+        return (4, low)
+    if low.startswith("gemini-2.5-pro"):
+        return (5, low)
+    if low.startswith("gemini-2.5"):
+        return (6, low)
+    return (7, low)
+
+
+def list_models(api_key: str, timeout: float = 15.0) -> list[dict[str, str]]:
+    """Lists text-generation Gemini models visible to `api_key` (metadata call; uses no generation quota)."""
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY is not configured.")
+    response = httpx.get(
+        GEMINI_MODELS_URL,
+        params={"pageSize": 100},
+        headers={"x-goog-api-key": api_key},
+        timeout=timeout,
+    )
+    if response.status_code != 200:
+        raise GeminiError(f"Gemini models list answered {response.status_code}: {response.text[:200]}")
+    raw = (response.json() or {}).get("models") or []
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        methods = item.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        full_name = str(item.get("name") or "")
+        short_id = full_name.removeprefix("models/").strip()
+        low = short_id.lower()
+        if not low.startswith("gemini-") or any(marker in low for marker in _NON_TEXT_MODEL_MARKERS):
+            continue
+        if short_id in seen:
+            continue
+        seen.add(short_id)
+        models.append({"id": short_id, "name": str(item.get("displayName") or short_id).strip()})
+    models.sort(key=lambda m: _model_sort_key(m["id"]))
+    return models
 
 
 @dataclass

@@ -43,7 +43,131 @@
     </label>
     <p class="muted">{{ _("Arctic Shift is a free archive of Reddit that picks up posts and comments seconds after they are posted; Reddit blocks its own public feeds for apps without approval. The change applies from the next Reddit run.") }}</p>
 
+    <hr class="settings-sep" id="gemini-settings">
+    <input type="hidden" name="gemini_submitted" value="1">
+    <div class="section-header" style="margin-bottom:0">
+      <h3>{{ _("Gemini AI (API key & model)") }}</h3>
+      <div class="section-sub">{{ _("Choose which API key profile and Gemini models are used for company analysis and summaries") }}</div>
+    </div>
+
+    <label>
+      {{ _("Active Gemini API key") }}
+      <select name="gemini_active_key" id="set-gemini-key">
+        {% for k in gemini_keys %}
+        <option value="{{ k.id }}" {% if k.id == gemini_active_key %}selected{% endif %}>
+          {{ k.label }}{% if k.masked %} — {{ k.masked }}{% else %} ({{ _("not configured") }}){% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>
+      {{ _("Interpretation model (/analiza reports & research)") }}
+      <select name="gemini_research_model" id="set-gemini-research-model">
+        <option value="" {% if not gemini_research_model %}selected{% endif %}>{{ _("Same as general model") }}</option>
+        {% for m in gemini_models %}<option value="{{ m.id }}" {% if m.id == gemini_research_model %}selected{% endif %}>{{ m.name }} ({{ m.id }})</option>{% endfor %}
+      </select>
+    </label>
+    <label>
+      {{ _("Custom interpretation model ID (optional, overrides dropdown)") }}
+      <input type="text" name="gemini_custom_research_model" placeholder="e.g. gemini-4-hydrogen" value="">
+    </label>
+
+    <label>
+      {{ _("General Gemini model (Reddit summaries & default)") }}
+      <select name="gemini_model" id="set-gemini-model">
+        {% for m in gemini_models %}<option value="{{ m.id }}" {% if m.id == gemini_model %}selected{% endif %}>{{ m.name }} ({{ m.id }})</option>{% endfor %}
+      </select>
+    </label>
+    <label>
+      {{ _("Custom general model ID (optional, overrides dropdown)") }}
+      <input type="text" name="gemini_custom_model" placeholder="e.g. gemini-3.8-flash" value="">
+    </label>
+
+    <div class="settings-inline-actions">
+      <button class="btn ghost" type="button" id="set-load-models">{{ _("Load models available for this key") }}</button>
+      <span class="muted" id="set-models-status"></span>
+    </div>
+
     <button class="btn" type="submit">{{ _("Save") }}</button>
   </form>
+
+  <div class="card settings-keys-card">
+    <h3>{{ _("Saved Gemini API keys") }}</h3>
+    <p class="muted">{{ _("Keys are stored locally in SQLite and never shown in full. Add multiple keys (e.g. free tier vs. paid) and switch between them here or on /analiza.") }}</p>
+    <ul class="settings-key-list">
+      {% for k in gemini_keys %}
+      <li>
+        <span><strong>{{ k.label }}</strong> · <span class="muted">{{ k.masked or _("not configured") }}</span>{% if k.id == gemini_active_key %} <span class="chip neutral">{{ _("active") }}</span>{% endif %}</span>
+        {% if k.source == 'saved' %}
+        <form method="post" action="/settings/gemini-keys/delete" style="display:inline">
+          <input type="hidden" name="key_id" value="{{ k.id }}">
+          <button class="btn ghost" type="submit">{{ _("Remove") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    <form class="settings-key-add" method="post" action="/settings/gemini-keys/add">
+      <input type="text" name="label" placeholder="{{ _('Key label, e.g. Paid Pro') }}" required maxlength="50">
+      <input type="password" name="api_key" placeholder="{{ _('Gemini API key (AQ.… or AIza…)') }}" required autocomplete="off">
+      <label class="settings-key-chk"><input type="checkbox" name="activate" value="1" checked> {{ _("Set as active") }}</label>
+      <button class="btn" type="submit">{{ _("Add key") }}</button>
+    </form>
+  </div>
 </section>
+
+<script>
+(function () {
+  const btn = document.getElementById('set-load-models');
+  if (!btn) return;
+  const keySel = document.getElementById('set-gemini-key');
+  const genSel = document.getElementById('set-gemini-model');
+  const resSel = document.getElementById('set-gemini-research-model');
+  const status = document.getElementById('set-models-status');
+  const T = {{ {
+    'loading': _('Loading models from Google…'),
+    'loaded': _('Loaded %(count)s models.'),
+    'same': _('Same as general model'),
+  }|tojson }};
+
+  function populate(select, models, keepEmpty) {
+    const prev = select.value;
+    const opts = [];
+    if (keepEmpty) {
+      const blank = document.createElement('option');
+      blank.value = '';
+      blank.textContent = T.same;
+      opts.push(blank);
+    }
+    models.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.name + ' (' + m.id + ')';
+      opts.push(opt);
+    });
+    select.replaceChildren(...opts);
+    if (prev && [...select.options].some(o => o.value === prev)) select.value = prev;
+  }
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    status.textContent = T.loading;
+    try {
+      const q = keySel && keySel.value ? '?key_id=' + encodeURIComponent(keySel.value) : '';
+      const res = await fetch('/api/settings/gemini-models' + q);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      populate(genSel, data.models || [], false);
+      populate(resSel, data.models || [], true);
+      status.textContent = T.loaded.replace('%(count)s', String((data.models || []).length));
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
 {% endblock %}

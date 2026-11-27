@@ -35,6 +35,7 @@ class SocialPost(Base):
     __table_args__ = (
         UniqueConstraint("source", "source_id", name="uq_social_posts_source_id"),
         Index("ix_social_posts_source_created", "source", "created_utc"),
+        Index("ix_social_posts_created", "created_utc"),
     )
 
 
@@ -47,6 +48,8 @@ class SocialComment(Base):
     body: Mapped[str] = mapped_column(Text)
     created_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (Index("ix_social_comments_created", "created_utc"),)
 
 
 class Ticker(Base):
@@ -131,6 +134,8 @@ class DailyPrice(Base):
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     close: Mapped[float] = mapped_column(Float)
 
+    __table_args__ = (Index("ix_daily_prices_date", "date"),)
+
 
 class TickerDailyAgg(Base):
     __tablename__ = "ticker_daily_aggs"
@@ -199,7 +204,7 @@ class ScoreSnapshot(Base):
     total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     explanation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    __table_args__ = (Index("ix_score_symbol_ts", "symbol", "as_of_ts"),)
+    __table_args__ = (Index("ix_score_symbol_ts", "symbol", "as_of_ts"), Index("ix_score_snapshots_ts", "as_of_ts"))
 
 
 class WatchlistItem(Base):

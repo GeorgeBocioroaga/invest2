@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
+from app.db.session import configure_sqlite_connection
 from app.services import finance_provider, ticker_validator
 
 
@@ -14,6 +15,8 @@ def db_session():
     engine = create_engine(
         "sqlite://", future=True, connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+    # the same pragmas as the app's connections (foreign keys enforced, WP-01)
+    event.listen(engine, "connect", configure_sqlite_connection)
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, class_=Session)
     session = factory()

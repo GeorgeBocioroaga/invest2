@@ -87,7 +87,8 @@ def test_store_snapshot_keeps_one_row_per_day_and_symbol(db_session):
 def test_ingest_validates_new_symbols_within_the_limit(db_session, monkeypatch):
     checked = []
     monkeypatch.setattr("app.services.ticker_validator.verify_ticker", lambda db, s: checked.append(s))
-    db_session.add(Ticker(symbol="NVDA", is_valid=True))
+    db_session.add(Ticker(symbol="NVDA", is_valid=True, last_seen=NOW))
+    db_session.add(Ticker(symbol="COST", is_valid=False))  # on the watchlist, not validated yet
     db_session.add(WatchlistItem(symbol="COST", active=True))
     db_session.commit()
     rows = [{"ticker": t, "mentions": 10, "rank": i} for i, t in enumerate(["NVDA", "AMD", "COST", "NOW", "PLTR"], 1)]

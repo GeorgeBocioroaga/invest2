@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,39 +17,65 @@ logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
-def _sqlite_connect_args(url: str) -> dict:
-    if url.startswith("sqlite"):
-        # timeout = cât așteaptă un writer după lock-ul altui writer (job vs. request web)
-        return {"check_same_thread": False, "timeout": 30}
-    return {}
+BUSY_TIMEOUT_MS = 30_000
+CACHE_SIZE_KIB = 64_000
 
 
-def _sqlite_engine_kwargs(url: str) -> dict:
-    kwargs: dict = {"future": True, "pool_pre_ping": True, "connect_args": _sqlite_connect_args(url)}
-    if url.startswith("sqlite"):
-        from sqlalchemy import event
-
-        def set_wal(dbapi_conn, _conn_record):
-            dbapi_conn.execute("PRAGMA journal_mode=WAL")
-            dbapi_conn.execute("PRAGMA synchronous=NORMAL")
-
-        kwargs["_events"] = set_wal
-    return kwargs
+def configure_sqlite_connection(dbapi_conn, _conn_record) -> None:
+    """Every new SQLite connection (WP-01, F-04): WAL; foreign keys enforced (SQLite ignores them otherwise); a
+    writer waits up to 30 s for another one instead of failing at once; a 64 MB page cache; temp tables in RAM."""
+    dbapi_conn.execute("PRAGMA journal_mode=WAL")
+    dbapi_conn.execute("PRAGMA synchronous=NORMAL")
+    dbapi_conn.execute("PRAGMA foreign_keys=ON")
+    dbapi_conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    dbapi_conn.execute(f"PRAGMA cache_size=-{CACHE_SIZE_KIB}")
+    dbapi_conn.execute("PRAGMA temp_store=MEMORY")
 
 
-_engine_kwargs = _sqlite_engine_kwargs(settings.DATABASE_URL)
-_wal_event = _engine_kwargs.pop("_events", None)
+@event.listens_for(Session, "before_flush")
+def defer_foreign_keys(session: Session, _flush_context, _instances) -> None:
+    """Foreign keys are checked at COMMIT for ORM flushes, not per INSERT: the models declare no relationship(),
+    so the unit of work does not order a parent row (a ticker, a post) before its children added in the same flush.
+    A transaction that commits orphans still fails. SQLite clears the flag at each COMMIT / ROLLBACK and after every
+    statement run outside a transaction, so it is set again right before each flush's statements."""
+    bind = session.get_bind()
+    if bind.dialect.name == "sqlite":
+        session.connection().exec_driver_sql("PRAGMA defer_foreign_keys=ON")
 
-engine = create_engine(
-    settings.DATABASE_URL,
-    **_engine_kwargs,
-)
 
-if _wal_event is not None:
-    from sqlalchemy import event as sa_event
-    sa_event.listen(engine, "connect", _wal_event)
+def make_engine(url: str, **kwargs) -> Engine:
+    """The app's engine for `url`; SQLite connections get configure_sqlite_connection (tests build theirs here)."""
+    if not url.startswith("sqlite"):
+        return create_engine(url, future=True, pool_pre_ping=True, **kwargs)
+    # timeout = how long a writer waits for another writer's lock (job vs. web request)
+    connect_args = {"check_same_thread": False, "timeout": BUSY_TIMEOUT_MS / 1000, **kwargs.pop("connect_args", {})}
+    built = create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args, **kwargs)
+    event.listen(built, "connect", configure_sqlite_connection)
+    return built
+
+
+engine = make_engine(settings.DATABASE_URL)
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, class_=Session)
+
+
+@contextmanager
+def begin_immediate(db: Session) -> Iterator[Session]:
+    """A write transaction taken up front: on SQLite `BEGIN IMMEDIATE` waits (busy_timeout) for the write lock
+    before the first read, so a read-then-write section cannot fail with SQLITE_BUSY when another writer got there
+    in between (SQLite does not wait when a read transaction is upgraded). Commits on exit, rolls back on error.
+    No-op on other databases, or when the session already holds a write transaction."""
+    conn = db.connection()
+    if conn.dialect.name == "sqlite":
+        raw = conn.connection.driver_connection
+        if not raw.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+    try:
+        yield db
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def _ensure_sqlite_dir() -> None:
@@ -87,11 +116,34 @@ def add_missing_columns(bind) -> list[str]:
     return added
 
 
+def add_missing_indexes(bind) -> list[str]:
+    """Creates the indexes the models declare on tables that already exist (create_all skips an existing table
+    together with its indexes). Additive only, like add_missing_columns."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(bind)
+    existing_tables = set(inspector.get_table_names())
+    added = []
+    with bind.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+            present = {ix["name"] for ix in inspector.get_indexes(table.name)}
+            for index in table.indexes:
+                if index.name and index.name not in present:
+                    index.create(conn, checkfirst=True)
+                    added.append(index.name)
+    if added:
+        logger.info("db_indexes_added", extra={"indexes": added})
+    return added
+
+
 def init_db() -> None:
     _ensure_sqlite_dir()
     if settings.AUTO_CREATE_DB:
         Base.metadata.create_all(bind=engine)
         add_missing_columns(engine)
+        add_missing_indexes(engine)
 
 
 def get_db():

@@ -108,7 +108,7 @@ def compute_total_score(db: Session, symbol: str, settings: Settings,
     weights = config.weights
 
     reddit = get_reddit_scores(db, symbol, quality_enabled=config.quality_weighting_enabled,
-                               ape_scale=settings.APEWISDOM_TREND_SCALE)
+                               ape_scale=settings.APEWISDOM_TREND_SCALE, subreddit_weights=config.subreddit_weights)
     fundamentals = get_ratios_and_financials(db, symbol)
     future = compute_future_score(fundamentals)
 

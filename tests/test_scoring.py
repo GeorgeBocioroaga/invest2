@@ -270,3 +270,52 @@ def test_movers_ignore_a_baseline_from_months_ago(db_session):
     db.commit()
     result = compute_movers(db, window_hours=24, limit=5)
     assert result["risers"] == [] and result["fresh"] == [] and result["without_baseline"] == 1
+
+
+# ─────────────────────────── Subreddit weights (WP-01, F-06) ───────────────────────────
+
+def _weighted_mentions(db, weights: dict[str, float]):
+    from app.db.models import SubredditConfig
+
+    db.add(Ticker(symbol="WGHT", is_valid=True))
+    for sub, weight in weights.items():
+        db.add(SubredditConfig(subreddit=sub, enabled=True, weight=weight))
+    for i, (sub, tone) in enumerate((("Stocks", 0.8), ("wallstreetbets", -0.8))):
+        db.add(SocialPost(source_id=f"w{i}", source="reddit_arctic", subreddit=sub, title="WGHT", author=f"a{i}",
+                          created_utc=_utc(0.2), url="u", permalink="u"))
+        db.add(TickerMention(symbol="WGHT", post_source_id=f"w{i}", created_utc=_utc(0.2), source="reddit_arctic",
+                             subreddit=sub, sentiment_compound=tone, source_type="post"))
+    db.commit()
+
+
+def test_subreddit_weight_scales_the_sentiment(db_session):
+    """r/stocks at 2.0 counts four times r/wallstreetbets at 0.5: (2·0.8 − 0.5·0.8) / 2.5 = 0.48 (names matched
+    case-insensitively); unweighted the two cancel out."""
+    from app.services.reddit_scoring import get_reddit_scores
+
+    _weighted_mentions(db_session, {"stocks": 2.0, "WallStreetBets": 0.5})
+    result = get_reddit_scores(db_session, "WGHT")
+    assert result["sentiment_raw"] == pytest.approx(0.48)
+    assert result["mentions_7d_weighted"] == pytest.approx(2.5)
+    assert result["total_mentions_7d"] == 2  # the raw count is still shown as is
+
+
+def test_default_subreddit_weights_change_nothing(db_session):
+    from app.services.reddit_scoring import get_reddit_scores
+
+    _weighted_mentions(db_session, {"stocks": 1.0, "wallstreetbets": 1.0})
+    weighted = get_reddit_scores(db_session, "WGHT")
+    unconfigured = get_reddit_scores(db_session, "WGHT", subreddit_weights={})
+    assert weighted["sentiment_raw"] == pytest.approx(0.0)
+    assert weighted["trend_score"] == unconfigured["trend_score"]
+    assert weighted["sentiment_score"] == unconfigured["sentiment_score"]
+
+
+def test_subreddit_weight_scales_the_trend(db_session):
+    from app.services.reddit_scoring import get_reddit_scores
+
+    _weighted_mentions(db_session, {"stocks": 0.0, "wallstreetbets": 0.0})
+    muted = get_reddit_scores(db_session, "WGHT")
+    assert muted["mentions_7d_weighted"] == 0.0
+    assert muted["raw_trend_score"] == 0.0
+    assert muted["sentiment_score"] == 50.0  # no weighted sentiment left: neutral

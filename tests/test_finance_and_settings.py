@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.config import Settings
-from app.db.models import EarningsEvent, FundamentalsSnapshot, SubredditConfig
+from app.db.models import EarningsEvent, FundamentalsSnapshot, SubredditConfig, Ticker
 from app.services import finance_provider as fp
 from app.services import runtime_settings as rs
 from app.tasks.scheduler import first_run_time
@@ -22,6 +22,15 @@ INFO = {
     "sector": "Technology",
     # earningsGrowth lipsește intenționat (ca la multe small caps)
 }
+
+
+@pytest.fixture(autouse=True)
+def _known_ticker(request):
+    """Snapshots and earnings rows reference tickers (foreign keys enforced since WP-01)."""
+    if "db_session" in request.fixturenames:
+        db = request.getfixturevalue("db_session")
+        db.add(Ticker(symbol="XYZ"))
+        db.commit()
 
 
 def test_fundamentals_fetched_once_per_day_even_with_missing_fields(monkeypatch, db_session):

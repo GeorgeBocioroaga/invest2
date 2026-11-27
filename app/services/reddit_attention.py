@@ -86,7 +86,9 @@ def validate_new(db: Session, symbols: list[str], limit: int,
         return 0
     if verify is None:
         from app.services.ticker_validator import verify_ticker as verify
-    known = set(db.execute(select(Ticker.symbol).where(Ticker.symbol.in_(symbols))).scalars()) if symbols else set()
+    # checked at least once (a watchlist entry may have created a row that was never validated: last_seen empty)
+    known = set(db.execute(select(Ticker.symbol).where(Ticker.symbol.in_(symbols), Ticker.last_seen.is_not(None)))
+                .scalars()) if symbols else set()
     checked = 0
     for symbol in symbols:
         if symbol in known:

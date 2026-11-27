@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Daily copy of the database (VACUUM INTO) in BACKUP_DIR; the newest BACKUP_KEEP automatic copies are kept
     BACKUP_DIR: str = "data/backups"
     BACKUP_KEEP: int = 7
+    # Retention, run before each backup (python -m app.cli compact): score snapshots older than this many days
+    # keep only the last one per symbol and day; analysis stage outputs of runs finished longer ago are dropped
+    RETENTION_HOURLY_SCORE_DAYS: int = 14
+    RETENTION_RUN_STAGE_DAYS: int = 30
 
     # ── Reddit ───────────────────────────────────────────────────────────────
     SUBREDDITS: str = "wallstreetbets,stocks,investing,valueinvesting"

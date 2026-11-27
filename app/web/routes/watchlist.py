@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import WatchlistItem
+from app.db.models import Ticker, WatchlistItem
 from app.db.session import get_db
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
 from app.services.ticker_validator import verify_ticker
@@ -28,9 +28,18 @@ def _warm_ticker(db: Session, symbol: str) -> None:
         logger.warning("watchlist_warm_failed", extra={"symbol": symbol, "error": str(exc)})
 
 
+def _ensure_ticker(db: Session, symbol: str) -> None:
+    """A watchlist row references tickers (foreign keys are enforced): a symbol the app has never seen gets a row
+    marked not valid and never checked (last_seen empty), which the next validation fills in."""
+    if db.get(Ticker, symbol) is None:
+        db.add(Ticker(symbol=symbol, is_valid=False))
+        db.flush()
+
+
 def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None) -> WatchlistItem:
     item = db.get(WatchlistItem, symbol)
     if item is None:
+        _ensure_ticker(db, symbol)
         item = WatchlistItem(symbol=symbol, active=active, notes=notes)
         db.add(item)
     else:

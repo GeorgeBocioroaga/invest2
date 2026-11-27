@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta, timezone
 
-from app.db.models import ScoreSnapshot, SocialPost
+from app.db.models import ScoreSnapshot, SocialPost, Ticker
 from app.services.coverage import daily_coverage, gaps, latest_post_age_hours
 
 
@@ -25,6 +25,7 @@ def test_daily_coverage_counts_posts_and_scores_per_day(db_session):
     today = date(2026, 11, 22)
     noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc)  # noqa: E731
     db_session.add_all([_post(1, noon(today)), _post(2, noon(today)), _post(3, noon(today - timedelta(days=3)))])
+    db_session.add(Ticker(symbol="MU"))
     db_session.add(ScoreSnapshot(symbol="MU", as_of_ts=noon(today - timedelta(days=1)), total_score=50))
     db_session.commit()
     cov = daily_coverage(db_session, days=5, today=today)

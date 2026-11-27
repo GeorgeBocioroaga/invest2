@@ -11,6 +11,8 @@ Exemple:
     python -m app.cli ticker-precision # precizia extragerii tickerelor pe setul etichetat (TKR-03, fără rețea)
     python -m app.cli sentiment-eval   # metodele de sentiment pe mențiunile etichetate (SEN-03)
     python -m app.cli price-factors    # backtestul factorilor de preț pe prețurile zilnice (momentum etc.)
+    python -m app.cli compact          # retention: old hourly scores to one a day, old analysis stage outputs
+    python -m app.cli backup           # retention, then the daily copy of data/app.db (VACUUM INTO)
 """
 
 from __future__ import annotations

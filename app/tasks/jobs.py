@@ -1,9 +1,10 @@
 """Registrul joburilor: aceleași funcții pentru scheduler, endpoint-urile /admin și CLI.
 
-Fiecare rulare trece prin `run_job()`, care:
-- ia un lock (în proces + în settings_kv, ca CLI-ul și serverul să nu ruleze simultan)
-- salvează rezultatul în `job_last:{nume}` (vizibil în /admin/status)
-- eliberează lock-ul la final (nu doar la expirarea TTL-ului)
+Every run goes through `run_job()`, which:
+- takes a lock (in the process + in settings_kv, so the CLI and the server never run a group at once); the
+  settings_kv lock is taken atomically in a short transaction of its own (job_locks.py)
+- runs the job with its own session, so no session stays open around the lock for the whole job
+- saves the result in `job_last:{name}` (shown on /admin/status) and releases the lock in short sessions at the end
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from sqlalchemy import select
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.config import BASE_DIR, Settings, get_settings
 from app.db import kv
 from app.db.models import WatchlistItem
-from app.db.session import SessionLocal
+from app.db.session import engine
 from app.services.aggregations import compute_daily_aggs, process_posts
 from app.services.backtest import run_backtest_cycle
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
@@ -28,6 +29,9 @@ from app.services.momentum import refresh_prices
 from app.services.ranking import ape_rank_limit, candidate_symbols, rank_all
 from app.services.reddit_ingest import ingest_all_subreddits
 from app.services.ticker_validator import revalidate_tickers
+from app.tasks.job_locks import acquire_kv_lock as _acquire_kv_lock
+from app.tasks.job_locks import pid_alive  # noqa: F401 - re-exported
+from app.tasks.job_locks import release_kv_lock as _release_kv_lock
 
 logger = logging.getLogger(__name__)
 
@@ -93,10 +97,20 @@ def _backtest(db: Session, settings: Settings) -> dict:
     return run_backtest_cycle(db)
 
 
+def _compact(db: Session, settings: Settings) -> dict:
+    from app.services.retention import run_retention
+
+    return run_retention(db, keep_hourly_days=settings.RETENTION_HOURLY_SCORE_DAYS,
+                         keep_run_stage_days=settings.RETENTION_RUN_STAGE_DAYS)
+
+
 def _backup(db: Session, settings: Settings) -> dict:
     from app.services.backup import backup_database
 
-    return backup_database(db.get_bind(), BASE_DIR / settings.BACKUP_DIR, settings.BACKUP_KEEP)
+    retention = _compact(db, settings)  # first, so the copy is compact too
+    db.commit()
+    return {**backup_database(db.get_bind(), BASE_DIR / settings.BACKUP_DIR, settings.BACKUP_KEEP),
+            "retention": retention}
 
 
 @dataclass(frozen=True)
@@ -120,7 +134,10 @@ JOBS: dict[str, JobSpec] = {
                 "Ticker re-validation + yfinance fundamentals + daily prices (momentum)"),
         JobSpec("earnings", _earnings, "earnings", 1800, "Earnings calendar for the watchlist"),
         JobSpec("backtest", _backtest, "backtest", 3600, "Signal capture + returns"),
-        JobSpec("backup", _backup, "backup", 1800, "Daily database copy (VACUUM INTO), keeps the last N"),
+        JobSpec("backup", _backup, "backup", 1800,
+                "Retention (old hourly scores to one a day), then the daily database copy (VACUUM INTO), keeps the last N"),
+        JobSpec("compact", _compact, "backup", 1800,
+                "Retention only: old hourly scores to one a day, old analysis stage outputs dropped"),
     )
 }
 
@@ -131,55 +148,60 @@ class JobBusyError(RuntimeError):
     pass
 
 
-def _acquire_kv_lock(db: Session, group: str, ttl_seconds: int) -> bool:
-    key = f"job_lock:{group}"
-    payload = kv.get_json(db, key) or {}
-    try:
-        expires_at = datetime.fromisoformat(payload["expires_at"])
-        if expires_at > _now():
-            return False
-    except (KeyError, TypeError, ValueError):
-        pass
-    kv.set_json(db, key, {"expires_at": (_now() + timedelta(seconds=ttl_seconds)).isoformat()})
-    db.commit()
-    return True
-
-
 def last_run(db: Session, name: str) -> dict | None:
     return kv.get_json(db, f"job_last:{name}")
 
 
-def run_job(name: str, raise_if_busy: bool = False) -> dict[str, Any]:
-    """Rulează jobul sincron. Întoarce {"status": ok|error|skipped, ...}."""
+def _session(bind) -> Session:
+    return Session(bind=bind, autoflush=False, expire_on_commit=False)
+
+
+def _execute(spec: JobSpec, settings: Settings, bind, started: datetime) -> dict[str, Any]:
+    with _session(bind) as db:
+        try:
+            stats = spec.fn(db, settings) or {}
+            db.commit()
+            return {"status": "ok", "run_at": started.isoformat(),
+                    "duration_sec": round((_now() - started).total_seconds(), 1), "stats": stats}
+        except Exception as exc:
+            db.rollback()
+            logger.exception("job_failed", extra={"job": spec.name})
+            return {"status": "error", "run_at": started.isoformat(),
+                    "duration_sec": round((_now() - started).total_seconds(), 1), "error": str(exc)[:500]}
+
+
+def _save_last(bind, name: str, result: dict[str, Any]) -> None:
+    try:
+        with _session(bind) as db:
+            kv.set_json(db, f"job_last:{name}", result)
+            db.commit()
+    except Exception:
+        logger.exception("job_last_not_saved", extra={"job": name})
+
+
+def run_job(name: str, raise_if_busy: bool = False, bind=None) -> dict[str, Any]:
+    """Runs the job synchronously. Returns {"status": ok|error|skipped, ...}. `bind`: another engine (tests)."""
     spec = JOBS[name]
     settings = get_settings()
+    bind = bind if bind is not None else engine
     process_lock = _process_locks[spec.lock_group]
     if not process_lock.acquire(blocking=False):
         if raise_if_busy:
             raise JobBusyError(name)
         return {"status": "skipped", "reason": "already_running"}
-
-    started = _now()
     try:
-        with SessionLocal() as db:
-            if not _acquire_kv_lock(db, spec.lock_group, spec.ttl_seconds):
-                if raise_if_busy:
-                    raise JobBusyError(name)
-                logger.info("job_lock_skip", extra={"job": name})
-                return {"status": "skipped", "reason": "locked"}
-            try:
-                stats = spec.fn(db, settings) or {}
-                db.commit()
-                result = {"status": "ok", "run_at": started.isoformat(),
-                          "duration_sec": round((_now() - started).total_seconds(), 1), "stats": stats}
-            except Exception as exc:
-                db.rollback()
-                logger.exception("job_failed", extra={"job": name})
-                result = {"status": "error", "run_at": started.isoformat(),
-                          "duration_sec": round((_now() - started).total_seconds(), 1), "error": str(exc)[:500]}
-            kv.set_json(db, f"job_last:{name}", result)
-            kv.delete(db, f"job_lock:{spec.lock_group}")
-            db.commit()
-            return result
+        if not _acquire_kv_lock(bind, spec.lock_group, spec.ttl_seconds):
+            if raise_if_busy:
+                raise JobBusyError(name)
+            logger.info("job_lock_skip", extra={"job": name})
+            return {"status": "skipped", "reason": "locked"}
+        started = _now()
+        result: dict[str, Any] = {"status": "error", "run_at": started.isoformat(), "error": "interrupted"}
+        try:
+            result = _execute(spec, settings, bind, started)
+        finally:
+            _save_last(bind, name, result)
+            _release_kv_lock(bind, spec.lock_group)
+        return result
     finally:
         process_lock.release()

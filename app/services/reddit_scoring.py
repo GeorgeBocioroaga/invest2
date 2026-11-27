@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import SocialComment, SocialPost, TickerDailyAgg, TickerMention
 from app.services.reddit_attention import attention_signal
+from app.services.runtime_settings import subreddit_weights as load_subreddit_weights
 
 
 def _burst_multiplier(history_counts: list[int], current_count: int,
@@ -94,7 +96,8 @@ SENTIMENT_PRIOR_MENTIONS = 2.0  # câte mențiuni „neutre" fictive trag sentim
 
 
 def _window_mentions(db: Session, symbol: str, since: datetime) -> list[tuple]:
-    """(source_type, post_id, autor, sentiment, calitate) pentru mențiunile din fereastră."""
+    """(source_type, post_id, comment author, post author, sentiment, quality, subreddit) for the mentions in the
+    window."""
     return db.execute(
         select(
             TickerMention.source_type,
@@ -103,6 +106,7 @@ def _window_mentions(db: Session, symbol: str, since: datetime) -> list[tuple]:
             SocialPost.author,
             TickerMention.sentiment_compound,
             TickerMention.quality_score,
+            func.coalesce(TickerMention.subreddit, SocialPost.subreddit),
         )
         .outerjoin(SocialComment, SocialComment.source_id == TickerMention.comment_source_id)
         .outerjoin(SocialPost, SocialPost.source_id == TickerMention.post_source_id)
@@ -110,7 +114,7 @@ def _window_mentions(db: Session, symbol: str, since: datetime) -> list[tuple]:
     ).all()
 
 
-def shrink_sentiment(compound_avg: float | None, n: int, prior: float = SENTIMENT_PRIOR_MENTIONS) -> float | None:
+def shrink_sentiment(compound_avg: float | None, n: float, prior: float = SENTIMENT_PRIOR_MENTIONS) -> float | None:
     """Media compound „micșorată" spre 0 când sunt puține mențiuni (estimare bayesiană simplă)."""
     if compound_avg is None or n <= 0:
         return None
@@ -128,16 +132,28 @@ def apewisdom_trend(ape: dict, scale: int) -> tuple[float, float]:
     return round(min(100.0, score * burst), 2), round(burst, 3)
 
 
-def get_reddit_scores(db: Session, symbol: str, quality_enabled: bool = True, ape_scale: int = 2000) -> dict:
+def _subreddit_weight(weights: Mapping[str, float], subreddit: str | None) -> float:
+    return float(weights.get((subreddit or "").lower(), 1.0))
+
+
+def get_reddit_scores(db: Session, symbol: str, quality_enabled: bool = True, ape_scale: int = 2000,
+                      subreddit_weights: Mapping[str, float] | None = None) -> dict:
+    """`subreddit_weights`: {lower-case subreddit: weight} from /settings (read from the DB when None); each
+    mention counts its subreddit's weight in the trend's mention count and in the sentiment average. All 1.0 (the
+    default) = every mention counts once."""
     now = datetime.now(tz=timezone.utc)
     week_ago = now - timedelta(days=7)
     today = now.date()
 
     rows = _window_mentions(db, symbol, week_ago)
     total_mentions = len(rows)
+    weights = load_subreddit_weights(db) if subreddit_weights is None else subreddit_weights
+    row_weights = [_subreddit_weight(weights, row[6]) for row in rows]
+    weighted_mentions = sum(row_weights)
 
-    # Trend: scară logaritmică, 1→15, 10→52, 100→100
-    trend_score = min(100.0, math.log1p(total_mentions) / math.log1p(100) * 100.0) if total_mentions > 0 else 0.0
+    # Trend: log scale on the weighted mentions, 1→15, 10→52, 100→100
+    trend_score = (min(100.0, math.log1p(weighted_mentions) / math.log1p(100) * 100.0)
+                   if weighted_mentions > 0 else 0.0)
 
     # Burst (z-score): mențiunile din ultimele 24h vs. istoricul zilnic pe 7 zile
     daily = db.execute(
@@ -156,13 +172,13 @@ def get_reddit_scores(db: Session, symbol: str, quality_enabled: bool = True, ap
     raw_trend_score = trend_score
 
     # Calitate: autoritatea medie a postărilor/comentariilor (None pentru RSS — fără scoruri)
-    qualities = [q for *_, q in rows if q is not None]
+    qualities = [row[5] for row in rows if row[5] is not None]
     avg_quality = sum(qualities) / len(qualities) if qualities else None
     quality_factor = 0.6 + 0.4 * avg_quality if avg_quality is not None else 1.0
 
     # Diversitate (anti-pump): autori unici / mențiuni cu autor cunoscut, pe toată fereastra
     authors: list[str] = []
-    for source_type, _post_id, comment_author, post_author, _s, _q in rows:
+    for source_type, _post_id, comment_author, post_author, *_rest in rows:
         author = comment_author if source_type == "comment" else post_author
         if author and author not in ("[deleted]", "AutoModerator"):
             authors.append(author)
@@ -171,23 +187,25 @@ def get_reddit_scores(db: Session, symbol: str, quality_enabled: bool = True, ap
         diversity = unique_authors / len(authors)
     else:
         unique_authors = None
-        unique_posts = len({post_id for _t, post_id, *_ in rows if post_id})
+        unique_posts = len({row[1] for row in rows if row[1]})
         diversity = unique_posts / total_mentions if total_mentions else None
     diversity_factor = 0.5 + 0.5 * min(1.0, diversity) if diversity is not None else 1.0
 
     if quality_enabled:
         trend_score = min(100.0, trend_score * quality_factor * diversity_factor)
 
-    # Sentiment: medie compound (ponderată cu calitatea dacă există), micșorată spre neutru
-    pairs = [(s, q) for *_, s, q in rows if s is not None]
+    # Sentiment: compound average (weighted by quality when known, and by the subreddit's weight), shrunk to neutral
+    scored = [(row[4], row[5], w) for row, w in zip(rows, row_weights) if row[4] is not None]
+    pairs = [(s, q) for s, q, _w in scored]
+    effective_n = sum(w for *_, w in scored)
     raw_sentiment = None
-    if pairs:
-        weighted = [(s, q) for s, q in pairs if q is not None and q > 0]
+    if scored and effective_n > 0:
+        weighted = [(s, q, w) for s, q, w in scored if q is not None and q > 0 and w > 0]
         if quality_enabled and weighted:
-            raw_sentiment = sum(s * q for s, q in weighted) / sum(q for _, q in weighted)
+            raw_sentiment = sum(s * q * w for s, q, w in weighted) / sum(q * w for _s, q, w in weighted)
         else:
-            raw_sentiment = sum(s for s, _ in pairs) / len(pairs)
-    sent_value = shrink_sentiment(raw_sentiment, len(pairs))
+            raw_sentiment = sum(s * w for s, _q, w in scored) / effective_n
+    sent_value = shrink_sentiment(raw_sentiment, effective_n)
     sentiment_score = (sent_value + 1.0) * 50.0 if sent_value is not None else 50.0
 
     calls, puts = options_mentions(db, symbol, week_ago)
@@ -200,6 +218,7 @@ def get_reddit_scores(db: Session, symbol: str, quality_enabled: bool = True, ap
         "sentiment_raw": round(raw_sentiment, 3) if raw_sentiment is not None else None,
         "sentiment_mentions": len(pairs),
         "total_mentions_7d": total_mentions,
+        "mentions_7d_weighted": round(weighted_mentions, 2),
         "raw_trend_score": round(raw_trend_score, 2),
         "burst_multiplier": round(burst, 3),
         "mentions_24h": last_24h_count,

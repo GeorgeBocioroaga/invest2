@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.core import i18n
 from app.core.config import Settings, get_settings
 from app.db.models import AnalysisRun, CompanyAnalysis
+from app.db.session import begin_immediate
 from app.services.analysis import builder
 from app.services.analysis import progress as stages
 from app.services.analysis.progress import Cancelled
@@ -245,16 +246,19 @@ def latest_run(db: Session, symbol: str) -> AnalysisRun | None:
 
 
 def start_run(db: Session, symbol: str, options: builder.ReportOptions | None = None) -> AnalysisRun:
-    """Queues a generation for the symbol, or returns the one already queued/running."""
-    existing = active_run(db, symbol)
-    if existing is not None:
-        return existing
+    """Queues a generation for the symbol, or returns the one already queued/running. The look and the insert are
+    one write transaction (BEGIN IMMEDIATE), so two quick clicks cannot queue two runs."""
     options = options or builder.ReportOptions()
     # the worker thread does not see the request's language, so it is fixed here
     options = replace(options, lang=i18n.normalize(options.lang) or i18n.get_lang())
-    run = AnalysisRun(symbol=symbol, status="queued", options_json=json.dumps(asdict(options)), created_at=_now())
-    db.add(run)
-    db.commit()
+    with begin_immediate(db):
+        existing = active_run(db, symbol)
+        if existing is None:
+            run = AnalysisRun(symbol=symbol, status="queued", options_json=json.dumps(asdict(options)),
+                              created_at=_now())
+            db.add(run)
+    if existing is not None:
+        return existing
     QUEUE.submit(run.id, db.get_bind())
     db.refresh(run)
     return run

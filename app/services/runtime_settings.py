@@ -7,6 +7,7 @@ setări și serviciile (ranking, ingest) să folosească exact aceleași chei.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -69,6 +70,8 @@ class ScoringConfig:
     penalty_low_data: float
     low_data_enabled: bool
     quality_weighting_enabled: bool
+    # {subreddit in lower case: weight >= 0} from /settings; None = read them when scoring
+    subreddit_weights: Mapping[str, float] | None = None
 
     @property
     def weights(self) -> dict[str, float]:
@@ -90,7 +93,21 @@ def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
         penalty_low_data=_float(db, KEY_PENALTY_LOW_DATA, settings.PENALTY_LOW_DATA),
         low_data_enabled=_bool(db, KEY_LOW_DATA_ENABLED, settings.LOW_DATA_PENALTY_ENABLED),
         quality_weighting_enabled=_bool(db, KEY_QUALITY_WEIGHTING, True),
+        subreddit_weights=subreddit_weights(db),
     )
+
+
+def subreddit_weights(db: Session) -> dict[str, float]:
+    """The weight of each configured subreddit (lower-case name → weight, never negative), edited on /settings.
+    A subreddit missing here counts 1.0."""
+    weights: dict[str, float] = {}
+    for name, weight in db.execute(select(SubredditConfig.subreddit, SubredditConfig.weight)).all():
+        try:
+            value = float(weight) if weight is not None else 1.0
+        except (TypeError, ValueError):
+            value = 1.0
+        weights[str(name).lower()] = max(0.0, value) if value == value else 1.0  # NaN → 1.0
+    return weights
 
 
 def save_scoring_weights(db: Session, trend: float, sentiment: float, future: float, momentum: float = 0.0) -> None:

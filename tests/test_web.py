@@ -86,6 +86,18 @@ def test_watchlist_toggle(client):
     assert "MU" in client.get("/watchlist").text
 
 
+def test_watchlist_accepts_a_symbol_not_validated_yet(client, db_session):
+    """With foreign keys enforced (WP-01) a watchlist row needs its tickers row; the validation that creates it
+    may fail (network) or run later, so adding must not depend on it."""
+    from app.db.models import Ticker, WatchlistItem
+
+    response = client.post("/watchlist/toggle", data={"symbol": "newco"})
+    assert response.status_code == 200
+    assert db_session.get(WatchlistItem, "NEWCO").active is True
+    stub = db_session.get(Ticker, "NEWCO")
+    assert stub is not None and stub.is_valid is False and stub.last_seen is None  # validated on the next check
+
+
 def test_unknown_admin_job(client):
     assert client.post("/admin/nope/now").status_code == 404
 

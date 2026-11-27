@@ -106,9 +106,8 @@ def test_rescore_cleans_legacy_html_and_updates_mentions(fake, db_session):
     stats = rescore_sentiment(db_session)
 
     assert stats["mentions"] == 2 and stats["changed"] == 2 and stats["skipped_no_text"] == 0
-    post_sentences, comment_sentences = fake.calls
-    assert post_sentences == ["MU thesis & DD", "Loading up on $MU, guidance looks strong."]
-    assert comment_sentences == ["Shorting MU here"]
+    (sentences,) = fake.calls  # one batched model call for every mention (WP-03)
+    assert sentences == ["MU thesis & DD", "Loading up on $MU, guidance looks strong.", "Shorting MU here"]
     for m in db_session.query(TickerMention):
         assert -1.0 <= m.sentiment_compound < 0.99
 
@@ -131,3 +130,22 @@ def test_real_fintwit_reads_stance():
         "Loading up on CEG before the market realizes it, this is going much higher.",
     ])
     assert bearish < -0.3 < 0.3 < bullish
+
+
+def test_score_batch_matches_one_by_one_with_a_single_model_call(fake):
+    """WP-03 (F-12): the run's sentences go to the model in one batched call, with the same scores as before."""
+    items = [("NVDA crushes it. INTC is dying.", "NVDA", 2), ("NVDA crushes it. INTC is dying.", "INTC", 2),
+             ("Bought more $MU today, great quarter", "MU", 1), ("", "AMD", 1), ("$TSLA", "TSLA", 1)]
+    one_by_one = [sentiment_for_symbol(text, symbol, n) for text, symbol, n in items]
+    fake.calls.clear()
+    batched = sentiment.score_batch(items)
+    assert batched == one_by_one
+    assert len(fake.calls) == 1
+    assert len(fake.calls[0]) == len(set(fake.calls[0]))  # each sentence once
+
+
+def test_score_batch_falls_back_to_vader_when_the_model_fails(monkeypatch):
+    monkeypatch.setattr(sentiment, "active_classifier", lambda: FakeClassifier(fail=True))
+    items = [("Great quarter for $MU", "MU", 1)]
+    assert sentiment.score_batch(items) == [analyze_sentiment("Great quarter for $MU")]
+    assert sentiment.score_batch([]) == []

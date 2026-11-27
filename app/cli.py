@@ -12,6 +12,7 @@ Exemple:
     python -m app.cli sentiment-eval   # metodele de sentiment pe mențiunile etichetate (SEN-03)
     python -m app.cli price-factors    # backtestul factorilor de preț pe prețurile zilnice (momentum etc.)
     python -m app.cli compact          # retention: old hourly scores to one a day, old analysis stage outputs
+    python -m app.cli reprocess        # reads the last 7 days of posts again (after changing the ticker rules)
     python -m app.cli backup           # retention, then the daily copy of data/app.db (VACUUM INTO)
 """
 
@@ -146,6 +147,8 @@ def main() -> None:
     sub.add_parser("rank", help="Alias pentru ranking")
     reval = sub.add_parser("revalidate", help="Re-verifică tickerele valide cu regulile actuale (apeluri yfinance)")
     reval.add_argument("--all", action="store_true", help="Toate tickerele valide, nu doar cele fără nume")
+    sub.add_parser("reprocess", help="Reads every post and comment of the last 7 days again (the processing job "
+                                     "reads each one once); after a change to the ticker rules")
     resc = sub.add_parser("rescore-sentiment",
                           help="Recalculează sentimentul mențiunilor existente cu metoda curentă (SENTIMENT_MODEL)")
     resc.add_argument("--days", type=int, default=None, help="Doar mențiunile din ultimele N zile (implicit: toate)")
@@ -197,6 +200,14 @@ def main() -> None:
             stats = revalidate_tickers(db, only_suspicious=not args.all)
             db.commit()
         print(json.dumps(stats, indent=2))
+        return
+    if args.command == "reprocess":
+        from app.services.aggregations import compute_daily_aggs, process_posts
+
+        with SessionLocal() as db:
+            stats = {"process": process_posts(db, get_settings(), reprocess=True),
+                     "aggregations": compute_daily_aggs(db)}
+        print(json.dumps(stats, indent=2, default=str))
         return
     if args.command == "rescore-sentiment":
         from app.services.aggregations import rescore_sentiment

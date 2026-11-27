@@ -4,5 +4,16 @@
   "Retention (old hourly scores to one a day), then the daily database copy (VACUUM INTO), keeps the last N": "Păstrarea datelor (scorurile orare vechi reduse la unul pe zi), apoi copia zilnică a bazei de date (VACUUM INTO); se păstrează ultimele N",
   "Retention only: old hourly scores to one a day, old analysis stage outputs dropped": "Doar păstrarea datelor: scorurile orare vechi reduse la unul pe zi, rezultatele vechi ale etapelor de analiză șterse",
   "Refused: the request did not come from this app's own pages.": "Refuzat: cererea nu a venit din paginile aplicației.",
-  "Running in the background; this page reloads when it finishes.": "Rulează în fundal; pagina se reîncarcă la final."
+  "Running in the background; this page reloads when it finishes.": "Rulează în fundal; pagina se reîncarcă la final.",
+  "Horizon in:": "Orizontul în:",
+  "calendar days": "zile calendaristice",
+  "trading days (SPY sessions)": "zile de tranzacționare (ședințele SPY)",
+  "+%(days)s sessions": "+%(days)s ședințe",
+  "t (Newey-West, all dates)": "t (Newey-West, toate datele)",
+  "95% interval of the mean IC (block bootstrap)": "Intervalul de 95% al IC mediu (bootstrap pe blocuri)",
+  "Sector-neutral IC": "IC neutru pe sector",
+  "The Newey-West t uses every date and corrects for the overlap of their return windows (lag = horizon − 1); the interval comes from 1,000 block-bootstrap resamples with blocks as long as the horizon. The sector-neutral IC takes out each sector's average score and return (sectors with at least 3 stocks): it shows whether the score picks better stocks within a sector rather than betting on a sector.": "Statistica t Newey-West folosește toate datele și corectează suprapunerea ferestrelor de randament (lag = orizontul − 1); intervalul vine din 1.000 de reeșantionări bootstrap pe blocuri cât orizontul. IC-ul neutru pe sector scoate media scorului și a randamentului fiecărui sector (sectoarele cu cel puțin 3 acțiuni): arată dacă scorul alege acțiuni mai bune în interiorul sectorului, nu doar un pariu pe sector.",
+  "Q4 − Q1, 95% interval (block bootstrap): %(low)s to %(high)s": "Q4 − Q1, interval de 95% (bootstrap pe blocuri): între %(low)s și %(high)s",
+  "Correlation between the score components (mean Spearman per date)": "Corelația dintre componentele scorului (Spearman mediu pe dată)",
+  "Near 1: two components measure the same thing, so their weights count it twice.": "Aproape de 1: două componente măsoară același lucru, deci ponderile lor îl numără de două ori."
 }

@@ -5,8 +5,9 @@
   not valid and never checked, which the next validation fills in) and an analysis run (its analysis_id is cleared;
   the run stays in the history). Repeated until the check is clean, since deleting a comment can orphan a mention.
 - Indexes: social_posts(created_utc), social_comments(created_utc), score_snapshots(as_of_ts), daily_prices(date).
+- processed_at on social_posts and social_comments (WP-03): the processing job reads only rows not read yet.
 
-Idempotent: init_db() (AUTO_CREATE_DB) may already have created the indexes at startup.
+Idempotent: init_db() (AUTO_CREATE_DB) may already have created the indexes and the columns at startup.
 
 Revision ID: 0012_integrity_indexes_watermark
 Revises: 0011_add_momentum_score
@@ -26,6 +27,7 @@ INDEXES = (
     ("ix_score_snapshots_ts", "score_snapshots", ["as_of_ts"]),
     ("ix_daily_prices_date", "daily_prices", ["date"]),
 )
+WATERMARK_TABLES = ("social_posts", "social_comments")
 MAX_PASSES = 5
 
 
@@ -64,10 +66,17 @@ def upgrade() -> None:
     for name, table, columns in INDEXES:
         if table in tables and name not in {ix["name"] for ix in inspector.get_indexes(table)}:
             op.create_index(name, table, columns)
+    for table in WATERMARK_TABLES:
+        if table in tables and "processed_at" not in {c["name"] for c in inspector.get_columns(table)}:
+            op.add_column(table, sa.Column("processed_at", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade() -> None:
     inspector = sa.inspect(op.get_bind())
+    for table in WATERMARK_TABLES:
+        if "processed_at" in {c["name"] for c in inspector.get_columns(table)}:
+            with op.batch_alter_table(table) as batch:
+                batch.drop_column("processed_at")
     for name, table, _columns in INDEXES:
         if name in {ix["name"] for ix in inspector.get_indexes(table)}:
             op.drop_index(name, table_name=table)

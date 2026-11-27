@@ -9,9 +9,12 @@
 
   <div class="card">
     <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
+      <strong>{{ _("Horizon in:") }}</strong>
+      <a class="nav-link" href="/performance?basis=calendar"{% if basis == "calendar" %} style="text-decoration:underline;"{% endif %}>{{ _("calendar days") }}</a>
+      <a class="nav-link" href="/performance?basis=trading"{% if basis == "trading" %} style="text-decoration:underline;"{% endif %}>{{ _("trading days (SPY sessions)") }}</a>
       <strong>{{ _("Horizon:") }}</strong>
       {% for h in horizons %}
-      <a class="nav-link" href="/performance?horizon={{ h }}"{% if horizon == h %} style="text-decoration:underline;"{% endif %}>{{ _("+%(days)s days", days=h) }}</a>
+      <a class="nav-link" href="/performance?basis={{ basis }}&horizon={{ h }}"{% if horizon == h %} style="text-decoration:underline;"{% endif %}>{% if basis == "trading" %}{{ _("+%(days)s sessions", days=h) }}{% else %}{{ _("+%(days)s days", days=h) }}{% endif %}</a>
       {% endfor %}
       <span style="margin-left:auto; opacity:.7;">
         {{ _("%(evaluated)s outcomes evaluated · %(pending)s pending", evaluated=perf.total_outcomes, pending=perf.pending_count) }}
@@ -105,8 +108,10 @@
     </p>
     <table class="table">
       <thead>
-        <tr><th></th><th>{{ _("Mean IC (all dates)") }}</th><th>{{ _("t") }}</th><th>{{ _("% dates with IC > 0") }}</th>
-          <th>{{ _("Mean IC (independent)") }}</th><th>{{ _("t") }}</th><th>{{ _("IC controlling for the prior 20-day return") }}</th><th>{{ _("Verdict") }}</th></tr>
+        <tr><th></th><th>{{ _("Mean IC (all dates)") }}</th><th>{{ _("t") }}</th><th>{{ _("t (Newey-West, all dates)") }}</th>
+          <th>{{ _("95% interval of the mean IC (block bootstrap)") }}</th><th>{{ _("% dates with IC > 0") }}</th>
+          <th>{{ _("Mean IC (independent)") }}</th><th>{{ _("t") }}</th><th>{{ _("IC controlling for the prior 20-day return") }}</th>
+          <th>{{ _("Sector-neutral IC") }}</th><th>{{ _("Verdict") }}</th></tr>
       </thead>
       <tbody>
         {% set names = {'total': _('Total'), 'trend': _('Trend'), 'sentiment': _('Sentiment'), 'fundamental': _('Fundamental'), 'momentum': _('Momentum')} %}
@@ -117,15 +122,19 @@
           <td><strong>{{ names[key] }}</strong></td>
           <td>{{ '%.3f'|format(c.all.mean) if c.all.mean is not none else '—' }}</td>
           <td>{{ c.all.t if c.all.t is not none else '—' }}</td>
+          <td>{{ c.all.t_nw if c.all.t_nw is not none else '—' }}</td>
+          <td>{{ '%.3f … %.3f'|format(c.all.ci[0], c.all.ci[1]) if c.all.ci else '—' }}</td>
           <td>{{ '%.0f%%'|format(c.all.pct_positive) if c.all.pct_positive is not none else '—' }}</td>
           <td>{{ '%.3f'|format(c.independent.mean) if c.independent.mean is not none else '—' }} <span class="muted">({{ c.independent.n }})</span></td>
           <td>{{ c.independent.t if c.independent.t is not none else '—' }}</td>
           <td>{{ '%.3f'|format(c.controlled.mean) if c.controlled.mean is not none else '—' }}</td>
+          <td>{{ '%.3f'|format(c.sector_neutral.mean) if c.sector_neutral.mean is not none else '—' }}{% if c.sector_neutral.t is not none %} <span class="muted">(t {{ c.sector_neutral.t }})</span>{% endif %}</td>
           <td><span class="chip {% if c.verdict == 'positive' %}positive{% elif c.verdict == 'negative' %}negative{% else %}neutral{% endif %}">{{ verdicts[c.verdict] }}</span></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+    <p class="muted">{{ _("The Newey-West t uses every date and corrects for the overlap of their return windows (lag = horizon − 1); the interval comes from 1,000 block-bootstrap resamples with blocks as long as the horizon. The sector-neutral IC takes out each sector's average score and return (sectors with at least 3 stocks): it shows whether the score picks better stocks within a sector rather than betting on a sector.") }}</p>
     <p class="muted">{{ _("Good alpha signals have small ICs (about 0.02–0.10); |t| ≥ 2 on independent periods is the usual bar. Studies of Reddit/Robinhood attention find spikes are followed by lower returns over 1–20 days, so a negative trend IC would not be surprising.") }}</p>
     {% if ev.quartiles and ev.quartiles[0].dates %}
     <h4>{{ _("Median excess return by score quartile, averaged over dates") }}</h4>
@@ -134,8 +143,26 @@
       <tbody><tr>{% for q in ev.quartiles %}<td>{{ '%.2f%%'|format(q.avg) if q.avg is not none else '—' }}</td>{% endfor %}
         <td><strong>{{ '%.2f%%'|format(ev.spread) if ev.spread is not none else '—' }}</strong></td></tr></tbody>
     </table>
+    {% if ev.spread_ci %}<p class="muted">{{ _("Q4 − Q1, 95% interval (block bootstrap): %(low)s to %(high)s", low='%.2f%%'|format(ev.spread_ci[0]), high='%.2f%%'|format(ev.spread_ci[1])) }}</p>{% endif %}
     {% endif %}
   </div>
+
+  {% if ev.factor_correlations %}
+  {% set component_names = {'total': _('Total'), 'trend': _('Trend'), 'sentiment': _('Sentiment'), 'fundamental': _('Fundamental'), 'momentum': _('Momentum')} %}
+  <div class="card">
+    <h3>{{ _("Correlation between the score components (mean Spearman per date)") }}</h3>
+    <p class="muted" style="margin-top:0;">{{ _("Near 1: two components measure the same thing, so their weights count it twice.") }}</p>
+    <table class="table compact">
+      <thead><tr><th></th>{% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}<th>{{ component_names[key] }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}
+        <tr><td><strong>{{ component_names[row] }}</strong></td>
+          {% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}{% set v = ev.factor_correlations[row][key] %}<td>{{ '%.2f'|format(v) if v is not none else '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 
 
   {% if factors and factors.available %}
@@ -172,7 +199,7 @@
       <thead><tr><th>{{ _("Horizon") }}</th><th>{{ _("Dates") }}</th><th>{{ _("Total") }}</th><th>{{ _("Trend") }}</th><th>{{ _("Sentiment") }}</th><th>{{ _("Fundamental") }}</th><th>{{ _("Momentum") }}</th></tr></thead>
       <tbody>
         {% for d in decay %}
-        <tr><td>{{ _("+%(days)s days", days=d.horizon) }}</td><td>{{ d.dates }}</td>
+        <tr><td>{% if basis == "trading" %}{{ _("+%(days)s sessions", days=d.horizon) }}{% else %}{{ _("+%(days)s days", days=d.horizon) }}{% endif %}</td><td>{{ d.dates }}</td>
           {% for key in ['total', 'trend', 'sentiment', 'fundamental', 'momentum'] %}<td>{{ '%.3f'|format(d[key]) if d[key] is not none else '—' }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>

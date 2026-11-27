@@ -276,3 +276,29 @@ def sentiment_for_symbol(text: str, symbol: str, symbols_in_text: int) -> Sentim
         return vader
     compound = round((vader.compound + sum(stance) / len(stance)) / 2, 4)
     return SentimentResult(compound=compound, label=_label(compound))
+
+
+def score_batch(items: list[tuple[str, str, int]]) -> list[SentimentResult]:
+    """sentiment_for_symbol() for many (text, symbol, symbols_in_text) at once (WP-03, F-12): the same scores, but
+    every relevant sentence of the batch goes to the model in one call (each sentence once; the model batches 64 at a
+    time), instead of one call per mention. Falls back to VADER for all when the model is missing or fails."""
+    prepared = [_relevant(text or "", symbol, n) for text, symbol, n in items]
+    vaders = [analyze_sentiment(vader_text) for vader_text, _sentences in prepared]
+    clf = active_classifier() if items else None
+    unique = list(dict.fromkeys(s for _text, sentences in prepared for s in sentences))
+    if clf is None or not unique:
+        return vaders
+    try:
+        scores = dict(zip(unique, clf.score(unique)))
+    except Exception as exc:
+        logger.warning("Sentiment: %s a eșuat (%s) — doar VADER pentru %s mențiuni", clf.model_id, exc, len(items))
+        return vaders
+    results = []
+    for vader, (_text, sentences) in zip(vaders, prepared):
+        if not sentences:
+            results.append(vader)
+            continue
+        stance = [scores[s] for s in sentences]
+        compound = round((vader.compound + sum(stance) / len(stance)) / 2, 4)
+        results.append(SentimentResult(compound=compound, label=_label(compound)))
+    return results

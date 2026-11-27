@@ -1,5 +1,9 @@
 # Invest2: arhitectura
 
+> **Versiunea 5, sprintul 1** (2026-11-27, `docs/OPUS_5_5_IMPLEMENTATION_PLAN.md`, WP-01–03): SQLite cu chei externe și
+> lock-uri atomice, păstrarea datelor, cache SEC pe disc, protecția la cereri de pe alte site-uri și la redirecturi spre
+> rețeaua locală, interfața fără CDN, procesarea incrementală, backtestul din `daily_prices` cu zile de tranzacționare
+> și statistica Newey-West / bootstrap / IC neutru pe sector. Marcate *(v5)* mai jos.
 > **Versiunea 4** (2026-11-27). Descrie aplicația așa cum e acum și direcția propusă.
 > Versiunea 4: Reddit din arhiva Arctic Shift (live și istoric), momentumul în scor, calculele noi ale analizei
 > (reacții și DCF invers, investiții și amortizare, profitul acționarilor), lista surselor credibile, pornirea și oprirea
@@ -51,7 +55,8 @@ uvicorn (un proces Python)
 │                             (write_report = cercetarea web locală, apoi raportul, ambele în flux de la LM Studio)
 ├── APScheduler (BackgroundScheduler, 1 worker): reddit · apewisdom · ranking · fundamentals · earnings · backtest · backup
 ├── LanguageMiddleware (ASGI): cookie-ul `lang` → contextvar, valabil pe toată cererea
-└── cache-uri în memorie: yfinance 1h, Form 4, catalogul de traduceri
+├── cache-uri în memorie: yfinance 1h, Form 4, catalogul de traduceri, starea LM Studio (10 s)
+└── cache pe disc (v5): paginile citite (data/cache/pages), răspunsurile SEC (data/cache/sec)
 ```
 
 Consecințe:
@@ -60,7 +65,12 @@ Consecințe:
   (`_save_with_retry`).
 - **Blocări:**
   - Joburile au două blocări pe grup: un `threading.Lock` în proces și un lock în `settings_kv` cu durată limitată. Al doilea
-    protejează și când rulezi din CLI în timp ce serverul e pornit.
+    protejează și când rulezi din CLI în timp ce serverul e pornit. *(v5)* Lock-ul din `settings_kv` se ia într-o tranzacție
+    `BEGIN IMMEDIATE` scurtă (`tasks/job_locks.py`), ține pid-ul și mașina, iar lock-ul unui proces mort se preia imediat;
+    jobul rulează cu sesiunea lui, lock-ul și `job_last` se scriu în sesiuni scurte.
+  - *(v5)* Fiecare conexiune: `foreign_keys=ON` (verificate la COMMIT pentru salvările ORM: modelele n-au `relationship()`,
+    deci ordinea INSERT-urilor dintr-un flush nu e garantată), `busy_timeout=30000`, `cache_size=-64000`,
+    `temp_store=MEMORY`. `begin_immediate()` pentru secțiunile citire-apoi-scriere (lock-uri, `start_run`).
   - Analiza are un lock pe simbol, doar în memorie.
 - **Raportul nu depinde de cercetarea Gemini.** Cercetarea alimentează doar graficele (consens istoric, KPI de sector) și
   punctele de profil. De aceea rulează în paralel cu raportul.
@@ -100,7 +110,10 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 [fundamentals, zilnic] fundamentale + momentum.refresh_prices ──► daily_prices
 [la cerere, CLI]   reddit_history (Arctic Shift, 2 ani) ──► reddit_history_daily ──► history_backtest
                    price_factors (daily_prices) ──► backtestul factorilor de preț (kv, afișat pe /performance)
-[backtest, zilnic] capture_signals ──► signal_outcomes ──► update_outcomes (+7 / +30 zile vs. SPY)
+[backtest, zilnic] capture_signals (v5: doar ultimele 7 zile, fără explanation_json) ──► signal_outcomes
+                   ──► update_outcomes (+7 / +30 zile vs. SPY; v5: din daily_prices, plus +1…+60 ședințe pe calendarul
+                       SPY; yfinance doar pentru simbolurile fără prețuri, salvate imediat — outcome_prices)
+[backup, zilnic]   retention (v5: scorurile orare > 14 zile → ultimul pe zi) ──► VACUUM INTO
 [pagini]           web/queries.py (doar DB) ──► dashboard, ticker, movers, performance
 ```
 
@@ -122,11 +135,11 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 | Strat | Module | Are voie să importe |
 |---|---|---|
-| web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `templates/`, `static/` | servicii, db, core |
-| tasks | `tasks/jobs.py`, `tasks/scheduler.py` | servicii, db, core |
-| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `evaluation`, `history_backtest`, `price_factors`, `coverage`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
+| web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `web/security.py`, `templates/`, `static/` (v5: `static/vendor/` cu htmx, Alpine, Geist) | servicii, db, core |
+| tasks | `tasks/jobs.py`, `tasks/job_locks.py`, `tasks/scheduler.py` | servicii, db, core |
+| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `outcome_prices`, `evaluation`, `eval_stats`, `history_backtest`, `price_factors`, `coverage`, `retention`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
 | domeniu B | `services/analysis/*` | clienți, db, core |
-| clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client` | core |
+| clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client`, `sec_cache` | core |
 | db | `db/models.py`, `db/session.py`, `db/kv.py` | core |
 | core | `core/config.py`, `core/i18n.py`, `core/logging.py`, `core/metrics.py` | — |
 
@@ -140,8 +153,10 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 ## 5. Date
 
-SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0011); la pornire, `init_db` creează
-tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`), deci o bază veche merge și fără `alembic upgrade`.
+SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0012); la pornire, `init_db` creează
+tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`) și *(v5)* indexurile lipsă (`add_missing_indexes`), deci o bază veche merge și fără
+`alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0012 sunt
+idempotente, deci `alembic upgrade head` merge pe ea (verificat pe o copie).
 
 | Tabel | Subsistem | Rânduri (27.11) | Rol |
 |---|---|---|---|
@@ -162,7 +177,9 @@ tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`), deci 
 | `analysis_run_stages` | B | 25 | Rezultatul etapelor scumpe terminate (web, cercetare Gemini, raport), refolosit la „Reia”. |
 | `settings_kv` | comun | — | Setări din UI, lock-uri, ultima rulare a joburilor. |
 
-Nu există o politică de păstrare a datelor: totul rămâne pentru totdeauna. La volumul actual nu e o problemă.
+*(v5)* Păstrarea datelor (`retention.py`, înaintea fiecărui backup și `python -m app.cli compact`): scorurile mai vechi de
+14 zile păstrează ultimul snapshot pe simbol și zi (istoricul zilnic rămâne întreg); rezultatele etapelor rulărilor de
+analiză terminate de peste 30 de zile se șterg (rulările rămân). Pe copia bazei din 27.11: 2.423 de rânduri.
 
 ### 5.1 Payload-ul unei analize
 
@@ -203,7 +220,9 @@ Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
 | Validarea unui ticker | `tickers` | valid 24h, invalid 30 de zile |
 | Analiza | `company_analyses` | 24h (`ANALYSIS_CACHE_HOURS`) |
 | Cercetarea Gemini | payload-ul anterior | până la următorul trimestru raportat, cel mult 30 de zile |
-| Form 4 de la SEC | memorie | până la repornire |
+| Form 4 de la SEC | memorie + disc (`data/cache/sec/form4`, v5) | pentru totdeauna (un formular depus nu se schimbă) |
+| Lista companiilor / indexul de filing-uri / XBRL de la SEC (v5) | disc (`data/cache/sec`) | 7 zile / 6 h (analiza: 15 min) / 24 h sau până la un 10-Q / 10-K nou |
+| Starea LM Studio (`lms ps`, portul) (v5) | memorie | 10 s; 30 s cu serverul oprit; anulată la orice schimbare făcută de aplicație |
 | Traduceri | memorie (`lru_cache`) | până la repornire |
 | CSS / JS | `static_version`, stabilit la pornire | până la repornire |
 
@@ -272,7 +291,8 @@ ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de
 
 ### 6.7 Teste
 
-376 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
+484 de teste, toate fără rețea (coada de rulări rulează sincron în teste; *(v5)* cache-ul SEC al fiecărui test stă într-un
+dosar temporar, iar `db_session` are aceleași pragma ca aplicația, deci și cheile externe):
 - yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
 - `conftest.py` oprește cercetarea web, detectarea modelului local și comanda `lms`, iar adresa LM Studio din teste
   e un port închis, ca nicio cerere să nu încarce modelul real.
@@ -284,11 +304,12 @@ Rulare: `python -m pytest -q`.
 | Subiect | Situația | Ce trebuie schimbat dacă aplicația iese de pe `127.0.0.1` |
 |---|---|---|
 | Acces | Fără autentificare (un singur utilizator local) | Autentificare și HTTPS |
-| Formulare POST | Fără token CSRF | Token CSRF sau verificarea `Origin` |
+| Formulare POST | *(v5)* `web/security.py`: un POST/PUT/PATCH/DELETE cu `Origin` străin (alt site, `null`, un nume DNS care trimite la 127.0.0.1) sau `Sec-Fetch-Site: cross-site` primește 403; cererile fără `Origin` (curl, CLI) trec | Token CSRF și autentificare |
 | Proxy | `ProxyHeadersMiddleware(trusted_hosts="*")`, pus pentru Docker | Doar IP-ul proxy-ului |
-| Docker | `docker-compose.yml` publică portul `8000:8000` pe toate interfețele PC-ului | `127.0.0.1:8000:8000` |
+| Docker | *(v5)* `docker-compose.yml` publică doar `127.0.0.1:8000:8000` | — |
 | Redirect după schimbarea limbii | `/lang?next=` acceptă doar căi interne | — |
-| Citirea paginilor web | Adresele locale sunt refuzate, inclusiv după redirect. Adresa finală se verifică însă abia după ce redirecturile au fost urmate | Verificare la fiecare pas de redirect (cerere de mică importanță: doar GET, fără rezultat întors modelului) |
+| Citirea paginilor web | *(v5)* Redirecturile se urmează pas cu pas (cel mult 5) și fiecare adresă se verifică înainte de cerere; adresele IPv6 care conțin un IPv4 (`::ffff:127.0.0.1`, 6to4, Teredo) sunt judecate după IPv4. Rămâne: numele se rezolvă o dată la verificare și încă o dată la conectare (DNS rebinding) | Conectarea la adresa IP verificată |
+| Scripturi și fonturi | *(v5)* servite din `static/vendor` (htmx 1.9.12, Alpine 3.14.9, Geist), fără CDN; datele de la server intră în pagină escapate (`shell.js`, rezumatul Reddit) | — |
 | Secrete | Doar în `.env`; nu apar în loguri și nici în pagini | — |
 
 ## 8. Decizii de arhitectură

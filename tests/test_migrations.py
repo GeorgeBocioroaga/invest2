@@ -40,10 +40,21 @@ def test_upgrade_from_empty_and_downgrade_0012(alembic_db):
     path, config = alembic_db
     command.upgrade(config, "head")
     assert NEW_INDEXES <= _indexes(path)
+    assert _has_watermark(path)
     command.downgrade(config, "0011_add_momentum_score")
-    assert not NEW_INDEXES & _indexes(path)
+    assert not NEW_INDEXES & _indexes(path) and not _has_watermark(path)
     command.upgrade(config, "head")  # and back
-    assert NEW_INDEXES <= _indexes(path)
+    assert NEW_INDEXES <= _indexes(path) and _has_watermark(path)
+
+
+def _has_watermark(path) -> bool:
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        inspector = inspect(engine)
+        return all("processed_at" in {c["name"] for c in inspector.get_columns(t)}
+                   for t in ("social_posts", "social_comments"))
+    finally:
+        engine.dispose()
 
 
 def test_0012_cleans_orphans_on_a_database_built_by_init_db(alembic_db):

@@ -171,7 +171,7 @@ python -m pytest -q
 ```
 
 Testele nu fac apeluri de rețea (yfinance, Reddit, SEC și Gemini sunt înlocuite cu fake-uri) și nu pornesc LM Studio.
-Sunt 376 și trec toate înainte de fiecare commit.
+Sunt 484 și trec toate înainte de fiecare commit.
 
 ## Structură
 

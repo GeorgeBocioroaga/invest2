@@ -31,6 +31,8 @@ class SocialPost(Base):
     url: Mapped[str] = mapped_column(Text)
     permalink: Mapped[str] = mapped_column(Text)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # when the ticker extraction last read this post (WP-03): the job reads only posts without it (migration 0012)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("source", "source_id", name="uq_social_posts_source_id"),
@@ -48,6 +50,7 @@ class SocialComment(Base):
     body: Mapped[str] = mapped_column(Text)
     created_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # as on posts
 
     __table_args__ = (Index("ix_social_comments_created", "created_utc"),)
 

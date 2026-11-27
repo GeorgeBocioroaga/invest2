@@ -92,6 +92,8 @@ def upsert_posts(db: Session, posts: list[dict[str, Any]], store_selftext: bool 
         for field in _FILLABLE_POST_FIELDS:
             value = post.get(field)
             if value is not None and (getattr(row, field) is None or field in ("score", "num_comments")):
+                if field in ("title", "body") and getattr(row, field) is None:
+                    row.processed_at = None  # new text: the ticker extraction reads the post again (WP-03)
                 setattr(row, field, value)
     db.flush()
     return added

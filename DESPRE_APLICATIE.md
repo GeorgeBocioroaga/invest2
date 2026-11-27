@@ -197,8 +197,10 @@ nu idei de investiție. Excepție: dacă sunt în watchlist.
               + cele mai noi 300 de comentarii per subreddit, doar la postările pe care aplicația le are
        OAuth: arborele de comentarii al celor mai discutate 5 postări per subreddit
        RSS:   feed-ul cu cele mai noi comentarii din subreddit (+ postarea părinte ca stub); blocat din 15.11.2026
-  2. Extragere tickere + validare + sentiment per ticker → ticker_mentions
-  3. Agregate zilnice: mențiuni, autori unici, sentiment, trend 24h/7z → ticker_daily_aggs
+  2. Extragere tickere + validare + sentiment per ticker → ticker_mentions; doar postările și comentariile
+     necitite încă (processed_at gol), sentimentul tuturor într-un singur apel al modelului; un text cu un simbol
+     a cărui validare a picat din cauza rețelei rămâne necitit și se reia la rularea următoare
+  3. Agregate zilnice: mențiuni, autori unici, sentiment, trend 24h/7z → ticker_daily_aggs (o interogare pe fereastră)
 
 [apewisdom, la 30 min]  mențiunile din ultimele 24 h, voturile și rangul primelor 200 de tickere → reddit_attention
 
@@ -209,9 +211,12 @@ nu idei de investiție. Excepție: dacă sunt în watchlist.
 [fundamentals, zilnic]  re-validează tickerele suspecte + reîmprospătează fundamentalele + prețurile zilnice
                         (daily_prices, pentru momentum)
 [earnings, zilnic]      calendar earnings pentru watchlist (upsert, fără duplicate)
-[backtest, zilnic]      captează semnale + randamentele la +1/+5/+7/+10/+20/+30 zile vs SPY și randamentul
-                        din cele 20 de zile dinainte (pentru control); semnalele vechi se completează treptat
-[backup, zilnic]        copie a bazei de date în data/backups/app_auto_<data>.db, păstrează ultimele 7
+[backtest, zilnic]      captează ultimul scor al zilei (ultimele 7 zile de snapshot-uri, fără explicații) +
+                        randamentele la +1/+5/+7/+10/+20/+30 zile calendaristice și la +1/+5/+10/+20/+60 ședințe
+                        (calendarul SPY) vs SPY, din prețurile ajustate din daily_prices; yfinance doar pentru
+                        simbolurile fără prețuri, salvate imediat; randamentul din cele 20 de zile dinainte (control)
+[backup, zilnic]        păstrarea datelor (scorurile orare mai vechi de 14 zile → ultimul pe zi), apoi copia bazei
+                        de date în data/backups/app_auto_<data>.db; păstrează ultimele 7
 ```
 
 La pornire, joburile întârziate rulează imediat (eșalonat la 45 s), nu după un interval complet.
@@ -229,13 +234,14 @@ invest2/
 │   ├── db/                      # models, session, kv (settings_kv)
 │   ├── services/                # logica de business (vezi README)
 │   ├── tasks/jobs.py            # registrul joburilor: lock + ultima rulare
+│   ├── tasks/job_locks.py       # lock-ul atomic din settings_kv (BEGIN IMMEDIATE, pid, preluare după crash)
 │   ├── tasks/scheduler.py       # APScheduler
 │   └── web/
 │       ├── queries.py           # interogări pentru pagini (fără rețea)
 │       ├── routes/              # dashboard, ticker, analysis, watchlist, calendar, settings, pages, admin, lmstudio
 │       ├── static/  templates/
-├── alembic/versions/            # 0001–0011
-├── data/app.db                  # baza de date (+ data/backups/, data/server.log, data/cache/pages)
+├── alembic/versions/            # 0001–0012
+├── data/app.db                  # baza de date (+ data/backups/, data/server.log, data/cache/pages, data/cache/sec)
 ├── eval/                        # seturile etichetate manual (tickere TKR-03, sentiment SEN-03)
 ├── scripts/                     # pornire / oprire, iconița, pornirea la logare, importul istoric
 ├── docs/arhiva/                 # documente vechi
@@ -248,8 +254,8 @@ invest2/
 
 | Tabel | Conținut |
 |---|---|
-| `social_posts` | Postări Reddit (ID = fullname `t3_…`, comun tuturor surselor) |
-| `social_comments` | Comentarii Reddit (`t1_…`) |
+| `social_posts` | Postări Reddit (ID = fullname `t3_…`, comun tuturor surselor); `processed_at` = citită de extragerea tickerelor (0012) |
+| `social_comments` | Comentarii Reddit (`t1_…`), tot cu `processed_at` |
 | `tickers` | Simboluri verificate (valid/invalid, nume, bursă, market cap, preț) |
 | `ticker_mentions` | Mențiune post/comentariu ↔ ticker, cu sentiment și calitate |
 | `ticker_daily_aggs` | Agregat zilnic |
@@ -257,8 +263,8 @@ invest2/
 | `reddit_history_daily`, `subreddit_daily_posts` | Importul istoric Arctic Shift: totaluri pe zi, subreddit și simbol; postările pe zi ale fiecărui subreddit (0010) |
 | `daily_prices` | Prețurile zilnice ajustate (yfinance): momentumul și backtesturile (0010) |
 | `fundamentals_snapshots` | Un snapshot yfinance per ticker per zi; extra (target high/low, recomandare) în `notes_json` |
-| `score_snapshots` | Scoruri cu `explanation_json` complet; `momentum_score` din 24.11 (0011) |
-| `signal_outcomes` | Backtesting: scor → randament la +7/+30 zile vs SPY; în `extra_json` orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare |
+| `score_snapshots` | Scoruri cu `explanation_json` complet; `momentum_score` din 24.11 (0011); după 14 zile rămâne ultimul snapshot pe simbol și zi |
+| `signal_outcomes` | Backtesting: scor → randament la +7/+30 zile vs SPY; în `extra_json` orizonturile +1/+5/+10/+20, randamentul din cele 20 de zile anterioare și, din 27.11, randamentele la +1/+5/+10/+20/+60 ședințe (`trading_returns`, cu ziua și prețul de intrare în `trading_entry`) |
 | `watchlist_items`, `earnings_events` | Watchlist și calendar earnings |
 | `subreddit_configs` | Subreddit-uri active (editabile din /settings) |
 | `settings_kv` | Setări runtime, lock-uri și ultima rulare a joburilor, contoare erori |
@@ -278,10 +284,21 @@ invest2/
 | `fundamentals` | 24h | re-validare + fundamentale + prețurile zilnice pentru momentum (`daily_prices`) |
 | `earnings` | 24h | calendar earnings watchlist |
 | `backtest` | 24h | semnale + randamente |
-| `backup` | 24h | copie `VACUUM INTO` a bazei de date; se păstrează ultimele `BACKUP_KEEP` (7) copii automate |
+| `backup` | 24h | întâi păstrarea datelor (ca `compact`), apoi copia `VACUUM INTO`; se păstrează ultimele `BACKUP_KEEP` (7) copii automate |
+| `compact` | manual | păstrarea datelor: scorurile mai vechi de `RETENTION_HOURLY_SCORE_DAYS` (14) zile → ultimul pe simbol și zi; rezultatele etapelor rulărilor de analiză terminate de peste `RETENTION_RUN_STAGE_DAYS` (30) zile; `PRAGMA optimize` |
 
-Rulare manuală: `/admin/status` → „Rulează acum", `python -m app.cli <job>`,
-sau `POST /admin/<job>/now` (aliasul vechi `/admin/rank/now` funcționează în continuare).
+Rulare manuală: `/admin/status` → „Rulează acum" (jobul pornește în fundal, pagina se reîncarcă la final),
+`python -m app.cli <job>`, sau `POST /admin/<job>/now` (răspunde cu rezultatul; `?async=1` doar îl pornește; aliasul
+vechi `/admin/rank/now` funcționează în continuare). `python -m app.cli reprocess` citește din nou postările din
+ultimele 7 zile (după o schimbare a regulilor de extragere; jobul obișnuit citește fiecare text o singură dată).
+
+**Lock-urile joburilor**: un `threading.Lock` pe grup în proces și `job_lock:<grup>` în `settings_kv`, citit și scris
+într-o singură tranzacție `BEGIN IMMEDIATE` (doar unul din două procese / fire îl ia), cu pid-ul, mașina și un token al
+procesului. Lock-ul unui proces mort de pe aceeași mașină se preia imediat, nu după expirare (30–60 min).
+
+**Baza de date**: fiecare conexiune are `foreign_keys=ON` (cheile externe se verifică la COMMIT pentru salvările ORM),
+`busy_timeout` 30 s, cache 64 MB. Migrarea 0012 curăță rândurile orfane și adaugă indexurile pe `created_utc`,
+`as_of_ts`, `date`; `init_db()` adaugă la pornire și indexurile lipsă, nu doar coloanele.
 
 **Acoperirea datelor** (`coverage.py`, ING-04): `/admin/status` arată pe ultimele 30 de zile câte un pătrat pe zi
 pentru postările Reddit și pentru capturile de scor (roșu = nimic în ziua aceea) și intervalele fără postări. Joburile
@@ -409,7 +426,11 @@ Toate intră și în blocul DATE VERIFICATE al raportului.
 ### Tranzacțiile insiderilor (SEC Form 4)
 
 Sursa primară sunt formularele **Form 4** depuse la SEC în ultimele 12 luni (XML-ul brut din arhiva EDGAR, cel mult 80
-de formulare, ~10–20 s la ritmul de 5 cereri/s; se citesc în paralel cu restul datelor și rămân în cache în memorie).
+de formulare, ~10–20 s la ritmul de 5 cereri/s; se citesc în paralel cu restul datelor). Formularele parsate rămân pe
+disc pentru totdeauna (`data/cache/sec/form4`: un Form 4 depus nu se mai schimbă), deci o regenerare le citește de pe
+disc. Tot acolo: lista companiilor SEC (7 zile), indexul de filing-uri (6 h; analiza cere cel mult 15 minute) și
+datele XBRL (24 h, reluate dacă SEC a acceptat între timp un 10-Q / 10-K). Clientul SEC păstrează conexiunea deschisă
+și reîncearcă după 1, 3, 8 s la 429 / 5xx / timeout.
 Yahoo (`insider_transactions`) e doar rezervă: întârzie câteva luni (la AVGO, în noiembrie 2026, lipseau vânzările din
 septembrie) și nu spune dacă o vânzare e programată.
 
@@ -699,7 +720,15 @@ nu acțiunea. Pentru orizontul ales (+1, +5, +7, +10, +20, +30 de zile calendari
 - **control pentru randamentul anterior**: IC-ul parțial, cu randamentul din cele 20 de zile dinaintea semnalului
   ținut constant (mențiunile vin după creșteri, deci trendul poate fi doar un ecou al prețului);
 - **quartile pe dată**: mediana randamentului în exces pe quartile de scor, mediată pe date (Q4 − Q1);
-- **cum scade semnalul** cu orizontul: IC-ul mediu al fiecărei componente la fiecare orizont.
+- **cum scade semnalul** cu orizontul: IC-ul mediu al fiecărei componente la fiecare orizont;
+- *(27.11)* **orizontul în zile de tranzacționare** (+1, +5, +10, +20, +60 ședințe pe calendarul SPY), pe prețurile
+  ajustate din `daily_prices` (intrarea = închiderea zilei semnalului sau a ședinței următoare);
+- *(27.11)* **t Newey-West** pe toate datele (corectează suprapunerea ferestrelor, lag = orizontul − 1; apare de la
+  3 × (lag + 1) date) și **intervalul de 95%** al IC-ului mediu și al Q4 − Q1 (bootstrap pe blocuri cât orizontul,
+  1.000 de reeșantionări, sămânță fixă; de la două blocuri întregi);
+- *(27.11)* **IC neutru pe sector**: scorul și randamentul minus media sectorului (sectoarele cu cel puțin 3 acțiuni),
+  deci alegerea în interiorul sectorului, nu pariul pe sector;
+- *(27.11)* **corelația dintre componente** (Spearman mediu pe dată): două componente aproape de 1 măsoară același lucru.
 
 Vechiul calcul „pe toate rezultatele la un loc” rămâne afișat, cu avertismentul că pare mai sigur decât este.
 Situația la 27.11: 11 date de captură (1.06–26.11), tot sub pragul de 20 de perioade independente, deci verdictul

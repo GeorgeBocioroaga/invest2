@@ -4,6 +4,7 @@ quartiles averaged over dates, the extra horizons and the additive column sync."
 import json
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import create_engine, inspect, text
 
 from app.db.models import SignalOutcome, Ticker
@@ -111,3 +112,122 @@ def test_add_missing_columns_on_an_old_table(tmp_path):
     assert "signal_outcomes.extra_json" in added
     assert "extra_json" in {c["name"] for c in inspect(engine).get_columns("signal_outcomes")}
     assert add_missing_columns(engine) == []  # idempotent
+
+
+# ── WP-03: HAC t, block bootstrap, sector-neutral IC, factor correlations ────
+
+def _ar1(n=120, phi=0.8, mean=0.05, seed=7):
+    import random
+
+    rng = random.Random(seed)
+    values, previous = [], 0.0
+    for _ in range(n):
+        previous = phi * previous + rng.gauss(0, 0.05)
+        values.append(mean + previous)
+    return values
+
+
+def test_newey_west_t_is_smaller_than_the_naive_t_on_an_autocorrelated_series():
+    from app.services import eval_stats
+
+    series = _ar1()
+    naive = evaluation._summary(series)["t"]
+    hac = eval_stats.newey_west_t(series, lag=19)
+    assert naive is not None and hac is not None
+    assert 0 < hac < naive
+    assert eval_stats.newey_west_t([0.1, 0.2], lag=5) is None  # too short for that lag
+    # 6 dates with a lag of 4: the long-run variance is noise (on the real data it gave t = -4.9 against -2.9)
+    assert eval_stats.newey_west_t(series[:6], lag=4) is None
+    assert eval_stats.newey_west_t(series[:15], lag=4) is not None  # 3 × (lag + 1)
+
+
+def test_newey_west_equals_the_naive_t_without_lags_up_to_the_variance_divisor():
+    from app.services import eval_stats
+
+    series = [0.1, -0.05, 0.2, 0.0, 0.15, 0.05, -0.1, 0.12]
+    n = len(series)
+    naive = evaluation._summary(series)["t"]
+    # lag 0 → plain variance with divisor n instead of n − 1
+    assert eval_stats.newey_west_t(series, lag=0) == pytest.approx(naive * (n / (n - 1)) ** 0.5, abs=0.02)
+
+
+def test_block_bootstrap_ci_is_deterministic_and_contains_the_mean():
+    from app.services import eval_stats
+
+    series = _ar1(n=80)
+    mean = sum(series) / len(series)
+    first = eval_stats.block_bootstrap_ci(series, block=10)
+    assert first == eval_stats.block_bootstrap_ci(series, block=10)  # fixed seed
+    low, high = first
+    assert low < mean < high
+    assert eval_stats.block_bootstrap_ci([1.0, 2.0], block=5) is None
+    assert eval_stats.block_bootstrap_ci(series[:9], block=5) is None  # fewer than two whole blocks
+
+
+def _sector_world(db, dates=8):
+    """Two sectors: Tech scores high and returns high, Energy scores low and returns low; INSIDE each sector the
+    score is inversely related to the return. The raw IC sees the sector bet; the sector-neutral IC sees inside."""
+    names = {"T1": "Technology", "T2": "Technology", "T3": "Technology",
+             "E1": "Energy", "E2": "Energy", "E3": "Energy"}
+    for symbol, sector in names.items():
+        db.add(Ticker(symbol=symbol, is_valid=True, sector=sector))
+    for d in range(dates):
+        day = date(2026, 1, 1) + timedelta(days=31 * d)
+        for symbol, score, ret in (("T1", 90, 10.0), ("T2", 85, 11.0), ("T3", 80, 12.0),
+                                   ("E1", 30, -10.0), ("E2", 25, -9.0), ("E3", 20, -8.0)):
+            db.add(_outcome(symbol, day, score, ret, extra={"returns": {}, "prior_pct": 0.0}))
+    db.commit()
+
+
+def test_sector_neutral_ic_separates_the_sector_bet_from_stock_picking(db_session):
+    _sector_world(db_session)
+    result = evaluation.evaluate_by_date(db_session, 30, min_per_date=5)
+    total = result["components"]["total"]
+    assert total["all"]["mean"] > 0.5  # the raw IC rewards being in the right sector
+    assert total["sector_neutral"]["mean"] < 0  # inside each sector the score picks the worse stocks
+
+
+def test_evaluation_reports_hac_t_bootstrap_ci_and_factor_correlations(db_session):
+    _seed(db_session, days=100, step=1)  # daily captures: a 30-day horizon (lag 29) needs 90 dates for the HAC t
+    result = evaluation.evaluate_by_date(db_session, 30)
+    total = result["components"]["total"]
+    assert "t_nw" in total["all"] and total["all"]["t_nw"] is not None
+    low, high = total["all"]["ci"]
+    assert low <= total["all"]["mean"] <= high
+    assert result["spread_ci"] is not None and result["spread_ci"][0] <= result["spread"] <= result["spread_ci"][1]
+    corr = result["factor_correlations"]
+    assert corr["total"]["fundamental"] == pytest.approx(1.0)  # the seed gives both the same values
+    assert corr["total"]["total"] == 1.0 and set(corr) == {label for label, _ in evaluation.COMPONENTS}
+
+
+def test_trading_day_basis(db_session):
+    db_session.add(Ticker(symbol="X", is_valid=True))
+    row = _outcome("X", date(2026, 3, 2), 50.0, 3.0,
+                   extra={"returns": {}, "trading_returns": {"20": {"ret": 4.0, "excess": 2.5}}})
+    db_session.add(row)
+    db_session.commit()
+    assert backtest.outcome_return(row, 20, basis="trading") == 2.5
+    assert backtest.outcome_return(row, 20, excess=False, basis="trading") == 4.0
+    assert backtest.outcome_return(row, 60, basis="trading") is None
+
+
+def test_performance_page_shows_the_wp03_statistics(db_session):
+    from fastapi.testclient import TestClient
+
+    from app.db.session import get_db
+    from app.main import app
+
+    _seed(db_session, days=40, step=1)
+    app.dependency_overrides[get_db] = lambda: db_session
+    try:
+        client = TestClient(app)
+        page = client.get("/performance?horizon=30").text
+        assert "Newey-West" in page and "Sector-neutral IC" in page and "block bootstrap" in page
+        assert "Correlation between the score components" in page
+        trading = client.get("/performance?basis=trading&horizon=20")
+        assert trading.status_code == 200 and "+20 sessions" in trading.text
+        assert client.get("/performance?basis=nonsense&horizon=999").status_code == 200
+        client.cookies.set("lang", "ro")
+        assert "IC neutru pe sector" in client.get("/performance").text
+    finally:
+        app.dependency_overrides.clear()

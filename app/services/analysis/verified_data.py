@@ -155,7 +155,21 @@ def health_summary(health: dict[str, Any]) -> dict[str, Any] | None:
         "beneish_m_score": b.get("m"),
         "beneish_manipulation_flag": b.get("flag"),
         "balance_sheet_last_quarter": (health.get("quarters") or [None])[-1],
+        # up to 4 fiscal years, oldest first: the 3-year CAGRs of the facts (WP-05)
+        "annual": [_annual(period) for period in periods[-4:]],
     }
+
+
+def _annual(period: dict[str, Any]) -> dict[str, Any]:
+    ratios = period.get("ratios") or {}
+    revenue = ratios.get("revenue")
+
+    def share(pct_key: str) -> float | None:
+        pct = ratios.get(pct_key)
+        return round(revenue * pct / 100) if isinstance(revenue, (int, float)) and isinstance(pct, (int, float)) else None
+
+    return {"fiscal_year": period.get("label"), "revenue_usd": revenue,
+            "operating_income_usd": share("operating_margin_pct"), "free_cashflow_usd": share("fcf_margin_pct")}
 
 
 def targets_summary(analysts: dict[str, Any]) -> dict[str, Any] | None:

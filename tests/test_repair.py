@@ -146,3 +146,20 @@ def test_generation_with_repair_all_rewrites_a_gemini_report(monkeypatch):
 
     default = builder.generate_analysis("AVGO", Settings(_env_file=None, GEMINI_API_KEY="k"))
     assert default["report_repair"] is None and len(asked) == 1
+
+
+def test_wrong_signs_and_the_verdict_are_repaired_first_and_named_in_the_prompt():
+    """WP-05: the red figures come from verify_text (no HTML parsed back); a wrong sign is a dealbreaker."""
+    from app.services.analysis.verify import VerifyContext
+
+    context = VerifyContext.from_payload(
+        {"verified_data": {"profitability_and_health": {"revenue_growth_yoy_pct": -15.2}}}).as_tuple()
+    report = {"verdict": {"valuation": {"rating": "fair", "reason": "Fair, P/E 99.9."}},
+              "summary": "Strong year, made-up 123.4 figure.",
+              "fundamentals": [{"text": "Backlog of 88 billion."}, {"text": "Revenue grew +15.2% last year."}]}
+    items = repair.red_sentences(report, context)
+    assert [i["path"] for i in items] == [("verdict", "valuation", "reason"), ("fundamentals", 1, "text"),
+                                         ("summary",), ("fundamentals", 0, "text")]
+    assert items[1]["wrong_sign"] == ["+15.2%"] and items[1]["red"] == []
+    prompt = repair.build_prompt(items, [], {}, "en")
+    assert "wrong sign: +15.2%" in prompt and "unverified: 99.9" in prompt

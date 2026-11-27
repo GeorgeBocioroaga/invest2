@@ -252,7 +252,7 @@ def test_numbers_from_sources_are_marked_separately():
     sourced = NumberChecker(numbers_in_texts([RELEASE["text"]]))
     markup, stats = annotate("AI: 16,7 mld. USD (+221%), ghidaj 34,8 mld.; P/E 18,8; altceva 77,7",
                              NumberChecker([18.75]), sourced)
-    assert stats == {"ok": 1, "calc": 0, "src": 3, "flag": 1} and 'class="num-src"' in str(markup)
+    assert stats == {"ok": 1, "calc": 0, "src": 3, "flag": 1, "sign": 0} and 'class="num-src"' in str(markup)
 
 
 # ── Alegerea furnizorului și a căutării ──────────────────────────────────────

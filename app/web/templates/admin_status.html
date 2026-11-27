@@ -71,18 +71,18 @@
     <h3>{{ _("Report quality on the reference set") }}</h3>
     <p class="muted">{{ _("The latest saved report of each reference ticker, its figures checked again: green = from the verified data, calculated = a percentage from two verified values, blue = from the sources read, red = found nowhere. Target: at most %(target)s%% red and none in the verdict reasons. The same table: python -m app.cli quality", target=(quality.target * 100)|round|int) }}</p>
     <table class="table compact">
-      <thead><tr><th>{{ _("Symbol") }}</th><th>{{ _("Report") }}</th><th>{{ _("green") }}</th><th>{{ _("calculated") }}</th><th>{{ _("blue") }}</th><th>{{ _("red") }}</th><th>{{ _("red in the verdict") }}</th><th>{{ _("Duration") }}</th><th></th></tr></thead>
+      <thead><tr><th>{{ _("Symbol") }}</th><th>{{ _("Report") }}</th><th>{{ _("green") }}</th><th>{{ _("calculated") }}</th><th>{{ _("blue") }}</th><th>{{ _("red") }}</th><th>{{ _("red in the verdict") }}</th><th>{{ _("wrong sign") }}</th><th>{{ _("Duration") }}</th><th></th></tr></thead>
       <tbody>
       {% for r in quality.rows %}
         {% if r.missing %}
-        <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td><td colspan="8" class="muted">{{ _("no saved report yet") }}</td></tr>
+        <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td><td colspan="9" class="muted">{{ _("no saved report yet") }}</td></tr>
         {% else %}
         <tr><td><a href="/analiza/{{ r.symbol }}">{{ r.symbol }}</a></td>
           <td class="muted">{{ r.created_at.strftime('%Y-%m-%d') }} · {{ r.provider or '—' }}{% if r.model %} ({{ r.model }}){% endif %}{% if r.partial %} · {{ _("partial") }}{% endif %}</td>
           <td>{{ r.counts.ok }}</td><td>{{ r.counts.calc }}</td><td>{{ r.counts.src }}</td>
-          <td>{{ r.counts.flag }} ({{ (r.red_share * 100)|round|int }}%)</td><td>{{ r.verdict_red }}</td>
+          <td>{{ r.counts.flag }} ({{ (r.red_share * 100)|round|int }}%)</td><td>{{ r.verdict_red }}</td><td>{{ r.sign_errors or 0 }}</td>
           <td>{{ ((r.seconds / 60)|round(1)) ~ ' min' if r.seconds else '—' }}</td>
-          <td>{% if r.passes %}<span class="chip positive">OK</span>{% else %}<span class="chip negative">{{ _("over target") }}</span>{% endif %}</td></tr>
+          <td>{% if r.passes %}<span class="chip positive">OK</span>{% else %}{% set gate = {'red_share': _('over 10% red'), 'verdict_red': _('red in the verdict'), 'sign_errors': _('wrong sign'), 'unknown_facts': _('unknown {F…} id'), 'missing_sector_themes': _('sector theme without a finding')} %}<span class="chip negative" title="{{ _('Dealbreaker gate: at most 10% red, no red figure in the verdict, no wrong sign, no unknown {F…} id, a finding for every sector theme.') }}">{% for f in r.failures or [] %}{{ gate[f] }}{% if not loop.last %} · {% endif %}{% else %}{{ _("over target") }}{% endfor %}</span>{% endif %}</td></tr>
         {% endif %}
       {% endfor %}
       </tbody>

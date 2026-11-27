@@ -42,13 +42,13 @@ def test_extract_numbers_ignores_years_quarters_and_counts():
 def test_annotate_marks_unverified_and_formula():
     checker = NumberChecker([18.754, 36.0, 69.13, 29591000000.0])
     _, stats = annotate("P/E 18,8, marja 69,1%, venituri 29,6 mld.", checker)
-    assert stats == {"ok": 3, "calc": 0, "src": 0, "flag": 0}
+    assert stats == {"ok": 3, "calc": 0, "src": 0, "flag": 0, "sign": 0}
     html, stats = annotate("marja operațională 67,9%", checker)
-    assert stats == {"ok": 0, "calc": 0, "src": 0, "flag": 1} and 'class="num-flag"' in str(html)
+    assert stats == {"ok": 0, "calc": 0, "src": 0, "flag": 1, "sign": 0} and 'class="num-flag"' in str(html)
     _, stats = annotate("PEG = 18,8 / 36 = 0,52", checker)
-    assert stats == {"ok": 3, "calc": 0, "src": 0, "flag": 0}
+    assert stats == {"ok": 3, "calc": 0, "src": 0, "flag": 0, "sign": 0}
     _, stats = annotate("PEG = 18,8 / 36 = 0,9", checker)  # calcul greșit → rezultatul nu e acceptat
-    assert stats == {"ok": 2, "calc": 0, "src": 0, "flag": 1}
+    assert stats == {"ok": 2, "calc": 0, "src": 0, "flag": 1, "sign": 0}
 
 
 def test_annotate_escapes_html():
@@ -528,5 +528,5 @@ def test_percentages_computable_from_verified_values():
     text = ("Upside of 49.4% to the mean target; EPS FY27 25.96 vs FY26 31.80 (-18.4%); estimates revised up 8.2% "
             "in 30 days; 20% below the 52-week high; Beneish M of -1.27 is above -1.78; operating margin 18.4%.")
     markup, stats = annotate(text, checker, derived=derived)
-    assert stats == {"ok": 4, "calc": 4, "src": 0, "flag": 1}  # the "margin 18.4%" does not speak of a change
+    assert stats == {"ok": 4, "calc": 4, "src": 0, "flag": 1, "sign": 0}  # the "margin 18.4%" does not speak of a change
     assert '<span class="num-flag"' in str(markup).split("operating margin")[1]

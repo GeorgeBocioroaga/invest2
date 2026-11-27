@@ -4,6 +4,9 @@ found in the sources read (blue) or unverified (red), and whether a red figure r
 Measured on a fixed reference set of tickers from different sectors, at every version, from the saved analyses only
 (no network, no model call): `python -m app.cli quality` prints the table, /admin/status shows it.
 Target: at most 10% red figures in a report and none in the verdict reasons.
+Dealbreaker gate (WP-05): a report passes only with all of — at most 10% red, no red figure in the verdict reasons,
+no figure with the wrong sign, no {F…} id that does not exist, and a finding for every theme of its sector profile.
+`python -m app.cli quality --strict` exits with 1 when a measured reference ticker fails it.
 """
 
 from __future__ import annotations
@@ -14,16 +17,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import AnalysisRun, CompanyAnalysis
-from app.services.analysis.facts import fact_values
 from app.services.analysis.report_normalize import strip_citations
+from app.services.analysis.sectors import get_playbook
 from app.services.analysis.store import load_payload
-from app.services.analysis.verify import (
-    REFERENCE_CONSTANTS,
-    NumberChecker,
-    annotate,
-    collect_numbers,
-    derived_changes,
-)
+from app.services.analysis.verify import NumberChecker, VerifyContext, verify_text
 
 # One or more tickers for each sector profile (sectors.py): AI chips (AVGO, NVDA), semiconductor equipment (AMAT),
 # hyperscalers (GOOGL), AI software (PLTR), data center infrastructure / power (GEV), financials (JPM), energy (XOM),
@@ -33,15 +30,21 @@ RED_TARGET = 0.10
 STATES = ("ok", "calc", "src", "flag")
 
 
-def checkers(payload: dict[str, Any]) -> tuple[NumberChecker, NumberChecker | None, NumberChecker]:
-    """(verified data + reference constants, the numbers in the sources read, percentages derivable from the data)."""
-    verified = payload.get("verified_data") or {}
-    # the figures the app calculated and inserted for the model's {F…} ids are verified by construction
-    checker = NumberChecker(collect_numbers(verified) + fact_values(payload.get("facts")), exact=REFERENCE_CONSTANTS)
-    # the numbers of the source texts (SEC release, web pages, news); missing in older analyses
-    sourced = NumberChecker(payload["source_numbers"]) if payload.get("source_numbers") else None
-    derived = NumberChecker(derived_changes(verified), fractions=False)
-    return checker, sourced, derived
+def checkers(payload: dict[str, Any]) -> tuple[NumberChecker, NumberChecker | None, NumberChecker | None]:
+    """(the typed verified data + the app's {F…} facts + the reference thresholds, the numbers in the sources read,
+    the percent changes derivable from the data) — verify.VerifyContext.from_payload."""
+    return VerifyContext.from_payload(payload).as_tuple()
+
+
+def missing_sector_themes(payload: dict[str, Any]) -> list[str]:
+    """The themes of the report's sector profile with no finding in its "sector" section (older analyses without a
+    profile: none)."""
+    playbook = get_playbook(((payload.get("sector_profile") or {}).get("key")))
+    if playbook is None:
+        return []
+    covered = {str(item.get("theme") or "").strip().lower() for item in (payload.get("report") or {}).get("sector") or []
+               if isinstance(item, dict) and str(item.get("finding") or "").strip()}
+    return [theme for theme in playbook.themes if theme.strip().lower() not in covered]
 
 
 def _empty() -> dict[str, int]:
@@ -54,14 +57,18 @@ def measure(payload: dict[str, Any]) -> dict[str, Any] | None:
     report = payload.get("report")
     if not report:
         return None
-    checker, sourced, derived = checkers(payload)
+    context = VerifyContext.from_payload(payload)
     counts, news_counts = _empty(), _empty()
     verdict_red = 0
+    sign_errors = 0
 
-    def count(text: str | None, bucket: dict[str, int]) -> int:
-        _, stats = annotate(strip_citations(text or ""), checker, sourced, derived)
+    def count(text: str | None, bucket: dict[str, int], dealbreaker: bool = True) -> int:
+        nonlocal sign_errors
+        stats = verify_text(strip_citations(text or ""), context).stats
         for state in STATES:
             bucket[state] += stats[state]
+        if dealbreaker:
+            sign_errors += stats["sign"]
         return stats["flag"]
 
     for axis in (report.get("verdict") or {}).values():
@@ -76,8 +83,8 @@ def measure(payload: dict[str, Any]) -> dict[str, Any] | None:
     for item in report.get("risks") or []:
         count(item.get("detail"), counts)
     for item in report.get("catalysts") or []:
-        count(item.get("text"), news_counts)
-        count(item.get("effect"), news_counts)
+        count(item.get("text"), news_counts, dealbreaker=False)
+        count(item.get("effect"), news_counts, dealbreaker=False)
     total = sum(counts.values())
     web = payload.get("web_research") or {}
     return {
@@ -86,6 +93,9 @@ def measure(payload: dict[str, Any]) -> dict[str, Any] | None:
         "total": total,
         "red_share": counts["flag"] / total if total else 0.0,
         "verdict_red": verdict_red,
+        "sign_errors": sign_errors,
+        "unknown_facts": len(payload.get("report_unknown_facts") or []),
+        "missing_sector_themes": missing_sector_themes(payload),
         "provider": payload.get("report_provider"),
         "model": payload.get("report_model"),
         "partial": bool(payload.get("report_partial")),
@@ -94,8 +104,25 @@ def measure(payload: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def gate_failures(row: dict[str, Any]) -> list[str]:
+    """The dealbreakers a measured report fails (empty = it passes): red_share, verdict_red, sign_errors,
+    unknown_facts, missing_sector_themes."""
+    failures = []
+    if row["red_share"] > RED_TARGET:
+        failures.append("red_share")
+    if row["verdict_red"]:
+        failures.append("verdict_red")
+    if row.get("sign_errors"):
+        failures.append("sign_errors")
+    if row.get("unknown_facts"):
+        failures.append("unknown_facts")
+    if row.get("missing_sector_themes"):
+        failures.append("missing_sector_themes")
+    return failures
+
+
 def passes(row: dict[str, Any]) -> bool:
-    return row["red_share"] <= RED_TARGET and row["verdict_red"] == 0
+    return not gate_failures(row)
 
 
 def _latest_with_report(db: Session, symbol: str, scan: int = 10) -> CompanyAnalysis | None:
@@ -121,7 +148,7 @@ def reference_table(db: Session, symbols: tuple[str, ...] = REFERENCE_SET) -> li
         if run is not None and run.started_at and run.finished_at:
             seconds = (run.finished_at - run.started_at).total_seconds()
         table.append({"symbol": symbol, "missing": False, "created_at": row.created_at, "seconds": seconds,
-                      **result, "passes": passes(result)})
+                      **result, "passes": passes(result), "failures": gate_failures(result)})
     return table
 
 
@@ -134,4 +161,5 @@ def summary(table: list[dict[str, Any]]) -> dict[str, Any]:
     total = sum(counts.values())
     return {"measured": len(measured), "of": len(table), "passing": sum(1 for r in measured if r["passes"]),
             "counts": counts, "red_share": counts["flag"] / total if total else 0.0,
-            "verdict_red": sum(r["verdict_red"] for r in measured)}
+            "verdict_red": sum(r["verdict_red"] for r in measured),
+            "sign_errors": sum(r.get("sign_errors") or 0 for r in measured)}

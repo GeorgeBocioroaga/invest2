@@ -9,6 +9,10 @@ is still checked by the verifier as before, so the ids only add accuracy, never 
 
 Computed from the verified-data block with English keys (build_verified_data), deterministically: the prompt and the
 substitution compute the same list, so the ids always match.
+
+Fact Registry v2 (WP-05): up to 120 facts (was 45: the last groups were cut when a company had full estimates), each
+with a category, a unit and whether its sign is part of it; the newer calculations (CAGRs, scores, reverse DCF,
+Burry's capex scenario, owner earnings) live in facts_extra.py; the prompt lists them grouped by category.
 """
 
 from __future__ import annotations
@@ -16,7 +20,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MAX_FACTS = 45
+from app.services.analysis import facts_extra  # noqa: E402
+
+MAX_FACTS = 120
+CATEGORIES = (("valuation", "Valuation & targets"), ("growth", "Growth & CAGRs"),
+              ("estimates", "Estimates & revisions"), ("balance", "Balance sheet & quality"),
+              ("signals", "Valuation signals & Burry checks"), ("peers", "Peers & insiders"))
+_DIGITS = {"%": 1, "pp": 1, "x": 2, "num": 2, "usd_share": 2, "years": 1, "score": 0, "usd": 0}
 _FACT_RE = re.compile(r"\{\{?\s*(F\d{1,3})\s*\}?\}|\[\s*(F\d{1,3})\s*\]")
 _QUARTER_RE = re.compile(r"Q([1-4])\s*FY\s*(\d{2,4})", re.IGNORECASE)
 UNKNOWN = "[?]"
@@ -44,14 +54,17 @@ def _change(new: Any, old: Any) -> float | None:
 class _Facts:
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
+        self.category = "valuation"
 
     def add(self, label: str, value: float | None, unit: str, basis: str = "", signed: bool = True) -> None:
-        """`signed`: a change, written with + / - (a share such as a margin is written without a plus)."""
+        """`signed`: a change, written with + / - (a share such as a margin is written without a plus). Units: "%",
+        "pp" (percentage points), "usd", "usd_share", "x" (a multiple), "years", "score", "num" (a plain number)."""
         if value is None or len(self.items) >= MAX_FACTS:
             return
-        digits = 1 if unit in ("%", "pp") else 2 if unit == "x" else 0
+        digits = 2 if unit in ("%", "pp") and abs(value) < 1 else _DIGITS[unit]  # 0.25%, not 0.2%
         self.items.append({"id": f"F{len(self.items) + 1}", "label": label, "value": round(value, digits),
-                           "unit": unit, "basis": basis, "signed": signed and unit in ("%", "pp")})
+                           "unit": unit, "category": self.category, "basis": basis,
+                           "signed": signed and unit in ("%", "pp")})
 
 
 def _usd(value: float | None) -> str:
@@ -93,8 +106,10 @@ def build_facts(verified: dict[str, Any] | None) -> list[dict[str, Any]]:
     high, low = _num(valuation.get("high_52w_usd")), _num(valuation.get("low_52w_usd"))
     facts.add("Price vs. the 52-week high", _change(price, high), "%", f"{_usd(price)} vs {_usd(high)}")
     facts.add("Price vs. the 52-week low", _change(price, low), "%", f"{_usd(price)} vs {_usd(low)}")
+    facts_extra.add_valuation_extras(facts, verified)
 
     # the latest reported quarter against the previous one and the same quarter a year earlier
+    facts.category = "growth"
     history = [q for q in verified.get("quarterly_history") or [] if isinstance(q, dict)]
     if history:
         latest = history[-1]
@@ -121,8 +136,10 @@ def build_facts(verified: dict[str, Any] | None) -> list[dict[str, Any]]:
             beats = sum(1 for s in surprises if s > 0)
             facts.add(f"Average EPS surprise over the last {len(surprises)} quarters", sum(surprises) / len(surprises),
                       "%", f"{beats} of {len(surprises)} beats")
+    facts_extra.add_growth_extras(facts, verified)
 
     # consensus growth (mean vs. the year-earlier value) and the EPS estimate revisions
+    facts.category = "estimates"
     estimates = verified.get("consensus_estimates") or {}
     for kind, name in (("eps_usd", "EPS"), ("revenue_usd", "revenue")):
         for period, row in (estimates.get(kind) or {}).items():
@@ -137,6 +154,7 @@ def build_facts(verified: dict[str, Any] | None) -> list[dict[str, Any]]:
                       "%", f"{row.get(key)} → {row.get('current')}")
 
     # cash generation and the balance sheet
+    facts.category = "balance"
     revenue, fcf = _num(health.get("revenue_ttm_usd")), _num(health.get("free_cashflow_ttm_usd"))
     if revenue and fcf is not None:
         facts.add("Free cash flow margin (TTM)", fcf / revenue * 100, "%", signed=False)
@@ -147,8 +165,13 @@ def build_facts(verified: dict[str, Any] | None) -> list[dict[str, Any]]:
     if cash is not None and debt is not None:
         facts.add("Net cash (cash minus total debt)" if cash >= debt else "Net debt (total debt minus cash)",
                   abs(cash - debt), "usd")
+    facts_extra.add_balance_scores(facts, verified)
+
+    facts.category = "signals"
+    facts_extra.add_signals(facts, verified)
 
     # the comparison with the peer median (already in section 1; the id lets the model cite it exactly)
+    facts.category = "peers"
     for metric, row in ((verified.get("valuation_benchmarks") or {}).get("vs_peer_median") or {}).items():
         if isinstance(row, dict):
             name = METRIC_NAMES.get(metric, metric)
@@ -174,9 +197,17 @@ def format_value(fact: dict[str, Any], lang: str = "en") -> str:
         return text.replace(",", " ").replace(".", ",") if ro else text
 
     if unit in ("%", "pp"):
-        text = number(abs(value), 1)
+        text = number(abs(value), 2 if 0 < abs(value) < 1 else 1)
         sign = "-" if value < 0 else "+" if value > 0 and fact.get("signed", True) else ""
         return f"{sign}{text}%" if unit == "%" else f"{sign}{text} pp"
+    if unit == "usd_share":
+        return f"{number(value, 2)} USD" if ro else f"${number(value, 2)}"
+    if unit == "years":
+        return f"{number(value, 1)} {'ani' if ro else 'years'}"
+    if unit == "score":
+        return number(value, 0)
+    if unit == "num":
+        return number(value, 2)
     if unit == "usd":
         if abs(value) >= 1e9:
             return f"{number(value / 1e9, 1)} mld. USD" if ro else f"${number(value / 1e9, 1)} billion"
@@ -187,13 +218,19 @@ def format_value(fact: dict[str, Any], lang: str = "en") -> str:
 
 
 def facts_block(facts: list[dict[str, Any]]) -> str:
-    """Section 1c of the prompt: "F3 = +12.3% · Upside from the price to the mean analyst target ($180 → $202)"."""
+    """Section 1c of the prompt, grouped by category: "[Valuation & targets]" then "F3 = +12.3% · Upside from the price
+    to the mean analyst target ($180 → $202)"."""
     if not facts:
         return "(none)"
     lines = []
-    for fact in facts:
-        basis = f" ({fact['basis']})" if fact.get("basis") else ""
-        lines.append(f"{fact['id']} = {format_value(fact)} · {fact['label']}{basis}")
+    for key, heading in CATEGORIES:
+        group = [f for f in facts if f.get("category", "valuation") == key]
+        if not group:
+            continue
+        lines.append(f"[{heading}]")
+        for fact in group:
+            basis = f" ({fact['basis']})" if fact.get("basis") else ""
+            lines.append(f"{fact['id']} = {format_value(fact)} · {fact['label']}{basis}")
     return "\n".join(lines)
 
 
@@ -222,6 +259,20 @@ def substitute(node: Any, facts: list[dict[str, Any]], lang: str = "en",
     if isinstance(node, dict):
         return {key: substitute(value, facts, lang, unknown) for key, value in node.items()}
     return node
+
+
+def fact_known(facts: list[dict[str, Any]] | None) -> list[Any]:
+    """The facts as typed, signed values for the verifier v2: a substituted figure is verified by construction."""
+    from app.services.analysis.verify import Known
+
+    kinds = {"%": "pct", "pp": "pct", "usd": "usd", "usd_share": "usd", "x": "ratio"}
+    known = []
+    for fact in facts or []:
+        value = fact["value"]
+        known.append(Known(value, kinds.get(fact["unit"], "plain")))
+        if fact["unit"] == "usd":  # "$59.6" next to "billion" in another word order
+            known += [Known(round(value / 1e9, 1), "plain"), Known(round(value / 1e6), "plain")]
+    return known
 
 
 def fact_values(facts: list[dict[str, Any]] | None) -> list[float]:

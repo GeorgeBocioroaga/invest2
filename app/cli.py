@@ -78,14 +78,15 @@ def print_price_factors() -> None:
               f"{i['t']!s:>9}{f['mean']!s:>8}{s['mean']!s:>8}{sp['mean']!s:>9}  {'yes' if r['holds'] else 'no'}")
 
 
-def print_quality(symbols: list[str]) -> None:
-    """The reference-set table: per ticker the green / calculated / blue / red figures and the verdict check."""
+def print_quality(symbols: list[str], strict: bool = False) -> int:
+    """The reference-set table: per ticker the green / calculated / blue / red figures, the wrong signs and the
+    dealbreaker gate. `strict`: exit with 1 when a measured ticker fails the gate (for scripts); returns 0 otherwise."""
     from app.services.analysis import quality
 
     with SessionLocal() as db:
         table = quality.reference_table(db, tuple(s.upper() for s in symbols) or quality.REFERENCE_SET)
     print(f"{'ticker':7} {'date':10} {'by':22} {'green':>5} {'calc':>4} {'blue':>4} {'red':>4} {'red%':>5} "
-          f"{'verdict':>7} {'min':>5}  result")
+          f"{'verdict':>7} {'sign':>4} {'min':>5}  result")
     for row in table:
         if row["missing"]:
             print(f"{row['symbol']:7} (no saved report: generate one on /analiza/{row['symbol']})")
@@ -94,12 +95,18 @@ def print_quality(symbols: list[str]) -> None:
         by = f"{row.get('provider') or '-'}:{(row.get('model') or '-')[:14]}"
         minutes = f"{row['seconds'] / 60:.1f}" if row.get("seconds") else "-"
         print(f"{row['symbol']:7} {row['created_at']:%Y-%m-%d} {by:22} {c['ok']:5} {c['calc']:4} {c['src']:4} "
-              f"{c['flag']:4} {row['red_share'] * 100:4.0f}% {row['verdict_red']:7} {minutes:>5}  "
-              f"{'OK' if row['passes'] else 'FAIL'}{' (partial)' if row.get('partial') else ''}")
+              f"{c['flag']:4} {row['red_share'] * 100:4.0f}% {row['verdict_red']:7} {row.get('sign_errors', 0):4} "
+              f"{minutes:>5}  {'OK' if row['passes'] else 'FAIL: ' + ', '.join(row.get('failures') or [])}"
+              f"{' (partial)' if row.get('partial') else ''}")
     total = quality.summary(table)
     print()
     print(f"{total['measured']} of {total['of']} measured, {total['passing']} pass "
           f"(at most {quality.RED_TARGET:.0%} red, none in the verdict); red overall {total['red_share']:.1%}")
+    failing = total["measured"] - total["passing"]
+    if strict and failing:
+        print(f"strict: {failing} reference report(s) fail the dealbreaker gate")
+        raise SystemExit(1)
+    return 0
 
 
 def run_reddit_history(args) -> None:
@@ -155,6 +162,9 @@ def main() -> None:
     sub.add_parser("show-config", help="Afișează configurarea (fără secrete)")
     qual = sub.add_parser("quality", help="Calitatea rapoartelor salvate pe setul de referință (Q-01), fără rețea")
     qual.add_argument("symbols", nargs="*", help="Alte tickere decât setul de referință")
+    qual.add_argument("--strict", action="store_true",
+                      help="Exit code 1 if a measured ticker fails the dealbreaker gate (red > 10%, red in the "
+                           "verdict, a wrong sign, an unknown {F…} id, a sector theme without a finding)")
     sub.add_parser("ticker-precision", help="Precizia extragerii tickerelor pe mențiunile etichetate (TKR-03)")
     sub.add_parser("sentiment-eval", help="Metodele de sentiment pe mențiunile etichetate manual (SEN-03)")
     sub.add_parser("price-factors", help="Backtestul factorilor de preț (momentum, maxim 52 săpt.) pe prețurile zilnice")
@@ -187,7 +197,7 @@ def main() -> None:
 
     init_db()
     if args.command == "quality":
-        print_quality(args.symbols)
+        print_quality(args.symbols, strict=args.strict)
         return
     if args.command == "reddit-history":
         run_reddit_history(args)

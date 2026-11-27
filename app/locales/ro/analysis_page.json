@@ -273,5 +273,12 @@
   "API key": "Cheie API",
   "Manage keys": "Gestionează cheile",
   "Written by Gemini (%(model)s) from verified data, the SEC earnings release and RSS news.": "Scris de Gemini (%(model)s) din datele verificate, comunicatul de rezultate SEC și știrile RSS.",
-  "Written by Gemini (%(model)s) from verified data and RSS news.": "Scris de Gemini (%(model)s) din datele verificate și știrile RSS."
+  "Written by Gemini (%(model)s) from verified data and RSS news.": "Scris de Gemini (%(model)s) din datele verificate și știrile RSS.",
+  "Sign mismatch: the report says %(written)s, the verified data says %(value)s": "Semn greșit: raportul spune %(written)s, datele verificate spun %(value)s",
+  "Found only in the peer data, not in the company's own figures": "Apare doar în datele competitorilor, nu în cifrele companiei",
+  "wrong sign": "semn greșit",
+  "over 10% red": "peste 10% roșu",
+  "unknown {F…} id": "id {F…} necunoscut",
+  "sector theme without a finding": "temă de sector fără constatare",
+  "Dealbreaker gate: at most 10% red, no red figure in the verdict, no wrong sign, no unknown {F…} id, a finding for every sector theme.": "Pragul eliminatoriu: cel mult 10% roșu, nicio cifră roșie în verdict, niciun semn greșit, niciun id {F…} necunoscut, o constatare pentru fiecare temă de sector."
 }

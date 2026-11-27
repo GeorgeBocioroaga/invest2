@@ -7,30 +7,31 @@ and rephrase. No new figures and no ranges ("between X and Y"). The app re-check
 it only if it has fewer red figures and no new unverified one; otherwise the original stays.
 
 The catalysts are not repaired: they come from the news, so their figures are expected to be outside the data.
+v2 (WP-05): the red figures come straight from verify_text() (tokens with their state, no HTML parsed back), the
+verdict sentences and the figures with the wrong sign ("+15%" where the data says −15%) are repaired first.
 By default only the local model's reports are repaired (REPORT_REPAIR=local); with Gemini the call would use one of
 the ~20 free daily requests (REPORT_REPAIR=all to allow it, off to disable).
 """
 
 from __future__ import annotations
 
-import html
 import json
 import logging
-import re
 import time
 from typing import Any, Callable
 
 from app.core.i18n import language_name
 from app.services import local_llm
 from app.services.analysis.facts import facts_block, substitute_text
-from app.services.analysis.verify import NumberChecker, annotate
+from app.services.analysis.verify import NumberChecker, verify_text
 
 logger = logging.getLogger(__name__)
 
 MAX_SENTENCES = 12
 
 REPAIR_PROMPT = """Some sentences of an equity report contain figures that could not be verified. Rewrite ONLY these
-sentences. For every unverified figure (listed after each sentence):
+sentences. For every unverified figure (listed after each sentence; "wrong sign" = the data has the same number with the
+opposite sign, e.g. a decline written as growth):
 - if a figure calculated by the app (list below) states the same thing, write its id in braces, e.g. {{F3}};
 - else, if the verified data (below) holds the value, write that value;
 - else remove the figure and rephrase the sentence without it.
@@ -83,36 +84,38 @@ def _set(report: dict[str, Any], path: tuple[Any, ...], text: str) -> None:
     node[path[-1]] = text
 
 
-_FLAG_RE = re.compile(r'<span class="num-flag" title="[^"]*">([^<]*)</span>')
+Checkers = tuple[NumberChecker, NumberChecker | None, NumberChecker | None]
 
 
-def _red(text: str, checkers: tuple[NumberChecker, NumberChecker | None, NumberChecker]) -> list[str]:
-    """The red figures of a text, as written (read from the verifier's own marking, so the rules are the same)."""
-    checker, sourced, derived = checkers
-    markup, _ = annotate(text, checker, sourced, derived)
-    return [html.unescape(raw) for raw in _FLAG_RE.findall(str(markup))]
-
-
-def red_sentences(report: dict[str, Any], checkers: tuple[NumberChecker, NumberChecker | None, NumberChecker]
-                  ) -> list[dict[str, Any]]:
+def red_sentences(report: dict[str, Any], checkers: Checkers) -> list[dict[str, Any]]:
+    """The checked texts that hold a red figure, with those figures as written; the verdict reasons and the
+    sentences with a wrong sign first (the dealbreakers of the quality gate)."""
     result = []
     for path, text in _locations(report):
-        checker, sourced, derived = checkers
-        _, stats = annotate(text, checker, sourced, derived)
-        if stats["flag"]:
-            result.append({"path": path, "text": text, "flags": stats["flag"], "red": _red(text, checkers)})
+        verified = verify_text(text, checkers)
+        flags = verified.flags
+        if flags:
+            result.append({"path": path, "text": text, "flags": len(flags),
+                           "red": [t.raw.strip() for t in flags if t.state == "flag"],
+                           "wrong_sign": [t.raw.strip() for t in verified.sign_errors]})
+    result.sort(key=lambda item: (item["path"][0] != "verdict", not item["wrong_sign"]))
     return result[:MAX_SENTENCES]
 
 
 def build_prompt(items: list[dict[str, Any]], facts: list[dict[str, Any]], verified: dict[str, Any], lang: str) -> str:
-    lines = [f"{i}. {item['text']}\n   unverified: {', '.join(item['red']) or '?'}" for i, item in enumerate(items, 1)]
+    lines = []
+    for i, item in enumerate(items, 1):
+        problems = [f"unverified: {', '.join(item['red'])}"] if item["red"] else []
+        if item.get("wrong_sign"):
+            problems.append(f"wrong sign: {', '.join(item['wrong_sign'])}")
+        lines.append(f"{i}. {item['text']}\n   {'; '.join(problems) or 'unverified: ?'}")
     return REPAIR_PROMPT.format(language=language_name(lang), facts=facts_block(facts),
                                 verified=json.dumps(verified, ensure_ascii=False, separators=(",", ":"), default=str),
                                 sentences="\n".join(lines))
 
 
 def repair_report(report: dict[str, Any], facts: list[dict[str, Any]], verified: dict[str, Any],
-                  checkers: tuple[NumberChecker, NumberChecker | None, NumberChecker], ask: Callable[[str], Any],
+                  checkers: Checkers, ask: Callable[[str], Any],
                   lang: str = "en") -> tuple[dict[str, Any], dict[str, Any]]:
     """(the report with the accepted fixes, a summary {tried, fixed, changes, seconds, error}).
 
@@ -132,7 +135,6 @@ def repair_report(report: dict[str, Any], facts: list[dict[str, Any]], verified:
         return report, summary
     repaired = json.loads(json.dumps(report))
     by_id = {f["id"]: f for f in facts}
-    checker, sourced, derived = checkers
     for fix in answer.get("fixes") or []:
         if not isinstance(fix, dict):
             continue
@@ -147,10 +149,9 @@ def repair_report(report: dict[str, Any], facts: list[dict[str, Any]], verified:
         if not text or unknown or len(text) > 600:
             continue
         original = items[index]["text"]
-        _, before = annotate(original, checker, sourced, derived)
-        _, after = annotate(text, checker, sourced, derived)
-        # fewer red figures, and the sentence still says something (not gutted to a few words)
-        if after["flag"] < before["flag"] and len(text) >= 0.4 * len(original):
+        after = verify_text(text, checkers).stats
+        # fewer red figures (wrong signs included), and the sentence still says something (not gutted to a few words)
+        if after["flag"] < items[index]["flags"] and len(text) >= 0.4 * len(original):
             _set(repaired, items[index]["path"], text)
             summary["fixed"] += 1
             summary["changes"].append({"before": original, "after": text})

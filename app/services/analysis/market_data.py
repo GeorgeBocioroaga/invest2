@@ -20,6 +20,7 @@ import yfinance as yf
 from app.services.analysis.analysts import build_analyst_view
 from app.services.analysis.capex_depreciation import capex_depreciation
 from app.services.analysis.financial_health import analyze_financial_health
+from app.services.analysis.owner_earnings import yearly_flows
 from app.services.analysis.holders import build_holders_view
 from app.services.analysis.insiders import parse_yahoo_transactions
 from app.services.analysis.quarters import FiscalQuarter, fiscal_quarter, fy_end_month_from_epoch, quarter_end_date
@@ -287,6 +288,9 @@ def fetch_market_data(symbol: str) -> dict[str, Any]:
     # capex vs. depreciation and the implied useful life (Burry's argument on the AI cloud providers)
     data["capex_depreciation"] = _guard("capex_depreciation", lambda: capex_depreciation(
         _safe("balance_sheet"), _safe("cashflow"), _safe("income_stmt"), cashflow, symbol), {"available": False})
+    # buybacks, stock compensation and the share count per year (owner_earnings: Burry's argument on Nvidia)
+    data["shareholder_flows"] = _guard("shareholder_flows", lambda: yearly_flows(
+        _safe("balance_sheet"), _safe("cashflow")), [])
     data["actuals"] = {
         "revenue": _statement_row(income, ("Total Revenue", "Operating Revenue"), fy_end_month),
         "gross_profit": _statement_row(income, ("Gross Profit",), fy_end_month),

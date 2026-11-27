@@ -325,6 +325,68 @@
     </div>
     {% endif %}
 
+    {# ── Owner earnings and buybacks (owner_earnings.py: Burry's argument on Nvidia's buybacks) ── #}
+    {% set oe = ((payload or {}).get("verified_data") or {}).get("owner_earnings") or {} %}
+    {% if oe.get("available") %}
+    {% set t = oe.total %}
+    <h3 class="an-h3" id="actionari">{{ _("Owner earnings and buybacks") }}</h3>
+    <div class="card an-table-card">
+      <p class="muted" style="margin-top:0;">{{ _("Michael Burry's argument (Nov. 2025): Nvidia spent $112.5 billion on buybacks since 2018 and its share count still rose, so the buybacks only offset the shares given to employees and the profit left for the shareholders is about half the reported one (Nvidia disputed the figure and the method). Here, the last fiscal years: how much of the buyback money only covered the employees' shares, and what the shares given to employees cost at market prices.") }}</p>
+      {% for f in oe.flags %}
+        <p class="note warn">{% if f == "buybacks_offset_dilution" %}{{ _("Half or more of the buyback money only offset the shares given to employees: it did not shrink the share count.") }}{% elif f == "share_count_rising" %}{{ _("The share count rises more than 1% a year: every shareholder owns a smaller part of the company.") }}{% elif f == "cost_above_expense" %}{{ _("At market prices the shares given to employees cost far more than the stock compensation expense in the income statement (the stock rose after the grants).") }}{% elif f == "sbc_heavy" %}{{ _("Stock compensation is a quarter or more of free cash flow.") }}{% endif %}</p>
+      {% endfor %}
+      <div class="an-kpis">
+        <div><span class="muted">{{ _("Buyback money that only offset employees' shares") }}</span>
+          <strong class="{{ 'neg' if (t.buyback_offset_pct or 0) >= 50 else '' }}">{{ '%.0f%%'|format(t.buyback_offset_pct) if t.buyback_offset_pct is not none else '—' }}</strong>
+          <span class="muted">{{ _("of %(usd)s spent", usd=fmt(t.buybacks_usd, 'usd')) if t.buybacks_usd else _("no buybacks") }}</span></div>
+        <div><span class="muted">{{ _("Share count") }}</span>
+          <strong class="{{ 'neg' if (t.shares_change_pct or 0) > 0 else 'pos' if (t.shares_change_pct or 0) < 0 else '' }}">{{ '%+.1f%%'|format(t.shares_change_pct) if t.shares_change_pct is not none else '—' }}</strong>
+          <span class="muted">{{ t["from"] }} → {{ t["to"] }}</span></div>
+        <div><span class="muted">{{ _("Employees' shares at market prices / SBC expense") }}</span>
+          <strong class="{{ 'neg' if (t.cost_to_sbc or 0) >= 1.5 else '' }}">{{ '%.1f×'|format(t.cost_to_sbc) if t.cost_to_sbc is not none else '—' }}</strong>
+          <span class="muted">{% if t.sbc_usd is not none %}{{ fmt(t.employee_shares_cost_usd, 'usd') }} {{ _("vs.") }} {{ fmt(t.sbc_usd, 'usd') }}{% else %}{{ _("the expense is not in the Yahoo data") }}{% endif %}</span></div>
+        {% if t.fcf_usd is not none %}
+        <div><span class="muted">{{ _("Free cash flow left for shareholders") }}</span>
+          <strong class="{{ 'neg' if (t.owner_fcf_market_pct_of_fcf or 100) < 60 else '' }}">{{ '%.0f%%'|format(t.owner_fcf_market_pct_of_fcf) if t.owner_fcf_market_pct_of_fcf is not none else '—' }}</strong>
+          <span class="muted">{{ _("after the employees' shares; after the expense only: %(pct)s", pct=('%.0f%%'|format(t.owner_fcf_pct_of_fcf)) if t.owner_fcf_pct_of_fcf is not none else '—') }}</span></div>
+        {% else %}
+        <div><span class="muted">{{ _("Free cash flow left for shareholders") }}</span><strong>—</strong>
+          <span class="muted">{{ _("not for banks and insurers: their cash flow is not a business measure") }}</span></div>
+        {% endif %}
+      </div>
+      <table class="table an-table">
+        <thead><tr><th>{{ _("Fiscal year") }}</th><th>{{ _("Free cash flow") }}</th><th>{{ _("Stock compensation (expense)") }}</th><th>{{ _("Buybacks") }}</th><th>{{ _("Tax paid for employees") }}</th><th>{{ _("Share count") }}</th><th>{{ _("Employees' shares at market prices") }}</th><th>{{ _("Buybacks that only offset them") }}</th><th>{{ _("FCF − expense") }}</th><th>{{ _("FCF − market cost") }}</th></tr></thead>
+        <tbody>
+          {% for y in oe.years %}
+          <tr><td style="white-space:nowrap;"><strong>{{ y.fiscal_year_end }}</strong>{% if y.share_data_suspect %} *{% endif %}</td>
+            <td>{{ fmt(y.fcf_usd, 'usd') }}</td>
+            <td>{{ fmt(y.sbc_usd, 'usd') }}{% if y.sbc_pct_fcf is not none %}<div class="muted">{{ _("%(pct)s of FCF", pct='%.0f%%'|format(y.sbc_pct_fcf)) }}</div>{% endif %}</td>
+            <td>{{ fmt(y.buybacks_usd, 'usd') if y.buybacks_usd else '—' }}</td>
+            <td>{{ fmt(y.tax_withholding_usd, 'usd') if y.tax_withholding_usd else '—' }}</td>
+            <td class="{{ 'neg' if (y.shares_change_pct or 0) > 0 else 'pos' if (y.shares_change_pct or 0) < 0 else '' }}">{{ '%+.2f%%'|format(y.shares_change_pct) if y.shares_change_pct is not none else '—' }}</td>
+            <td>{{ fmt(y.employee_shares_cost_usd, 'usd') }}</td>
+            <td>{{ '%.0f%%'|format(y.buyback_offset_pct) if y.buyback_offset_pct is not none else '—' }}</td>
+            <td>{{ fmt(y.owner_fcf_usd, 'usd') }}</td>
+            <td><strong>{{ fmt(y.owner_fcf_market_usd, 'usd') }}</strong></td></tr>
+          {% endfor %}
+          <tr><td><strong>{{ _("total") }}</strong></td>
+            <td>{{ fmt(t.fcf_usd, 'usd') }}</td><td>{{ fmt(t.sbc_usd, 'usd') }}</td>
+            <td>{{ fmt(t.buybacks_usd, 'usd') if t.buybacks_usd else '—' }}</td>
+            <td>{{ fmt(t.tax_withholding_usd, 'usd') if t.tax_withholding_usd else '—' }}</td>
+            <td>{{ '%+.2f%%'|format(t.shares_change_pct) if t.shares_change_pct is not none else '—' }}</td>
+            <td>{{ fmt(t.employee_shares_cost_usd, 'usd') }}</td>
+            <td>{{ '%.0f%%'|format(t.buyback_offset_pct) if t.buyback_offset_pct is not none else '—' }}</td>
+            <td>{{ fmt(t.owner_fcf_usd, 'usd') }}</td><td><strong>{{ fmt(t.owner_fcf_market_usd, 'usd') }}</strong></td></tr>
+        </tbody>
+      </table>
+      {% if oe.share_data_suspect %}<p class="muted">{{ _("* The share count rose more than 10% (or fell more than 40%) this year: an acquisition paid in shares, an offering or a split, not compensation. The year is left out of the cost and the totals.") }}</p>{% endif %}
+      {% if oe.yields and oe.yields.fcf_yield_pct is not none %}
+      <p class="muted">{{ _("At today's market value, the last fiscal year's free cash flow is a %(fcf)s yield; after the employees' shares at market prices, %(owner)s.", fcf='%.1f%%'|format(oe.yields.fcf_yield_pct), owner=('%.1f%%'|format(oe.yields.owner_fcf_market_yield_pct)) if oe.yields.owner_fcf_market_yield_pct is not none else '—') }}</p>
+      {% endif %}
+      <p class="muted">{{ _("Estimates, not reported figures. Market cost of the employees' shares = buybacks + tax paid for employees − cash received for new shares − the net shares retired × the year's average price (when the count rose, the extra shares add to it). Buybacks happen at prices other than the average, and shares from small acquisitions count as employees' shares. The tax the company pays when its employees' shares vest comes from the SEC annual reports%(known)s. Free cash flow is the reported one (cash from operations − capex); stock compensation is the income-statement expense, valued on the grant date.", known="" if oe.tax_withholding_known else _(" (not tagged by this company: missing here)")) }}</p>
+    </div>
+    {% endif %}
+
     <h3 class="an-h3" id="insideri">{{ _("Insider transactions (management, directors)") }}</h3>
     {% if insiders %}
     {% set s = insiders.summary %}{% set w90 = s.recent %}{% set w12 = s.year %}

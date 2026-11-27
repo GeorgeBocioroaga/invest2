@@ -323,6 +323,21 @@ Pentru cei cinci mari furnizori de cloud, scenariul realist dă ~68 de miliarde 
 închiriază și în 2026 (~3 $/oră), deci durata fizică depășește 2–3 ani; scade repede valoarea (chiriile −60–75% față
 de vârful din 2024). Nu pentru bănci și asigurători.
 
+**Profitul acționarilor și răscumpărările** (din 26.11, `owner_earnings.py`; secțiunea cu același nume, în DATE
+VERIFICATE și în riscurile profilurilor AI). Verifică al doilea argument al lui Burry (nov. 2025): Nvidia a cheltuit
+112,5 miliarde $ pe răscumpărări din 2018 și numărul de acțiuni tot a crescut, deci răscumpărările doar compensează
+acțiunile date angajaților. Pe ultimii 3 ani fiscali, din situațiile Yahoo (numărul de acțiuni ajustat la split-uri),
+istoricul de prețuri pe 5 ani și rapoartele anuale la SEC (taxele plătite de companie când se livrează acțiunile
+angajaților; Alphabet și Amazon nu le marchează — la Alphabet, Yahoo le dă ca încasări negative, folosite în locul
+lor): fluxul de numerar liber, compensarea în acțiuni (cheltuiala, la valoarea de la acordare), răscumpărările, taxele,
+variația numărului de acțiuni și o estimare a **costului de piață al acțiunilor angajaților** = răscumpărări + taxe −
+banii primiți pe acțiuni noi − acțiunile retrase net × prețul mediu al anului. De aici: cât din banii de răscumpărare
+doar au compensat acțiunile angajaților și două variante de profit al acționarilor (FCF − cheltuiala; FCF − costul de
+piață). Un an cu numărul de acțiuni în creștere cu peste 10% (achiziție plătită în acțiuni, emisiune) e lăsat în afara
+costului. Exemple (26.11): Microsoft 95% din răscumpărări doar au compensat (numărul de acțiuni stă pe loc); Nvidia
+44%, costul de piață de 3,6× cheltuiala, rămân 71% din FCF; Meta 60%, rămân 41%; Apple 16%, numărul de acțiuni −6,5%.
+Băncile: fără FCF, doar partea de răscumpărări.
+
 Punctele forte (3, cu dovadă) și zonele vulnerabile (3) vin din raportul de analist (mai jos). Apelul de cercetare cu
 Google Search completează doar ce nu oferă nicio librărie gratuită: consensul istoric, KPI-ul de sector și 3–5 puncte
 despre afacere (segmente, clienți, poziție competitivă). Știrile vin din RSS, ratingurile și țintele analiștilor din

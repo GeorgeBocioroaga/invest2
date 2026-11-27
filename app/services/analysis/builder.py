@@ -50,6 +50,7 @@ from app.services import lmstudio_control
 from app.services.local_llm import LocalLLMCancelled, loaded_model
 from app.services.analysis import progress as stages
 from app.services.analysis import research as research_mod
+from app.services.analysis.owner_earnings import owner_earnings
 from app.services.analysis.valuation_signals import earnings_reactions, implied_growth
 from app.services.analysis.pipeline import (  # noqa: F401 - re-exported (routes, runs, tests)
     MONTHS,
@@ -218,8 +219,9 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         news = fetch_news(symbol, profile.get("short_name") or profile.get("name"))
         peers = fetch_peers(market.get("industry_key"), symbol)
         price_history = fetch_price_history(symbol, "1y")  # pentru graficul „ținte vs. preț"
-        # 3 years, with SPY: the reaction to the last earnings reports (valuation_signals)
-        long_history, spy_history = fetch_price_history(symbol, "3y"), fetch_price_history("SPY", "3y")
+        # the reaction to the last earnings reports (valuation_signals, with SPY over 3 years) and the average
+        # price of each of the last 3 fiscal years (owner_earnings: the oldest one started up to 4 years ago)
+        long_history, spy_history = fetch_price_history(symbol, "5y"), fetch_price_history("SPY", "3y")
     except Exception as exc:
         progress.stage(stages.COLLECT, "failed", str(exc)[:200])
         raise
@@ -249,6 +251,11 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     verified["capex_depreciation"] = ({"available": False, "reason": "financial_sector"}
                                       if (market.get("financial_health") or {}).get("financial_sector")
                                       else market.get("capex_depreciation") or {"available": False})
+    # what is left for the shareholders after the shares given to employees (Burry's argument on Nvidia's buybacks)
+    verified["owner_earnings"] = owner_earnings(
+        market.get("shareholder_flows"), (sec.get("annual") or {}).get("sbc_tax_withholding"), long_history,
+        (market.get("profile") or {}).get("market_cap"),
+        financial_sector=bool((market.get("financial_health") or {}).get("financial_sector")))
     verified["implied_growth"] = implied_growth(verified.get("valuation_and_price") or {},
                                                 verified.get("profitability_and_health") or {},
                                                 market.get("financial_health"))

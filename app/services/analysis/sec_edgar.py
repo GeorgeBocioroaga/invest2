@@ -31,6 +31,12 @@ CONCEPTS: dict[str, list[str]] = {
     "eps_diluted": ["EarningsPerShareDiluted"],
 }
 _FLOW_DAYS = {3: (80, 100), 6: (170, 195), 9: (260, 285), 12: (350, 380)}
+# Whole fiscal years, keyed by the year-end date (owner_earnings.py): the tax a company pays for its employees when
+# their shares vest (net share settlement) — cash spent on employees' shares, outside both FCF and the buybacks.
+# Alphabet and Amazon do not tag it.
+ANNUAL_CONCEPTS: dict[str, list[str]] = {
+    "sbc_tax_withholding": ["PaymentsRelatedToTaxWithholdingForShareBasedCompensation"],
+}
 
 
 
@@ -89,6 +95,27 @@ def quarterly_flow(raw: list[dict[str, Any]], fy_end_month: int) -> dict[FiscalQ
                 end, total = periods[months]
                 derived[fiscal_quarter(end, fy_end_month)] = total - periods[months - 3][1]
     return {**derived, **direct}
+
+
+def extract_annual(facts: dict[str, Any], concepts: dict[str, list[str]] | None = None) -> dict[str, dict[str, float]]:
+    """12-month values per fiscal year-end date (ISO); the latest filing wins (restatements); the first concept of the
+    list that has a value for that year wins."""
+    result: dict[str, dict[str, float]] = {}
+    for metric, names in (concepts or ANNUAL_CONCEPTS).items():
+        merged: dict[str, float] = {}
+        for concept in names:
+            latest: dict[date, tuple[str, float]] = {}
+            for fact in _concept_facts(facts, concept, "USD"):
+                start, end = _parse_date(fact.get("start")), _parse_date(fact.get("end"))
+                if not start or not end or fact.get("val") is None or _months_for((end - start).days) != 12:
+                    continue
+                filed = str(fact.get("filed") or "")
+                if end not in latest or filed >= latest[end][0]:
+                    latest[end] = (filed, float(fact["val"]))
+            for end, (_filed, value) in latest.items():
+                merged.setdefault(end.isoformat(), value)
+        result[metric] = merged
+    return result
 
 
 def extract_quarterly(facts: dict[str, Any], fy_end_month: int) -> dict[str, dict[FiscalQuarter, float]]:
@@ -151,5 +178,6 @@ def fetch_sec_data(symbol: str, contact_email: str, fy_end_month: int) -> dict[s
         return {"error": f"SEC unavailable: {str(exc)[:150]}"}
     from app.services.analysis.earnings_release import latest_earnings_filing  # import local: evită ciclul
 
-    return {"cik": cik, "series": extract_quarterly(facts, fy_end_month), "filings": filings,
+    return {"cik": cik, "series": extract_quarterly(facts, fy_end_month), "annual": extract_annual(facts),
+            "filings": filings,
             "earnings_filing": latest_earnings_filing(submissions, cik)}

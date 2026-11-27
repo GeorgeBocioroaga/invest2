@@ -195,6 +195,7 @@ app/
                           web_research (cercetarea pe internet a modelului local),
                           valuation_signals (reacția la raportări, creșterea inclusă în preț — DCF invers),
                           capex_depreciation (investiții vs. amortizare, durata de viață implicită, scenariul pe 3 ani),
+                          owner_earnings (răscumpărări vs. acțiunile date angajaților, profitul rămas acționarilor),
                           credible_sources (lista surselor credibile în engleză: primare, presă, de sector, blocate),
                           runs + run_context + progress (generarea în fundal: coadă, etape, anulare, reluare),
                           diff (ce s-a schimbat față de raportul anterior), indicators (realizat vs. estimat),

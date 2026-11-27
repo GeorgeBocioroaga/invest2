@@ -43,16 +43,27 @@ def source_note(note: str | None) -> str:
     return _(note)
 
 
-def format_value(value: float | None, unit: str) -> str:
+# the money units ("usd", "usd_share") in the currency of the statements: a foreign issuer's euros or Taiwan
+# dollars are labelled as such, never shown as dollars (WP-07)
+CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "TWD": "NT$", "GBP": "£", "JPY": "¥", "CNY": "CN¥", "HKD": "HK$",
+                    "KRW": "₩", "CHF": "CHF ", "CAD": "C$", "ILS": "₪", "INR": "₹"}
+
+
+def money_prefix(currency: str | None) -> str:
+    code = str(currency or "USD").upper()
+    return CURRENCY_SYMBOLS.get(code, f"{code} ")
+
+
+def format_value(value: float | None, unit: str, currency: str | None = None) -> str:
     if not isinstance(value, (int, float)) or isinstance(value, bool):  # None / Jinja Undefined
         return "—"
     if unit == "pct":
         return f"{value:.1f}%"
     if unit == "usd_share":
-        return f"${value:,.2f}"
+        return f"{money_prefix(currency)}{value:,.2f}"
     sign = "-" if value < 0 else ""
     magnitude = abs(value)
-    prefix = "$" if unit == "usd" else ""
+    prefix = money_prefix(currency) if unit == "usd" else ""
     for threshold, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
         if magnitude >= threshold:
             return f"{sign}{prefix}{magnitude / threshold:.1f}{suffix}"
@@ -89,7 +100,7 @@ def surprise_stats(points: list[dict[str, Any]]) -> dict[str, Any]:
 
 def render_bar_chart(chart: dict[str, Any]) -> Markup:
     points: list[dict[str, Any]] = chart["points"]
-    unit = chart.get("unit", "number")
+    unit, currency = chart.get("unit", "number"), chart.get("currency")
     values = [v for p in points for v in (p.get("actual"), p.get("estimate")) if v is not None]
     if not values:
         return Markup(f'<div class="chart-empty">{escape(_("No data for this indicator."))}</div>')
@@ -110,7 +121,7 @@ def render_bar_chart(chart: dict[str, Any]) -> Markup:
         parts.append(f'<line x1="{LEFT}" y1="{ty:.1f}" x2="{WIDTH - RIGHT}" y2="{ty:.1f}" stroke="{COLOR_GRID}" '
                      f'stroke-width="1"{dash}/>')
         parts.append(f'<text x="{LEFT - 6}" y="{ty + 4:.1f}" text-anchor="end" font-size="10.5" '
-                     f'fill="{COLOR_AXIS_TEXT}">{escape(format_value(tick, unit))}</text>')
+                     f'fill="{COLOR_AXIS_TEXT}">{escape(format_value(tick, unit, currency))}</text>')
 
     group_w = plot_w / len(points)
     bar_w = min(22.0, group_w * 0.34)
@@ -138,12 +149,13 @@ def render_bar_chart(chart: dict[str, Any]) -> Markup:
             if p.get("estimate") is not None:
                 bars.append((center + 1, p["estimate"], est_fill, est_attrs))
         if p.get("actual") is not None:
-            tooltip.append(_("Actual %(value)s", value=format_value(p["actual"], unit)))
+            tooltip.append(_("Actual %(value)s", value=format_value(p["actual"], unit, currency)))
         if p.get("estimate") is not None:
             origin = source_name(source)
             if p.get("source_note"):
                 origin = f"{origin}, {source_note(p['source_note'])}"
-            tooltip.append(_("Estimate %(value)s (%(source)s)", value=format_value(p["estimate"], unit), source=origin))
+            tooltip.append(_("Estimate %(value)s (%(source)s)", value=format_value(p["estimate"], unit, currency),
+                             source=origin))
         if p.get("surprise_pct") is not None:
             tooltip.append(_("Surprise %(value)s", value=format_surprise(p["surprise_pct"], unit)))
 

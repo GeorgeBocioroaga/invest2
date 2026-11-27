@@ -64,6 +64,7 @@ from app.services.analysis.pipeline import (  # noqa: F401 - re-exported (routes
 )
 from app.services.analysis.progress import NULL as NO_PROGRESS, Cancelled, Progress
 from app.services.analysis.research import run_research, run_revenue_consensus
+from app.services.analysis.capex_depreciation import with_disclosed_life
 from app.services.analysis.sec_edgar import fetch_sec_data
 from app.services.analysis.sectors import resolve_playbook
 from app.services.analysis.verify import numbers_in_texts
@@ -88,6 +89,16 @@ _locks_guard = threading.Lock()
 
 
 from app.services.analysis.schema import PAYLOAD_VERSION  # noqa: E402
+
+
+def _disclosed_life(filing: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The server life read from a property and equipment note, with the form and date it comes from (a 10-Q takes
+    the lives of the latest 10-K: sec_filings_text)."""
+    lives = (filing or {}).get("useful_life") or {}
+    if not lives.get("server_life_years"):
+        return None
+    return {**lives, "form": lives.get("form") or filing.get("form"),
+            "filed": lives.get("filed") or filing.get("filed")}
 
 
 # ── Orchestration (the report itself: report_writer.write_report) ────────────
@@ -135,8 +146,10 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     # context a cererii, așa că limba e fixată aici în opțiuni
     options = replace(options, lang=i18n.normalize(options.lang) or i18n.get_lang())
     playbook, playbook_auto = resolve_playbook(symbol, profile, options.sector)
-    # comunicatul cu rezultatele (SEC 8-K): ghidaj și segmente din sursa primară, pentru ambii furnizori
+    # comunicatul cu rezultatele (SEC 8-K sau 6-K): ghidaj și segmente din sursa primară, pentru ambii furnizori;
+    # [S2] = textul ultimului 10-Q / 10-K / 20-F (MD&A, backlog, durata de viață a serverelor), WP-07
     release = fetch_earnings_release(sec.get("earnings_filing"), settings.SEC_CONTACT_EMAIL)
+    filing = sec.get("filing_text")
     # Construit ÎNAINTE de merge_research: conține doar yfinance + SEC, nimic de la Gemini
     verified = build_verified_data(symbol, market, indicators, peers)
     # calculated by the app from yfinance data: the reaction to past reports and the growth the price implies
@@ -144,7 +157,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     # banks and insurers: their property is not the business (as for the reverse DCF)
     verified["capex_depreciation"] = ({"available": False, "reason": "financial_sector"}
                                       if (market.get("financial_health") or {}).get("financial_sector")
-                                      else market.get("capex_depreciation") or {"available": False})
+                                      else with_disclosed_life(market.get("capex_depreciation") or {"available": False},
+                                                               _disclosed_life(filing), symbol))
     # what is left for the shareholders after the shares given to employees (Burry's argument on Nvidia's buybacks)
     verified["owner_earnings"] = owner_earnings(
         market.get("shareholder_flows"), (sec.get("annual") or {}).get("sbc_tax_withholding"), long_history,
@@ -192,7 +206,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
     elif not reuse:
         research_error = "GEMINI_API_KEY is not configured — no web estimates and no sector KPI."
         progress.stage(stages.RESEARCH, "skipped")
-    report_job = _spawn(write_report, symbol, profile, verified, news, settings, options, playbook, release, progress)
+    report_job = _spawn(write_report, symbol, profile, verified, news, settings, options, playbook, release, progress,
+                        filing=filing)
     if main_job is not None:
         try:
             research = _wait(main_job, progress)
@@ -233,7 +248,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         normalized_report = substitute_facts(normalized_report, facts, options.lang or "en", unknown_facts)
     web = report.get("web")
     # cifrele din textele surselor (comunicat, pagini, fragmente, titluri) → „din surse" la verificare
-    source_texts = ([release["text"]] if release else []) + ((web or {}).get("texts") or []) + \
+    source_texts = ([release["text"]] if release else []) + ([filing["text"]] if filing else []) + \
+        ((web or {}).get("texts") or []) + \
         [n.get("title") or "" for n in news]
     source_numbers = numbers_in_texts(source_texts)
     # ANL-20: one short call rewrites the sentences that still hold a red figure (kept only if they improve)
@@ -266,7 +282,10 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         "facts": facts,  # the figures calculated by the app, cited by the model as {F…}
         "report_unknown_facts": sorted(set(unknown_facts)),
         "sector_profile": {"key": playbook.key, "label": playbook.label, "auto": playbook_auto, "ai": playbook.ai},
-        "earnings_release": {k: release[k] for k in ("filed", "url", "title", "words")} if release else None,
+        "earnings_release": {k: release.get(k) for k in ("form", "filed", "url", "title", "words")}
+        if release else None,
+        # [S2] the 10-Q / 10-K / 20-F text given to the report (WP-07)
+        "sec_filing": {k: filing.get(k) for k in ("form", "filed", "period", "url", "words")} if filing else None,
         "web_research": _web_summary(web, report.get("web_error")),
         "source_numbers": source_numbers,
         "report_repair": repair_summary,

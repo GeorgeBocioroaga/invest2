@@ -49,6 +49,7 @@ class _Job:
     release: dict[str, Any] | None
     progress: Progress
     lang: str
+    filing: dict[str, Any] | None = None  # [S2] the 10-Q / 10-K / 20-F text (WP-07)
     problems: list[str] = field(default_factory=list)
     web: dict[str, Any] | None = None
     web_error: str | None = None
@@ -78,7 +79,8 @@ def _web_research(job: _Job, model: str) -> None:
         job.web = run_web_research(
             symbol=job.symbol,
             name=_short_company_name(job.profile.get("short_name") or job.profile.get("name")) or job.symbol,
-            playbook=job.playbook or DEFAULT_PLAYBOOK, release=job.release, base_url=settings.LOCAL_LLM_URL,
+            playbook=job.playbook or DEFAULT_PLAYBOOK, release=job.release, filing=job.filing,
+            base_url=settings.LOCAL_LLM_URL,
             model=model, company_domain=domain_of(job.profile.get("website") or ""),
             reasoning=settings.LOCAL_LLM_RESEARCH_REASONING, max_calls=settings.LOCAL_LLM_WEB_MAX_CALLS,
             timeout=settings.LOCAL_LLM_TIMEOUT, lang=job.lang, reader=_page_reader(settings),
@@ -108,7 +110,7 @@ def _write_local(job: _Job, mode: str) -> dict[str, Any] | None:
     try:
         result = run_report_local(job.symbol, job.profile, job.verified, job.news, settings.LOCAL_LLM_URL, model,
                                   settings.LOCAL_LLM_REASONING, settings.LOCAL_LLM_TIMEOUT, playbook=job.playbook,
-                                  release=job.release, web=job.web, lang=job.lang,
+                                  release=job.release, web=job.web, lang=job.lang, filing=job.filing,
                                   sectioned=settings.LOCAL_LLM_SECTIONED, progress=progress,
                                   **_stream_options(settings, progress, stages.REPORT))
     except (Cancelled, LocalLLMCancelled) as exc:
@@ -134,7 +136,7 @@ def _write_gemini(job: _Job, mode: str) -> dict[str, Any] | None:
     try:
         try:
             raw = run_report(job.symbol, job.profile, job.verified, provider.api_key, provider.model_id,
-                             playbook=job.playbook, release=job.release, lang=job.lang)
+                             playbook=job.playbook, release=job.release, lang=job.lang, filing=job.filing)
         except GeminiQuotaError as exc:
             if "counted by the app" in str(exc):
                 raise
@@ -143,7 +145,7 @@ def _write_gemini(job: _Job, mode: str) -> dict[str, Any] | None:
                         extra={"symbol": job.symbol, "model": provider.model_id, "error": str(exc)[:160]})
             raw = run_report_gemini_direct(job.symbol, job.profile, job.verified, job.news, provider.api_key,
                                            provider.model_id, playbook=job.playbook, release=job.release,
-                                           lang=job.lang)
+                                           lang=job.lang, filing=job.filing)
     except Exception as exc:
         job.problems.append(str(exc)[:300])
         return None
@@ -160,7 +162,8 @@ WRITERS: dict[str, Callable[[_Job, str], dict[str, Any] | None]] = {"local": _wr
 
 def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any], news: list[dict[str, Any]],
                  settings: Settings, options: ReportOptions | None = None, playbook: Playbook | None = None,
-                 release: dict[str, Any] | None = None, progress: Progress | None = None) -> dict[str, Any]:
+                 release: dict[str, Any] | None = None, progress: Progress | None = None,
+                 filing: dict[str, Any] | None = None) -> dict[str, Any]:
     """The analyst report from the first provider of the chain that can write it; ReportError (with the web research
     that survived) when none could. With a background run (`progress`) each step has its time budget, can be
     cancelled, and a finished step (web research, report, sectioned passes) is reused when the run is resumed."""
@@ -172,7 +175,7 @@ def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any],
     if isinstance(saved_report, dict) and saved_report.get("data"):
         progress.stage(stages.REPORT, "reused")
         return saved_report
-    job = _Job(symbol, profile, verified, news, settings, options, playbook, release, progress, lang)
+    job = _Job(symbol, profile, verified, news, settings, options, playbook, release, progress, lang, filing)
     for name in CHAINS.get(mode, ()):
         progress.check()
         result = WRITERS[name](job, mode)

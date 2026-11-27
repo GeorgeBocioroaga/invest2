@@ -484,7 +484,28 @@ peste mediană = mai scump), pentru că modelele greșesc uneori comparațiile (
 
 Pe lângă date, raportul primește **comunicatul de rezultate al companiei** (`earnings_release.py`: ultimul 8-K cu
 item 2.02 din SEC, exhibit 99.1, doar textul narativ — rezultate, ghidaj, segmente — fără tabele și fără secțiunile
-de formă; citat ca [S1]). Emitenții străini (6-K: TSMC, ASML, ARM) nu au acest comunicat.
+de formă; citat ca [S1]). Emitenții străini (TSMC, ASML, ARM, Nebius) nu au item 2.02: aplicația ia atunci 6-K-urile din
+ultimele 150 de zile (întâi cele descrise ca rezultate, apoi cele mai noi; venitul lunar, dividendele, consiliul,
+adunările se sar după numele fișierului) și primul al cărui exhibit 99 (sau document principal) e un comunicat de
+rezultate: titlul anunță rezultatele trimestrului („TSMC Reports Third Quarter EPS…") sau textul are cel puțin 4
+semnale (profit net, EPS, marjă, venituri, trimestru, ghidaj).
+
+**Textul ultimului raport periodic** (`sec_filings_text.py`, sursa [S2]): din ultimul 10-Q / 10-K / 20-F, fără model,
+cel mult 900 de cuvinte:
+- din MD&A (10-Q Item 2, 10-K Item 7, 20-F Item 5): frazele cu o cifră care explică veniturile și segmentele
+  („Intelligent Cloud revenue increased $21.4 billion or 20%, driven by Azure"), apoi lichiditatea și capex;
+- RPO / backlog („remaining performance obligations … $683 billion");
+- durata de viață declarată pentru servere, echipamente de calcul și rețea (nota despre imobilizări: „5 to 6 years",
+  „six years"); o schimbare declarată („from six years to five years") e politica nouă, iar dintre mai multe schimbări
+  câștigă cea cu anul cel mai recent. Un 10-Q fără notă ia duratele din ultimul 10-K / 20-F, cu sursa scrisă.
+Extrasul se păstrează pe disc pentru totdeauna (`data/cache/sec/filings_text/<accession>.json`). Cifrele lui sunt
+„din surse" (albastre) la verificare. Durata serverelor completează tabelul verificat manual (`SERVER_LIFE`): pentru o
+companie din tabel câștigă tabelul, iar o durată diferită în raport e semnalată; pentru celelalte, scenariul Burry
+folosește durata declarată în locul celor 6 ani obișnuiți.
+
+**Moneda.** Seriile XBRL se citesc din `us-gaap` sau, la emitenții străini, din `ifrs-full`, numai în moneda faptelor
+celor mai recente (ASML raportează în EUR, TSMC în TWD). O serie SEC într-o altă monedă decât situațiile din Yahoo
+Finance nu intră în grafice (pagina spune de ce), iar graficele își arată moneda (`€7.5B`, `NT$17.44`).
 
 **Cifrele calculate de aplicație** (`facts.py`, ANL-18): din datele verificate aplicația calculează până la 45 de
 cifre derivate și le dă un ID — F1 = +20,0% potențialul până la ținta medie, distanța față de maximul și minimul pe
@@ -502,7 +523,21 @@ surse vs. date sunt listate explicit.
 
 Structura: verdict (evaluare / momentum / încredere în date), rezumat, indicatori fundamentali (cu „dovadă" = câmpul
 din date), **analiză de sector** (câte un punct pentru fiecare temă a profilului), catalizatori recenți, 3 puncte
-forte, 3 riscuri cu semnalul timpuriu, „de urmărit" (indicator + prag + când).
+forte, 3 riscuri cu semnalul timpuriu, „de urmărit" (indicator + prag + când și un predicat structurat: metrica din
+lista de 19, operatorul `<`, `<=`, `>`, `>=`, valoarea, unitatea, perioada — verificat automat la raportul următor).
+
+**Verificarea cifrelor (v2).** Fiecare cifră din raport e comparată cu datele verificate după tipul ei, luat din numele
+cheii: procent (`_pct`), fracție (`_share`, `_fraction` — singurele înmulțite cu 100), dolari (`_usd`), multiplu.
+Semnul contează: „−5%" scris pentru o valoare de +5% e roșu, cu explicația „semn greșit"; parantezele singure nu fac
+o cifră negativă, iar „sub / peste media sectorului" și „de la 17,5%" nu schimbă semnul. Numerele mici (sub 32) se
+verifică doar lângă o etichetă financiară (P/E, marjă, EPS…). Ordinea: verde (date verificate), verde punctat
+(calculabil din două valori verificate), albastru (din textul surselor), roșu. O cifră găsită doar la competitori
+spune asta în explicație. **Poarta eliminatorie** pentru setul de referință: ≤ 10% cifre roșii, nicio roșie în
+verdict, nicio eroare de semn, niciun `{F…}` necunoscut și o constatare pentru fiecare temă de sector
+(`python -m app.cli quality --strict`).
+
+**Analizele vechi** se afișează la fel: la citire, `schema.upgrade_payload` aduce payload-urile v1 și v2 (chei
+românești) la forma v3, fără să modifice rândul din bază.
 
 ### Profiluri de sector
 
@@ -580,7 +615,13 @@ Raportul poate fi scris de un model care rulează pe PC, prin serverul LM Studio
 dacă modelul local caută pe internet și profilul de sector. Alegerea rămâne memorată în browser; implicit se folosesc
 setările din `.env`. API: `POST /api/analiza/<TICKER>?force=true&provider=local&web=1&sector=ai_chips`.
 
-Diferențe față de Gemini: modelul local primește comunicatul SEC [S1] și știrile RSS (cel mult 10, numerotate [n]; aceeași poveste de la mai multe publicații apare o singură dată);
+**Trei pase** (`LOCAL_LLM_SECTIONED=1`, implicit): fundamente și discrepanțe → sector, catalizatori, puncte forte,
+riscuri, surse → verdict, rezumat, de urmărit. Fiecare pasă continuă aceeași conversație, cu începutul identic octet
+cu octet (datele, sursele, regulile), deci LM Studio refolosește cache-ul KV și nu recitește promptul; fiecare pasă
+terminată se salvează, iar o reluare sare peste ea. Dacă bugetul de timp se termină în pasa 2 sau 3, raportul se
+păstrează ca parțial.
+
+Diferențe față de Gemini: modelul local primește comunicatul SEC [S1], textul raportului periodic [S2] și știrile RSS (cel mult 10, numerotate [n]; aceeași poveste de la mai multe publicații apare o singură dată);
 schimbările de rating vin din „tinte_pret_analisti". Schema JSON (cu exact 3 puncte forte, 3 riscuri și temele
 profilului) e impusă la generare prin `response_format`, deci nu mai e nevoie de restructurare. Cercetarea de
 estimări (consens istoric, KPI sector pentru grafice) rămâne la Gemini și se refolosește 30 de zile.

@@ -72,7 +72,10 @@ progres pe etape, anulare și reluare; rezultatul se păstrează 24h (`ANALYSIS_
   discrepanțe. Modelul (local sau Gemini) primește un bloc **DATE VERIFICATE** (yfinance + SEC: evaluare, marje, datorii,
   istoric surprize, estimări, **revizii ale estimărilor**, ținte analiști și **competitorii din aceeași industrie
   cu mediana lor**) și caută pe web doar informații calitative. Fiecare cifră din raport e **verificată automat**
-  față de aceste date: verde = există în date, roșu = nu (web sau calcul nearătat).
+  față de aceste date, după tip și semn: verde = există în date, albastru = în textul surselor, roșu = nu (web,
+  calcul nearătat sau semn greșit). Sursele primare SEC: **[S1]** comunicatul de rezultate (8-K sau, la emitenții
+  străini precum TSMC, ASML, ARM, Nebius, 6-K) și **[S2]** extrasul din ultimul 10-Q / 10-K / 20-F (MD&A, RPO /
+  backlog, durata de viață a serverelor). Seriile SEC în EUR / TWD nu se amestecă cu cele în dolari.
 - **Estimări viitoare**: EPS și venituri de consens pentru trimestrul curent, următorul și anii fiscali curent/următor,
   cu interval min–max, **revizii** față de acum 30 / 90 de zile (↑/↓), **dispersia** estimărilor și creșterea vs. S&P 500.
 - **Price target-uri ale analiștilor**: consensul (min / medie / mediană / max vs. preț), graficul **ținte vs. preț pe
@@ -122,7 +125,9 @@ Fără `GEMINI_API_KEY` pagina merge cu datele structurate.
 
 **Raport scris local (LM Studio)**: cu `REPORT_PROVIDER=auto` (implicit), dacă serverul LM Studio e pornit și are un
 model încărcat, raportul e scris pe PC, fără tokeni Gemini; altfel (sau dacă modelul local eșuează) îl scrie Gemini.
-Modelul local primește aceleași date verificate, comunicatul de rezultate din SEC (8-K) și știrile RSS, iar implicit
+Modelul local primește aceleași date verificate, comunicatul de rezultate din SEC [S1], extrasul raportului periodic
+[S2] și știrile RSS, scrie raportul în 3 pase care refolosesc același început de conversație (`LOCAL_LLM_SECTIONED`;
+fiecare pasă e un punct de reluare), iar implicit
 **caută singur pe internet** înainte (căutare web și de știri + citirea paginilor, fără cheie API; `LOCAL_LLM_WEB`).
 Implicit „gândește" înainte (`LOCAL_LLM_REASONING=medium`): pe AVGO, cu Qwen3.8-27B pe o placă de 16 GB, raportul a
 durat 20–31 min și a avut 46–50 de cifre verificate (fără gândire: ~6 min, 24); căutarea pe internet adaugă 5–15 min.
@@ -171,7 +176,7 @@ python -m pytest -q
 ```
 
 Testele nu fac apeluri de rețea (yfinance, Reddit, SEC și Gemini sunt înlocuite cu fake-uri) și nu pornesc LM Studio.
-Sunt 484 și trec toate înainte de fiecare commit.
+Sunt 689 și trec toate înainte de fiecare commit.
 
 ## Structură
 
@@ -217,13 +222,18 @@ app/
     movers.py             schimbările de scor pe 24 h (doar față de o captură de cel mult 3 ferestre)
     gemini_summarizer.py
     local_llm.py          model local prin LM Studio (API compatibil OpenAI): chat, unelte, JSON impus
+    llm_provider.py       protocolul LLMProvider: LocalOpenAIProvider și GeminiProvider (cheia și modelul din setări)
     web_search.py         căutare web / știri fără cheie (ddgs) + citirea paginilor (trafilatura)
     analysis/             /analiza: quarters, market_data (yfinance), sec_edgar, news,
                           research (Gemini + Google Search), report (date verificate + raport),
-                          verify (verificarea cifrelor), analysts (price target-uri), financial_health (bilanț + scoruri),
+                          verify + verify_numbers (verificarea cifrelor, cu tip și semn), analysts (price target-uri), financial_health (bilanț + scoruri),
                           insiders + form4 (SEC Form 4), holders (deținători 13F), builder (asamblare + cache),
                           pipeline (opțiunile generării, fire de execuție, contextul cercetării),
-                          sectors (profiluri de sector), earnings_release (comunicatul 8-K),
+                          sectors (profiluri de sector), earnings_release (comunicatul 8-K / 6-K, [S1]),
+                          sec_filings_text (extrasul [S2] din 10-Q / 10-K / 20-F), primary_sources (id-urile S1 / S2),
+                          schema (payload v3 și adaptorul pentru analizele vechi),
+                          report_writer (lanțul de furnizori), report_sectioned (raportul local în 3 pase),
+                          report_prompts (prompturi și scheme), watch (predicatele „de urmărit"),
                           web_research (cercetarea pe internet a modelului local),
                           valuation_signals (reacția la raportări, creșterea inclusă în preț — DCF invers),
                           capex_depreciation (investiții vs. amortizare, durata de viață implicită, scenariul pe 3 ani),
@@ -233,8 +243,8 @@ app/
                           diff (ce s-a schimbat față de raportul anterior), indicators (realizat vs. estimat),
                           store (cache, raportul anterior), verified_data (blocul DATE VERIFICATE),
                           report_normalize (normalizarea răspunsului modelului),
-                          quality (cifre verzi / albastre / roșii pe setul de referință),
-                          facts (cifrele calculate de aplicație, citate de model ca {F…}),
+                          quality (cifre verzi / albastre / roșii pe setul de referință, poarta eliminatorie),
+                          facts + facts_extra (registrul de cifre calculate de aplicație, citate ca {F…}),
                           repair (rescrierea frazelor cu cifre roșii), page_excerpt (paragrafele relevante),
                           health_scores (Piotroski, Altman, Beneish)
   tasks/jobs.py           registrul joburilor (lock + ultima rulare)

@@ -106,7 +106,8 @@ def test_write_report_falls_back_to_direct_gemini_when_search_grounding_hits_429
 
     seen = {}
 
-    def fake_direct(symbol, profile, verified, news, api_key, model, playbook=None, release=None, lang="en"):
+    def fake_direct(symbol, profile, verified, news, api_key, model, playbook=None, release=None, lang="en",
+                    filing=None):
         seen.update(symbol=symbol, model=model, news=news)
         return {"data": REPORT_JSON, "sources": [{"title": "[1] Reuters", "uri": "https://r/1"}], "grounded": False}
 

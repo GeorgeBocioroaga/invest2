@@ -280,5 +280,8 @@
   "over 10% red": "peste 10% roșu",
   "unknown {F…} id": "id {F…} necunoscut",
   "sector theme without a finding": "temă de sector fără constatare",
-  "Dealbreaker gate: at most 10% red, no red figure in the verdict, no wrong sign, no unknown {F…} id, a finding for every sector theme.": "Pragul eliminatoriu: cel mult 10% roșu, nicio cifră roșie în verdict, niciun semn greșit, niciun id {F…} necunoscut, o constatare pentru fiecare temă de sector."
+  "Dealbreaker gate: at most 10% red, no red figure in the verdict, no wrong sign, no unknown {F…} id, a finding for every sector theme.": "Pragul eliminatoriu: cel mult 10% roșu, nicio cifră roșie în verdict, niciun semn greșit, niciun id {F…} necunoscut, o constatare pentru fiecare temă de sector.",
+  "The SEC figures of this company are in %(sec)s and the charts in %(currency)s: they were left out rather than mixed (the charts use the Yahoo Finance statements).": "Cifrele SEC ale acestei companii sunt în %(sec)s, iar graficele în %(currency)s: au fost lăsate deoparte, nu amestecate (graficele folosesc situațiile financiare din Yahoo Finance).",
+  "Server life in the newest filing (%(source)s, property and equipment note): %(years)s years.": "Durata de viață a serverelor în cel mai recent raport (%(source)s, nota despre imobilizările corporale): %(years)s ani.",
+  "The newest filing that discloses it (%(source)s) gives a server life of %(years)s years, unlike the table checked by hand: see its property and equipment note.": "Cel mai recent raport la SEC care o precizează (%(source)s) indică o durată de viață a serverelor de %(years)s ani, diferită de tabelul verificat manual: vezi nota lui despre imobilizările corporale."
 }

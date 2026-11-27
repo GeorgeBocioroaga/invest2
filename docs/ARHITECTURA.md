@@ -1,5 +1,10 @@
 # Invest2: arhitectura
 
+> **Versiunea 6, sprintul 2** (2026-11-27, `docs/OPUS_5_5_IMPLEMENTATION_PLAN.md`, WP-04–07): payload canonic în
+> engleză (v3) cu un singur adaptor pentru analizele vechi, registrul de cifre v2 și verificatorul cu semn și tipuri,
+> poarta eliminatorie de calitate, `LLMProvider`, raportul local în 3 pase cu prefix comun, predicate pentru „de
+> urmărit", emitenții străini (6-K, `ifrs-full`, moneda marcată) și textul 10-Q / 10-K / 20-F ca sursa [S2]. Marcate
+> *(v6)* mai jos.
 > **Versiunea 5, sprintul 1** (2026-11-27, `docs/OPUS_5_5_IMPLEMENTATION_PLAN.md`, WP-01–03): SQLite cu chei externe și
 > lock-uri atomice, păstrarea datelor, cache SEC pe disc, protecția la cereri de pe alte site-uri și la redirecturi spre
 > rețeaua locală, interfața fără CDN, procesarea incrementală, backtestul din `daily_prices` cu zile de tranzacționare
@@ -122,12 +127,12 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 | Etapă | Module | Durată tipică | Dacă eșuează |
 |---|---|---|---|
 | 1. Date de piață și SEC, una după alta (Form 4 în paralel) | `market_data` (inclusiv competitorii, `capex_depreciation` și liniile pentru `owner_earnings`), `sec_edgar` (inclusiv valorile anuale), `news` (filtrate de `credible_sources`), `insiders`, `holders`, `analysts`, `financial_health`; prețurile pe 5 ani | 10–30 s | Secțiunea lipsește și pagina spune de ce. Fără date de piață (`fetch_market_data`), analiza se oprește. |
-| 2. Indicatori, profil de sector, comunicatul 8-K | `builder.assemble_indicators`, `sectors.resolve_playbook`, `earnings_release` | câteva secunde | Se folosește profilul „general”; raportul nu are sursa [S1]. |
+| 2. Indicatori, profil de sector, comunicatul 8-K (*(v6)* sau 6-K) și textul ultimului 10-Q / 10-K / 20-F *(v6)* | `builder.assemble_indicators` (seriile SEC doar în moneda situațiilor yfinance), `sectors.resolve_playbook`, `earnings_release`, `sec_filings_text` | câteva secunde; textul raportului periodic se descarcă o singură dată (cache pe disc pentru totdeauna) | Se folosește profilul „general”; raportul nu are sursa [S1] / [S2]. |
 | 3. Date verificate (doar yfinance + SEC) și calculele aplicației | `verified_data.build_verified_data`; `valuation_signals` (reacțiile la raportări, DCF invers), `capex_depreciation`, `owner_earnings` | instant | Un calcul fără date apare ca indisponibil, cu motivul. |
 | 4a. Cercetarea Gemini: estimări istorice, KPI de sector, profil | `research` | ~1 min; refolosită ≤ 30 de zile | Graficele rămân fără consens istoric. |
 | 4b. Cercetare web locală (opțională), în paralel cu 4a | `web_research`, `web_search`, `local_llm`; rezultatele trec prin `credible_sources` | 5–15 min, plus gândirea | Raportul se scrie fără ea; motivul se salvează. |
-| 4c. Raport, după 4b | `report.run_report_local` sau `report.run_report` (Gemini) | <ul><li>local: 6–60+ min;</li><li>Gemini: ~1 min.</li></ul> | <ul><li>Pe `auto`: dacă localul eșuează, scrie Gemini.</li><li>Eroarea se salvează.</li><li>Pagina arată raportul anterior (≤ 30 de zile).</li></ul> |
-| 5. Normalizare | `report.normalize_report` | instant | Nu e cazul. Pasul face trei lucruri: <ul><li>cheile englezești → chei interne;</li><li>calificativele → forma canonică;</li><li>elimină marcajele `[cite: …]`.</li></ul> |
+| 4c. Raport, după 4b | `report_writer.write_report` → `report.run_report_local` (*(v6)* 3 pase, `report_sectioned`) sau `report.run_report` (Gemini), prin `llm_provider` | <ul><li>local: 6–60+ min;</li><li>Gemini: ~1 min.</li></ul> | <ul><li>Pe `auto`: dacă localul eșuează, scrie Gemini.</li><li>Eroarea se salvează.</li><li>Pagina arată raportul anterior (≤ 30 de zile).</li></ul> |
+| 5. Normalizare, cifre, reparare | `report.normalize_report`, `facts.substitute_facts`, `repair.run_repair` | instant (repararea: un apel scurt) | Nu e cazul. Normalizarea: <ul><li>*(v6)* cheile rămân în engleză (payload v3; aliasurile românești sunt doar la intrare);</li><li>calificativele → forma canonică;</li><li>elimină marcajele `[cite: …]`.</li></ul> |
 | 6. Salvare | `builder._save_with_retry` → `company_analyses` | instant | Se reîncearcă de 3 ori. |
 | La afișare | `routes/analysis._report_view`, `verify.annotate` | < 1 s | Nu e cazul. Cifrele se colorează verde / albastru / roșu. |
 
@@ -194,12 +199,13 @@ Fiecare generare salvează un rând nou și nu modifică rândurile vechi. Avant
 | raport | `report` (normalizat), `report_raw`, `report_error`, `report_sources`, `report_provider`, `report_model`, `report_options`, `report_lang`, `sector_profile`, `earnings_release`, `web_research`, `source_numbers` |
 | cercetare | `research_raw`, `research_sources`, `research_queries`, `research_at`, `research_reused_from`, `research_error` |
 
-**Probleme**
-- **Payload-ul are versiune abia de la 22.11** (`payload_version: 2`; cele vechi n-au câmpul). Formatul vechi se
-  recunoaște după chei, prin aliasuri în `normalize_report`.
-- **Două vocabulare.** Modelul răspunde cu chei în engleză (`summary`, `catalysts`, `strengths`), dar intern ele devin chei
-  românești (`rezumat`, `catalizatori`, `puncte_forte`, `dovada`). Fiecare câmp nou trebuie mapat de două ori.
-  Vezi T4.
+*(v6)* **Payload v3, canonic în engleză** (`analysis/schema.py`, WP-04). Raportul, datele verificate și notele
+cercetării web au aceleași chei englezești peste tot (`summary`, `catalysts`, `strengths`, `evidence`, `reason`).
+Analizele salvate înainte (v1: raport și date verificate cu chei românești; v2: raport și note românești) se citesc
+printr-un singur adaptor, `store.load_payload` → `schema.upgrade_payload`: pur (nu modifică rândul din bază) și
+idempotent. Rândurile vechi din `company_analyses` nu se rescriu. Câmpuri noi: `report_passes` (pasele raportului
+local), `sec_filing` ([S2]), `earnings_release.form` (8-K / 6-K); `indicators.currency` și
+`indicators.sec_currency_skipped`. T4 (cele două vocabulare) e închis.
 
 ## 6. Aspecte transversale
 
@@ -221,6 +227,7 @@ Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
 | Analiza | `company_analyses` | 24h (`ANALYSIS_CACHE_HOURS`) |
 | Cercetarea Gemini | payload-ul anterior | până la următorul trimestru raportat, cel mult 30 de zile |
 | Form 4 de la SEC | memorie + disc (`data/cache/sec/form4`, v5) | pentru totdeauna (un formular depus nu se schimbă) |
+| Extrasul [S2] dintr-un 10-Q / 10-K / 20-F (v6) | disc (`data/cache/sec/filings_text/<accession>.json`) | pentru totdeauna (un raport depus nu se schimbă) |
 | Lista companiilor / indexul de filing-uri / XBRL de la SEC (v5) | disc (`data/cache/sec`) | 7 zile / 6 h (analiza: 15 min) / 24 h sau până la un 10-Q / 10-K nou |
 | Starea LM Studio (`lms ps`, portul) (v5) | memorie | 10 s; 30 s cu serverul oprit; anulată la orice schimbare făcută de aplicație |
 | Traduceri | memorie (`lru_cache`) | până la repornire |
@@ -252,6 +259,40 @@ Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
 
 *(v2)* Direcția este „codul calculează, modelul scrie”: cifrele derivate primesc ID-uri calculate de aplicație, iar verificatorul
 tolerează rotunjirile și unitățile (ANL-18, ANL-19, T14). Lucrările din 2026 citate în cercetare ajung la aceeași regulă.
+
+*(v6)* **Furnizorii și raportul local (WP-06).** `services/llm_provider.py` definește protocolul `LLMProvider`
+(`chat_json`, `is_available`) cu două implementări: `LocalOpenAIProvider` (LM Studio / Ollama / llama-server, schema
+impusă prin `response_format`) și `GeminiProvider` (cheia și modelul aleși în `/settings`, părțile „thought” sărite,
+schema convertită pentru Gemini). Raportul local se scrie implicit în 3 pase (`LOCAL_LLM_SECTIONED`,
+`report_sectioned.py`): fundamente → sector, catalizatori, puncte forte, riscuri, surse → verdict, rezumat, de urmărit.
+Pasele continuă aceeași conversație, cu prefixul identic octet cu octet (datele, sursele, regulile), deci serverul
+refolosește cache-ul KV; fiecare pasă e un punct de reluare în `analysis_run_stages`, iar bugetul de timp terminat în
+pasa 2 sau 3 lasă un raport parțial marcat. Cercetarea web locală compactează paginile citite în turele anterioare
+(antetul și primele fraze cu cifre, ~600 de caractere); un PDF se citește cu `pypdf` dacă e instalat.
+
+*(v6)* **Verificarea cifrelor v2 (WP-05).** `verify.py` + `verify_numbers.py`: fiecare cifră are un tip luat din numele
+cheii (procent, fracție, dolari, multiplu) și un semn. Doar fracțiile (`_share`, `_fraction`) se înmulțesc cu 100;
+un „−5%” scris pentru o valoare verificată de +5% e o eroare de semn (roșu, numărat separat); numerele mici (< 32) se
+verifică doar lângă o etichetă financiară; o cifră găsită doar la competitori e marcată ca atare. Registrul de cifre
+(`facts.py` + `facts_extra.py`, până la 120 de ID-uri pe categorii) adaugă CAGR pe 3 ani, EV/FCF, regula lui 40,
+randamentul profitului, scorurile de bilanț, reacțiile la raportări, DCF invers, scenariile Burry și profitul
+acționarilor. Repararea (`repair.py`) primește frazele roșii structurat. **Poarta eliminatorie** (`quality.py`):
+≤ 10% roșu, nicio cifră roșie în verdict, nicio eroare de semn, niciun `{F…}` necunoscut, o constatare pentru fiecare
+temă de sector; `python -m app.cli quality --strict` iese cu cod 1 când un ticker pică.
+
+*(v6)* **De urmărit (WP-06).** Fiecare punct are un predicat structurat (`metric_key` dintr-o listă de 19 metrici,
+operator, valoare, unitate, perioadă), verificat determinist la raportul următor (`watch.check_predicate`); textul
+liber rămâne doar ca rezervă pentru rapoartele vechi.
+
+*(v6)* **Surse primare SEC și emitenți străini (WP-07).** [S1] = comunicatul de rezultate: 8-K cu item 2.02 sau, la
+emitenții străini, un 6-K recent al cărui exhibit 99 (sau document principal) e un comunicat de rezultate (titlul
+anunță rezultatele trimestrului sau textul are cel puțin 4 semnale), cu 6-K-urile de rutină sărite după numele
+fișierului. [S2] = `sec_filings_text.py`: din ultimul 10-Q / 10-K / 20-F, determinist, ≤ 900 de cuvinte: frazele
+MD&A despre venituri și segmente, lichiditate și capex, RPO / backlog și duratele de viață declarate pentru servere
+(la un 10-Q fără notă, din ultimul raport anual). Cifrele lui [S2] intră în `source_numbers`; durata serverelor
+completează tabelul verificat manual din `capex_depreciation` (`with_disclosed_life`). XBRL: `sec_edgar` citește și
+taxonomia `ifrs-full`, iar seriile poartă taxonomia și moneda; o serie în EUR / TWD nu se amestecă niciodată cu cifre
+în dolari, iar graficele își afișează moneda (`€`, `NT$`).
 
 **Unelte și injecții de prompt.** Uneltele modelului local doar citesc: `search_web`, `search_news`, `read_page`.
 O pagină cu instrucțiuni ascunse poate cel mult să strice textul raportului, iar verificarea cifrelor prinde o parte din asta.
@@ -291,7 +332,7 @@ ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de
 
 ### 6.7 Teste
 
-484 de teste, toate fără rețea (coada de rulări rulează sincron în teste; *(v5)* cache-ul SEC al fiecărui test stă într-un
+689 de teste *(v6)*, toate fără rețea (coada de rulări rulează sincron în teste; *(v5)* cache-ul SEC al fiecărui test stă într-un
 dosar temporar, iar `db_session` are aceleași pragma ca aplicația, deci și cheile externe):
 - yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
 - `conftest.py` oprește cercetarea web, detectarea modelului local și comanda `lms`, iar adresa LM Studio din teste
@@ -336,7 +377,7 @@ Rulare: `python -m pytest -q`.
 | T1 | Generarea unei analize rulează în firul cererii HTTP: fără progres, fără anulare, pierdută la repornire | ANL-13, Q-06, OPS-06 | ✅ Job de analiză pe server, cu starea și rezultatul fiecărei etape salvate (§9.1) | M |
 | T2 | Nimic comis din 2026-11-12: peste 110 fișiere modificate sau noi față de commit-ul de bază `d5d3553` | — | ✅ (23–27.11) commit-uri pe teme: `b624d21` (v3), `72c3fb3` (surse credibile), `145d851` (precizia tickerelor), `d5bd802` (amortizare, evaluare, momentum, sentiment), `f318e05` (profitul acționarilor) | S |
 | T3 | O singură limită de timp pentru modelul local; nu se vede unde se duce timpul | ANL-14, D1 | ✅ Buget pe etape; răspuns în flux (streaming) de la LM Studio, cu token/s și etapa curentă salvate în progres. *(v2)* Streaming-ul e o condiție pentru anularea din T1: un apel fără flux nu poate fi oprit curat | M |
-| T4 | Payload fără versiune; două vocabulare pentru chei | Q-10 | `payload_version: 2` cu chei interne în engleză, plus un singur adaptor care citește payload-urile vechi | M |
+| T4 | Payload fără versiune; două vocabulare pentru chei | Q-10 | ✅ *(v6)* `payload_version: 3` cu chei în engleză peste tot, plus un singur adaptor care citește payload-urile vechi (`schema.upgrade_payload`, apelat din `store.load_payload`) | M |
 | T5 | Module mari: `report.py` (826 de linii), `builder.py` (742), `analysis.html` (790) | Q-10 | (22.11, a doua tură) `pipeline.py` (opțiuni, fire de execuție, contextul cercetării), `evaluation.py`, `page_excerpt.py`, `health_scores.py`. ✅ (22.11) builder → `indicators.py`, `store.py`; report → `verified_data.py`, `report_normalize.py`; șablonul → `partials/analysis/*`. Împărțire fără schimbare de comportament (§9.2) | M |
 | T6 | Cererile Gemini nu sunt numărate | ANL-15 | ✅ Contor zilnic în `settings_kv` (ziua după ora Pacificului), afișat în `/admin/status` și în bara de generare; oprire înainte de apel când s-a atins limita | S |
 | T7 | Aplicația nu rulează continuu, deci datele au goluri | OPS-05, D4, SCR-06 | ◐ scriptul `scripts/install_autostart.ps1` există (nu e instalat). Sarcină în Task Scheduler la logare; goluri afișate pe dashboard | S |

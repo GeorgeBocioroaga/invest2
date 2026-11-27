@@ -6,6 +6,7 @@
 | submissions | submissions/CIK##########.json | 6 hours (a caller may ask for a fresher copy) |
 | companyfacts | companyfacts/CIK##########.json | 24 hours |
 | form4 | form4/<accession>.json | forever: a filed Form 4 never changes; the parsed result is stored |
+| filings_text | filings_text/<accession>.json | forever: the [S2] extract of a filed 10-Q / 10-K / 20-F (WP-07) |
 
 The age is the file's modification time. Writes go to a temporary file first, then replace the old one, so a reader
 never sees half a file; a file that cannot be read counts as missing. `get_or_fetch` lets only one thread download a
@@ -34,6 +35,7 @@ TTL_SECONDS: dict[str, float | None] = {
     "submissions": 6 * 3600,
     "companyfacts": DAY,
     "form4": None,
+    "filings_text": None,
 }
 _SAFE_KEY = re.compile(r"[^A-Za-z0-9._-]")
 

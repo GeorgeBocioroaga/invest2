@@ -126,6 +126,10 @@
     <div class="muted an-note">{{ _("The “web” estimates, the sector KPI and the profile points are reused from the research of %(when)s: no other quarter has been reported since, so a new search would find the same figures (no Gemini requests for them).", when=research_reused_when) }}</div>
     {% endif %}
 
+    {% set ind = (payload or {}).get("indicators") or {} %}
+    {% if ind.get("sec_currency_skipped") %}
+    <div class="muted an-note">{{ _("The SEC figures of this company are in %(sec)s and the charts in %(currency)s: they were left out rather than mixed (the charts use the Yahoo Finance statements).", sec=ind.sec_currency_skipped, currency=ind.currency) }}</div>
+    {% endif %}
     <div class="an-charts" id="grafice">
       {% for c in charts %}
       <div class="card an-chart">

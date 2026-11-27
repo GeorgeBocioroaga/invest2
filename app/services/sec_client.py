@@ -3,7 +3,7 @@
 SEC policy: a User-Agent with a contact email (SEC_CONTACT_EMAIL) and at most 10 requests/s; this client keeps to
 5 requests/s in total, across threads. WP-02 (defect F-11):
 - one pooled httpx.Client per contact (keep-alive: a Form 4 batch reuses the TLS connection instead of opening 80);
-- retries on 429 / 500 / 502 / 503 and timeouts, after 1, 3 and 8 seconds;
+- retries on 429 / 500 / 502 / 503 / 504 and timeouts, after 1, 3 and 8 seconds;
 - company_tickers, submissions and companyfacts go through the disk cache (sec_cache.py), so a regeneration or a
   restart does not download them again, and two threads asking for the same submissions make one request.
 The domain code that reads filings lives in services/analysis/ (sec_edgar, insiders, earnings_release).
@@ -27,7 +27,7 @@ ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{docume
 
 TICKER_MAP_TTL = 7 * 24 * 3600
 RETRY_DELAYS = (1, 3, 8)
-RETRY_STATUSES = {429, 500, 502, 503}
+RETRY_STATUSES = {429, 500, 502, 503, 504}
 POOL_LIMITS = httpx.Limits(max_connections=8, max_keepalive_connections=4)
 
 _lock = threading.Lock()

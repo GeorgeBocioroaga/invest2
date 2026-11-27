@@ -101,9 +101,21 @@ def _latest_reference(points: list[dict[str, Any]]) -> float | None:
 
 # ── Asamblare indicatori ─────────────────────────────────────────────────────
 
-def _quarter_window(market: dict[str, Any], sec: dict[str, Any]) -> tuple[list[FiscalQuarter], FiscalQuarter]:
+def statement_currency(market: dict[str, Any]) -> str:
+    """The currency of the yfinance statements (financialCurrency; USD when unknown)."""
+    return str((market.get("profile") or {}).get("currency") or "USD").upper()
+
+
+def sec_series_for(market: dict[str, Any], sec: dict[str, Any]) -> dict[str, Any]:
+    """The SEC series, only when they are in the currency of the yfinance statements (WP-07): a EUR or TWD series of
+    a foreign issuer (ifrs-full) is never merged into dollar figures. An untagged series is a us-gaap dollar one."""
+    currency = str(sec.get("currency") or "USD").upper()
+    return (sec.get("series") or {}) if currency == statement_currency(market) else {}
+
+
+def _quarter_window(market: dict[str, Any], sec_series: dict[str, Any]) -> tuple[list[FiscalQuarter], FiscalQuarter]:
     reported = set(market["eps_history"])
-    for series in (market["actuals"]["revenue"], (sec.get("series") or {}).get("revenue") or {}):
+    for series in (market["actuals"]["revenue"], sec_series.get("revenue") or {}):
         reported.update(series)
     if not reported:
         raise RuntimeError("No reported quarters exist for this symbol.")
@@ -141,8 +153,9 @@ def _apply_consensus_forward(points_by_key: dict[str, dict], table: dict, first_
 
 def assemble_indicators(market: dict[str, Any], sec: dict[str, Any]) -> dict[str, Any]:
     fy = market["fy_end_month"]
-    quarters, first_future = _quarter_window(market, sec)
-    sec_series = sec.get("series") or {}
+    sec_series = sec_series_for(market, sec)
+    quarters, first_future = _quarter_window(market, sec_series)
+    currency = statement_currency(market)
 
     def actuals_for(metric: str) -> dict[FiscalQuarter, float]:
         merged = dict(market["actuals"].get(metric) or {})
@@ -188,13 +201,17 @@ def assemble_indicators(market: dict[str, Any], sec: dict[str, Any]) -> dict[str
         if not p["future"] and gross.get(fq) is not None and revenue_actuals.get(fq):
             p["actual"] = gross[fq] / revenue_actuals[fq] * 100.0
 
+    skipped = str(sec.get("currency") or "").upper()
     return {
         "quarters": [q.label for q in quarters],
         "first_future": first_future.label,
+        # the currency of every amount below (WP-07); an SEC series in another currency was left out
+        "currency": currency,
+        "sec_currency_skipped": skipped if sec.get("series") and skipped and skipped != currency else None,
         "charts": {
-            "eps": {"title": "Adjusted EPS", "unit": "usd_share", "points": eps},
-            "revenue": {"title": "Revenue", "unit": "usd", "points": revenue},
-            "ocf": {"title": "Operating cash flow (OCF)", "unit": "usd", "points": ocf},
+            "eps": {"title": "Adjusted EPS", "unit": "usd_share", "currency": currency, "points": eps},
+            "revenue": {"title": "Revenue", "unit": "usd", "currency": currency, "points": revenue},
+            "ocf": {"title": "Operating cash flow (OCF)", "unit": "usd", "currency": currency, "points": ocf},
             "gross_margin": {"title": "Gross margin", "unit": "pct", "points": margin},
         },
     }

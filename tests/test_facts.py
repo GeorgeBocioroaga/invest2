@@ -94,7 +94,7 @@ def test_generated_report_gets_the_values_and_they_verify_green(monkeypatch):
     report = json.loads(json.dumps(REPORT_JSON))
     report["rezumat"] = "Upside of {F1} to the mean target; unknown {F77}."
 
-    def fake_report(symbol, profile, verified, key, model, playbook=None, release=None, lang="en"):
+    def fake_report(symbol, profile, verified, key, model, playbook=None, release=None, lang="en", filing=None):
         seen.update(verified=verified)
         return {"data": report, "sources": []}
 

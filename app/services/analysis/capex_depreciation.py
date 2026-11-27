@@ -20,11 +20,14 @@ a 21% tax, with 3 years instead of the server life the company discloses (6 when
 - upper bound: the whole equipment line (gross PP&E minus land, buildings, leases and construction in progress;
   Yahoo's lines are coarse: Alphabet's "technical infrastructure" also holds data-centre buildings).
 The server lives and their changes come from the annual reports (re-checked on 26.11.2026); since 2020 almost every
-change lengthened them.
+change lengthened them. WP-07: the life read from the newest 10-K / 10-Q / 20-F (sec_filings_text, the property and
+equipment note) completes this table for the other companies (with_disclosed_life); where the table has the company it
+wins (checked by hand) and a different disclosed life is flagged.
 """
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 SCENARIO_LIFE = 3.0  # years, Burry's "2-3"
@@ -80,6 +83,45 @@ def _equipment(balance: Any) -> float | None:
                                           "Construction In Progress", "Leases", "Properties"))
     value = gross - removed
     return value if value > 0 else None
+
+
+def _impact(extra: float, pretax: float | None, shares: float | None) -> dict[str, Any]:
+    return {"extra_depreciation_usd": round(extra),
+            "pct_of_pretax_income": _ratio(extra, pretax, 100, 1) if pretax and pretax > 0 else None,
+            "eps_impact_usd": round(extra * (1 - TAX_RATE) / shares, 2) if shares else None}
+
+
+def _apply_life(scenario: dict[str, Any], life: float) -> dict[str, Any]:
+    """The scenario's impacts for a company life of `life` years (none when it is already ≤ 3 years)."""
+    step = max(1 / SCENARIO_LIFE - 1 / life, 0.0)
+    pretax, shares = scenario.get("pretax_income_usd"), scenario.get("diluted_shares")
+    result = {**scenario, "company_life_years": life}
+    if "realistic" in scenario:
+        servers = scenario["realistic"]["servers_bought_usd"]
+        result["realistic"] = {"servers_bought_usd": servers, **_impact(servers * step, pretax, shares)}
+    if "upper_bound" in scenario:
+        base = scenario["upper_bound"]["equipment_gross_usd"]
+        result["upper_bound"] = {"equipment_gross_usd": base, **_impact(base * step, pretax, shares)}
+    return result
+
+
+def with_disclosed_life(capex: dict[str, Any], disclosure: dict[str, Any] | None, symbol: str = "") -> dict[str, Any]:
+    """`capex` with the server life disclosed in the newest periodic report (sec_filings_text.useful_lives plus the
+    form and date). Without SERVER_LIFE for the company the disclosed life replaces the usual 6 years and the scenario
+    is recomputed; with it, the table wins and a difference of half a year or more is flagged. Pure: a new dict."""
+    life = (disclosure or {}).get("server_life_years")
+    if not capex.get("available") or not life:
+        return capex
+    source = " ".join(str(disclosure[k]) for k in ("form", "filed") if disclosure.get(k))
+    result = deepcopy(capex)
+    servers = [e for e in disclosure.get("entries") or [] if e.get("category") == "servers"]
+    result["disclosed_life"] = {"years": life, "source": source, "text": servers[0]["text"] if servers else None}
+    scenario = result.get("scenario")
+    if scenario and not scenario.get("company_life_known") and symbol.upper() not in SERVER_LIFE:
+        result["scenario"] = {**_apply_life(scenario, float(life)), "company_life_known": True, "life_source": source}
+    elif abs(SERVER_LIFE.get(symbol.upper(), (scenario or {}).get("company_life_years") or life) - life) >= 0.5:
+        result["flags"] = [*result.get("flags", []), "life_disclosure_differs"]
+    return result
 
 
 def capex_depreciation(balance: Any, cashflow: Any, income: Any, quarterly_cashflow: Any = None,
@@ -141,23 +183,17 @@ def capex_depreciation(balance: Any, cashflow: Any, income: Any, quarterly_cashf
     scenario = None
     equipment_base = _equipment(balance)
     company_life = SERVER_LIFE.get(symbol.upper(), COMPANY_LIFE)
-    pre, per_share = _at(pretax, 0), _at(shares, 0)
-    step = 1 / SCENARIO_LIFE - 1 / company_life
-
-    def impact(extra: float) -> dict[str, Any]:
-        return {"extra_depreciation_usd": round(extra),
-                "pct_of_pretax_income": _ratio(extra, pre, 100, 1) if pre and pre > 0 else None,
-                "eps_impact_usd": round(extra * (1 - TAX_RATE) / per_share, 2) if per_share else None}
-
     recent_capex = [y["capex_usd"] for y in years[:3] if y["capex_usd"]]
     if equipment_base or len(recent_capex) == 3:
         scenario = {"company_life_years": company_life, "company_life_known": symbol.upper() in SERVER_LIFE,
-                    "scenario_life_years": SCENARIO_LIFE, "server_share": SERVER_SHARE}
+                    "scenario_life_years": SCENARIO_LIFE, "server_share": SERVER_SHARE,
+                    # kept so that a life disclosed in the filings can recompute the impacts (with_disclosed_life)
+                    "pretax_income_usd": _at(pretax, 0), "diluted_shares": _at(shares, 0)}
         if len(recent_capex) == 3:
-            servers = SERVER_SHARE * sum(recent_capex)
-            scenario["realistic"] = {"servers_bought_usd": round(servers), **impact(servers * step)}
+            scenario["realistic"] = {"servers_bought_usd": round(SERVER_SHARE * sum(recent_capex))}
         if equipment_base:
-            scenario["upper_bound"] = {"equipment_gross_usd": equipment_base, **impact(equipment_base * step)}
+            scenario["upper_bound"] = {"equipment_gross_usd": equipment_base}
+        scenario = _apply_life(scenario, company_life)
 
     latest, older = years[0], years[min(2, len(years) - 1)]
     life_now, life_before = latest["implied_useful_life_years"], older["implied_useful_life_years"]

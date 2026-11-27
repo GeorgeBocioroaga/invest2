@@ -276,7 +276,7 @@
     <div class="card an-table-card">
       <p class="muted" style="margin-top:0;">{{ _("Michael Burry's argument (Nov. 2025): the AI cloud providers depreciate their servers over 5–6 years when they last 2–3, so depreciation is too low and earnings too high. Implied useful life = the depreciable assets (without land and construction in progress) / the year's depreciation; it blends buildings and servers, so its trend says more than its level.") }}</p>
       {% for f in cd.flags %}
-        <p class="note warn">{% if f == "depreciation_wave" %}{{ _("Capex is far above depreciation (last 4 quarters): as the new assets enter service, depreciation will rise.") }}{% elif f == "life_lengthening" %}{{ _("The implied useful life lengthened while capex grew: depreciation is spread over more years exactly when spending peaks.") }}{% elif f == "young_assets" %}{{ _("Less than 30% of the assets is depreciated: most of their depreciation is still ahead.") }}{% endif %}</p>
+        <p class="note warn">{% if f == "depreciation_wave" %}{{ _("Capex is far above depreciation (last 4 quarters): as the new assets enter service, depreciation will rise.") }}{% elif f == "life_lengthening" %}{{ _("The implied useful life lengthened while capex grew: depreciation is spread over more years exactly when spending peaks.") }}{% elif f == "young_assets" %}{{ _("Less than 30% of the assets is depreciated: most of their depreciation is still ahead.") }}{% elif f == "life_disclosure_differs" %}{{ _("The newest filing that discloses it (%(source)s) gives a server life of %(years)s years, unlike the table checked by hand: see its property and equipment note.", source=cd.disclosed_life.source, years='%g'|format(cd.disclosed_life.years)) }}{% endif %}</p>
       {% endfor %}
       <table class="table an-table">
         <thead><tr><th>{{ _("Fiscal year") }}</th><th>{{ _("Capex") }}</th><th>{{ _("% of revenue") }}</th><th>{{ _("% of operating cash flow") }}</th><th>{{ _("Capex / depreciation") }}</th><th>{{ _("Implied useful life") }}</th><th>{{ _("Already depreciated") }}</th><th>{{ _("Construction in progress") }}</th></tr></thead>
@@ -303,6 +303,7 @@
       {% if cd.get("policy_changes") %}
       <p class="muted">{{ _("Useful lives declared in the annual reports:") }} {% for c in cd.policy_changes %}{{ _(c) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
       {% endif %}
+      {% if cd.get("disclosed_life") %}<p class="muted">{{ _("Server life in the newest filing (%(source)s, property and equipment note): %(years)s years.", source=cd.disclosed_life.source, years='%g'|format(cd.disclosed_life.years)) }}</p>{% endif %}
       {% set sc = cd.scenario %}
       {% if sc %}
       <h4>{{ _("Scenario: servers depreciated over %(short)s years instead of %(life)s", short=sc.scenario_life_years|int, life='%g'|format(sc.company_life_years)) }}</h4>

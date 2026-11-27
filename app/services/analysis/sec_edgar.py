@@ -3,12 +3,15 @@
 - Politica SEC cere un User-Agent cu email de contact (SEC_CONTACT_EMAIL) și max 10 cereri/s.
 - Fluxul de numerar din 10-Q e cumulat de la începutul anului fiscal (3, 6, 9 luni);
   valorile trimestriale se obțin prin diferența dintre cumulări consecutive.
-- Doar companii care raportează în us-gaap (emitenții străini 20-F/IFRS nu au aceste date).
+- Emitenții străini (20-F / 6-K: TSMC, ASML) raportează în taxonomia ifrs-full, adesea în moneda lor (TWD, EUR):
+  seriile poartă explicit taxonomia și moneda (WP-07) și nu se amestecă niciodată cu cifre în dolari
+  (indicators.sec_series_for le folosește doar când moneda e cea a situațiilor din yfinance).
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -30,6 +33,16 @@ CONCEPTS: dict[str, list[str]] = {
     "ocf": ["NetCashProvidedByUsedInOperatingActivities"],
     "eps_diluted": ["EarningsPerShareDiluted"],
 }
+# the same metrics in the IFRS taxonomy of the foreign issuers (WP-07)
+IFRS_CONCEPTS: dict[str, list[str]] = {
+    "revenue": ["Revenue", "RevenueFromContractsWithCustomers"],
+    "gross_profit": ["GrossProfit"],
+    "cost_of_revenue": ["CostOfSales"],
+    "ocf": ["CashFlowsFromUsedInOperatingActivities"],
+    "eps_diluted": ["DilutedEarningsLossPerShare"],
+}
+TAXONOMIES: dict[str, dict[str, list[str]]] = {"us-gaap": CONCEPTS, "ifrs-full": IFRS_CONCEPTS}
+_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 _FLOW_DAYS = {3: (80, 100), 6: (170, 195), 9: (260, 285), 12: (350, 380)}
 # Whole fiscal years, keyed by the year-end date (owner_earnings.py): the tax a company pays for its employees when
 # their shares vest (net share settlement) — cash spent on employees' shares, outside both FCF and the buybacks.
@@ -56,9 +69,28 @@ def _months_for(days: int) -> int | None:
     return None
 
 
-def _concept_facts(facts: dict[str, Any], concept: str, unit: str) -> list[dict[str, Any]]:
-    node = ((facts.get("facts") or {}).get("us-gaap") or {}).get(concept) or {}
+def _concept_facts(facts: dict[str, Any], concept: str, unit: str, taxonomy: str = "us-gaap") -> list[dict[str, Any]]:
+    node = ((facts.get("facts") or {}).get(taxonomy) or {}).get(concept) or {}
     return list((node.get("units") or {}).get(unit) or [])
+
+
+def reporting_basis(facts: dict[str, Any]) -> tuple[str, str] | None:
+    """(taxonomy, currency) of the income statement: the first taxonomy whose revenue concepts have facts (us-gaap,
+    then ifrs-full) and, in it, the currency of the newest revenue facts (then the one with the most facts, then
+    USD). A company that also tags a convenience translation in dollars keeps its own currency."""
+    for taxonomy, concepts in TAXONOMIES.items():
+        seen: dict[str, tuple[str, int, bool]] = {}
+        for concept in concepts["revenue"]:
+            node = ((facts.get("facts") or {}).get(taxonomy) or {}).get(concept) or {}
+            for unit, rows in (node.get("units") or {}).items():
+                if not _CURRENCY_RE.match(unit) or not rows:
+                    continue
+                newest, count, _usd = seen.get(unit, ("", 0, False))
+                newest = max([newest] + [str(r.get("end") or "") for r in rows])
+                seen[unit] = (newest, count + len(rows), unit == "USD")
+        if seen:
+            return taxonomy, max(seen, key=lambda unit: seen[unit])
+    return None
 
 
 def quarterly_flow(raw: list[dict[str, Any]], fy_end_month: int) -> dict[FiscalQuarter, float]:
@@ -118,13 +150,15 @@ def extract_annual(facts: dict[str, Any], concepts: dict[str, list[str]] | None 
     return result
 
 
-def extract_quarterly(facts: dict[str, Any], fy_end_month: int) -> dict[str, dict[FiscalQuarter, float]]:
+def extract_quarterly(facts: dict[str, Any], fy_end_month: int, taxonomy: str = "us-gaap",
+                      currency: str = "USD") -> dict[str, dict[FiscalQuarter, float]]:
+    """Quarterly series of one taxonomy, only from the facts in `currency` (never a mix of currencies)."""
     series: dict[str, dict[FiscalQuarter, float]] = {}
-    for metric, concepts in CONCEPTS.items():
-        unit = "USD/shares" if metric == "eps_diluted" else "USD"
+    for metric, concepts in TAXONOMIES[taxonomy].items():
+        unit = f"{currency}/shares" if metric == "eps_diluted" else currency
         merged: dict[FiscalQuarter, float] = {}
         for concept in concepts:
-            values = quarterly_flow(_concept_facts(facts, concept, unit), fy_end_month)
+            values = quarterly_flow(_concept_facts(facts, concept, unit, taxonomy), fy_end_month)
             for fq, value in values.items():
                 merged.setdefault(fq, value)  # primul concept din listă are prioritate
         series[metric] = merged
@@ -187,7 +221,8 @@ def latest_periodic_acceptance(submissions: dict[str, Any]) -> datetime | None:
 
 
 def fetch_sec_data(symbol: str, contact_email: str, fy_end_month: int) -> dict[str, Any]:
-    """Serii trimestriale + filing-uri. Întoarce {} dacă SEC nu e configurat sau compania lipsește."""
+    """Serii trimestriale (cu taxonomia și moneda lor) + filing-uri + textul ultimului 10-Q / 10-K / 20-F ([S2]).
+    Întoarce {} dacă SEC nu e configurat sau compania lipsește."""
     if not contact_email:
         return {}
     client = SecClient(contact_email)
@@ -202,7 +237,17 @@ def fetch_sec_data(symbol: str, contact_email: str, fy_end_month: int) -> dict[s
         logger.warning("sec_fetch_failed", extra={"symbol": symbol, "error": str(exc)})
         return {"error": f"SEC unavailable: {str(exc)[:150]}"}
     from app.services.analysis.earnings_release import latest_earnings_filing  # import local: evită ciclul
+    from app.services.analysis.sec_filings_text import fetch_latest_mda_and_notes
 
-    return {"cik": cik, "series": extract_quarterly(facts, fy_end_month), "annual": extract_annual(facts),
+    taxonomy, currency = reporting_basis(facts) or ("us-gaap", "USD")
+    try:  # the MD&A and the notes ([S2]): a failure here must not cost the XBRL series
+        filing_text = fetch_latest_mda_and_notes(submissions, cik, client)
+    except Exception as exc:
+        logger.warning("sec_filing_text_failed", extra={"symbol": symbol, "error": str(exc)[:200]})
+        filing_text = None
+    return {"cik": cik, "taxonomy": taxonomy, "currency": currency,
+            "series": extract_quarterly(facts, fy_end_month, taxonomy, currency),
+            "annual": extract_annual(facts),  # dollar facts only (unit USD)
             "filings": filings,
-            "earnings_filing": latest_earnings_filing(submissions, cik)}
+            "earnings_filing": latest_earnings_filing(submissions, cik),
+            "filing_text": filing_text}

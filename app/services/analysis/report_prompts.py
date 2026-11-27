@@ -116,7 +116,10 @@ RECENT NEWS (Google News / Yahoo Finance RSS), cited by their number [n]:
 A catalyst's "source" is the news number, a W… id, {release_id}or "analyst_price_targets" for rating changes
 (Section 1). "sources" lists the sources you cite: "n" is the news number or the id (e.g. W3, S1)."""
 
-RELEASE_BLOCK = """[S1] The company's EARNINGS RELEASE (SEC 8-K, {filed}) — primary source for guidance and segments:
+RELEASE_BLOCK = """[S1] The company's EARNINGS RELEASE (SEC {form}, {filed}) — primary source for guidance and segments:
+{text}"""
+FILING_BLOCK = """[S2] The company's latest {form} (SEC, period {period}, filed {filed}) — management's discussion and notes,
+primary source for segment drivers, backlog (RPO) and asset lives:
 {text}"""
 NO_RELEASE = "(The SEC earnings release is not available.)"
 NEWS_LIMIT = 10  # RSS news in the local model's prompt (deduplicated; ANL-21: a small context)

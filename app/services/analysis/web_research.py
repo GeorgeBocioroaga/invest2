@@ -31,7 +31,7 @@ from app.services.analysis.page_excerpt import (  # noqa: F401 - re-exported
     compact_page,
     relevant_excerpt,
 )
-from app.services.analysis import credible_sources as credible
+from app.services.analysis import credible_sources as credible, primary_sources
 from app.services.analysis.sectors import Playbook, search_hints, seed_queries
 
 logger = logging.getLogger(__name__)
@@ -112,7 +112,8 @@ theme names and source ids exactly as given; do not use straight double quotes (
 
 
 class SourceBook:
-    """The sources found, with stable ids: S1 = the SEC release, W1… = search results / pages read."""
+    """The sources found, with stable ids: S1 = the SEC release, S2 = the 10-Q / 10-K text, W1… = search results /
+    pages read."""
 
     def __init__(self) -> None:
         self.items: dict[str, dict[str, Any]] = {}
@@ -290,7 +291,8 @@ def _notes_reserve(deadline: float | None, started: float) -> float:
 
 
 def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dict[str, Any] | None,
-                     base_url: str, model: str, reasoning: str = "low", max_calls: int = 6, company_domain: str = "",
+                     base_url: str, model: str, filing: dict[str, Any] | None = None, reasoning: str = "low",
+                     max_calls: int = 6, company_domain: str = "",
                      lang: str = DEFAULT_LANGUAGE,
                      timeout: float = 1800.0, today: date | None = None,
                      search: Callable = web_search.search_web, news: Callable = web_search.search_news,
@@ -311,9 +313,8 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
     today = today or date.today()
     book, log = SourceBook(), []
     tools = _Tools(book, playbook, log, search, news, reader, company_domain, focus=[name, symbol])
-    if release:
-        book.add("comunicat", f"Earnings release (SEC 8-K, {release['filed']}): {release.get('title') or ''}",
-                 release["url"], "sec.gov", release["filed"], release["text"], source="SEC", source_id="S1")
+    for entry in primary_sources.book_entries(release, filing):  # [S1] release, [S2] 10-Q / 10-K / 20-F text
+        book.add(**entry)
 
     # 1. The profile's standard searches, run by the code (seconds, not minutes of model time); the second as news
     #    of the last month (press, recent events), the others on the web (analyses, sector data)
@@ -323,9 +324,7 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
     for entry in log:
         entry["seed"] = True
 
-    release_line = (f"- [S1] ✓ The earnings release of {release['filed']} (SEC 8-K, primary source — its guidance and "
-                    f"segment figures take priority):\n{release['text'][:RELEASE_CHARS]}" if release
-                    else "- The SEC earnings release is not available (look for the guidance on the web).")
+    release_line = primary_sources.research_lines(release, filing, RELEASE_CHARS)
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT.format(
             today=today.isoformat(), year=today.year, name=name, symbol=symbol, label=playbook.label,

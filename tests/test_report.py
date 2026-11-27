@@ -253,7 +253,7 @@ def _patch_network(monkeypatch):
     monkeypatch.setattr(builder, "run_revenue_consensus", lambda *a: {"data": {}, "sources": []})
     seen = {}
 
-    def fake_report(symbol, profile, verified, key, model, playbook=None, release=None, lang="en"):
+    def fake_report(symbol, profile, verified, key, model, playbook=None, release=None, lang="en", filing=None):
         seen.update(verified=verified, playbook=playbook)
         return {"data": REPORT_JSON, "sources": [{"title": "reuters.com", "uri": "https://x"}]}
 

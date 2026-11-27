@@ -9,6 +9,10 @@ English or Romanian. The app recognises the indicators it has a verified value f
 - "unknown"     an indicator the verified data does not hold (segment revenue, market share, a CEO, guidance…),
                 or a threshold it cannot read.
 Deliberately narrow: a wrong "met" is worse than an honest "unknown".
+
+v3 (WP-06, ADR-5): the report's "watch" items also carry a structured predicate — {metric_key (from METRIC_KEYS),
+operator (<, <=, >, >=), value, unit, period} — evaluated deterministically first; the free-text reading above stays
+for older reports and for custom_qualitative.
 """
 
 from __future__ import annotations
@@ -145,11 +149,106 @@ def _condition(threshold: str, unit: str) -> Callable[[float], bool] | None:
     return (lambda v: v < level) if below else (lambda v: v > level)
 
 
+# ── Structured predicates (v3) ──────────────────────────────────────────────
+
+METRIC_KEYS = ("price_usd", "pe_forward", "ev_ebitda", "gross_margin_ttm_pct", "operating_margin_ttm_pct",
+               "fcf_margin_pct", "revenue_growth_yoy_pct", "net_debt_to_ebitda", "current_ratio", "eps_rev_30d_pct",
+               "eps_consensus_0y", "eps_consensus_1y", "eps_actual_quarter", "revenue_quarter", "gross_margin_quarter",
+               "capex_to_depreciation_ttm", "buyback_offset_pct", "insider_discretionary_sell_90d_usd", "piotroski_f",
+               "custom_qualitative")
+OPERATORS = {"<": lambda v, t: v < t, "<=": lambda v, t: v <= t, ">": lambda v, t: v > t,
+             ">=": lambda v, t: v >= t}
+_UNITS = {"price_usd": "usd_share", "pe_forward": "x", "ev_ebitda": "x", "net_debt_to_ebitda": "x", "current_ratio": "x",
+          "eps_consensus_0y": "usd_share", "eps_consensus_1y": "usd_share", "eps_actual_quarter": "usd_share",
+          "revenue_quarter": "usd", "capex_to_depreciation_ttm": "x", "insider_discretionary_sell_90d_usd": "usd",
+          "piotroski_f": ""}
+
+
+def _num(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _fiscal_years(rows: dict[str, Any]) -> list[str]:
+    return [k for k in rows if re.fullmatch(r"FY\s*'?\d{2,4}", str(k).strip(), re.IGNORECASE)]
+
+
+def _period_row(rows: dict[str, Any], period: str, offset: int) -> dict[str, Any] | None:
+    """The row of `period` (e.g. FY27) when given, else the fiscal year `offset` (0 = current, 1 = next)."""
+    if period and period in rows:
+        return rows[period]
+    years = _fiscal_years(rows)
+    return rows[years[offset]] if len(years) > offset else None
+
+
+def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> tuple[float | None, str, bool]:
+    """(the verified value of a metric_key, its unit, pending: the quarter named is not reported yet)."""
+    valuation = verified.get("valuation_and_price") or {}
+    health = verified.get("profitability_and_health") or {}
+    history = [q for q in verified.get("quarterly_history") or [] if isinstance(q, dict)]
+    unit = _UNITS.get(key, "%")
+    quarterly = {"eps_actual_quarter": "eps_actual_usd", "revenue_quarter": "revenue_usd",
+                 "gross_margin_quarter": "gross_margin_gaap_pct"}
+    if key in quarterly:
+        if period and period != "latest" and _QUARTER_RE.search(period):
+            row, pending = _quarter(history, period)
+        else:
+            row, pending = (history[-1] if history else None), False
+        return _num((row or {}).get(quarterly[key])), unit, pending
+    if key in ("price_usd", "pe_forward", "ev_ebitda"):
+        return _num(valuation.get(key)), unit, False
+    if key in ("gross_margin_ttm_pct", "operating_margin_ttm_pct", "revenue_growth_yoy_pct", "net_debt_to_ebitda",
+               "current_ratio"):
+        return _num(health.get(key)), unit, False
+    if key == "fcf_margin_pct":
+        fcf, revenue = _num(health.get("free_cashflow_ttm_usd")), _num(health.get("revenue_ttm_usd"))
+        return (fcf / revenue * 100 if fcf is not None and revenue else None), unit, False
+    if key == "eps_rev_30d_pct":
+        row = _period_row(verified.get("eps_estimate_revisions") or {}, period, 0) or {}
+        now, before = _num(row.get("current")), _num(row.get("days_ago_30"))
+        return ((now / before - 1) * 100 if now is not None and before else None), unit, False
+    if key in ("eps_consensus_0y", "eps_consensus_1y"):
+        rows = (verified.get("consensus_estimates") or {}).get("eps_usd") or {}
+        row = _period_row(rows, "" if period == "latest" else period, 0 if key.endswith("0y") else 1) or {}
+        return _num(row.get("mean")), unit, False
+    if key == "capex_to_depreciation_ttm":
+        return _num(((verified.get("capex_depreciation") or {}).get("ttm") or {}).get("capex_to_depreciation")), unit, False
+    if key == "buyback_offset_pct":
+        return _num(((verified.get("owner_earnings") or {}).get("total") or {}).get("buyback_offset_pct")), unit, False
+    if key == "insider_discretionary_sell_90d_usd":
+        window = (verified.get("insiders") or {}).get("last_90_days") or {}
+        return _num(window.get("discretionary_sell_value_usd")), unit, False
+    if key == "piotroski_f":
+        return _num((verified.get("financial_health") or {}).get("piotroski_f_score")), unit, False
+    return None, unit, False
+
+
+def check_predicate(predicate: Any, verified: dict[str, Any]) -> dict[str, Any] | None:
+    """The deterministic check of a structured predicate; None when there is none to check (no predicate,
+    custom_qualitative, an unknown key or operator, no numeric threshold): then the text is read instead."""
+    if not isinstance(predicate, dict):
+        return None
+    key, operator, level = predicate.get("metric_key"), predicate.get("operator"), _num(predicate.get("value"))
+    if key not in METRIC_KEYS or key == "custom_qualitative" or operator not in OPERATORS or level is None:
+        return None
+    value, unit, pending = metric_value(key, verified, str(predicate.get("period") or "latest"))
+    if pending:
+        return {"status": "pending", "value": None, "unit": unit, "checked_by": "predicate"}
+    if value is None:
+        return {"status": "unknown", "value": None, "unit": unit, "checked_by": "predicate"}
+    met = OPERATORS[operator](value, level)
+    return {"status": "met" if met else "not_met", "value": value, "unit": unit, "checked_by": "predicate"}
+
+
 def check_watch(items: list[dict[str, Any]], verified: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Every item with {status, value, unit} added (value = the new verified value, when known)."""
+    """Every item with {status, value, unit} added (value = the new verified value, when known): the structured
+    predicate when the item has one, else the reading of its text."""
     verified = verified or {}
     checked = []
     for item in items or []:
+        structured = check_predicate(item.get("predicate"), verified)
+        if structured is not None:
+            checked.append({**item, **structured})
+            continue
         indicator, threshold = str(item.get("indicator") or ""), str(item.get("threshold") or "")
         result: dict[str, Any] = {"status": "unknown", "value": None, "unit": None}
         revisions = _revisions(indicator, threshold, verified)

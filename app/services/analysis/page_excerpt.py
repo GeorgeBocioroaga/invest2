@@ -53,3 +53,32 @@ def relevant_excerpt(text: str, terms: set[str], limit: int = PAGE_CHARS) -> str
         parts.append(paragraphs[index])
         previous = index
     return "\n".join(parts)
+
+
+# ── Pages already read (WP-06): what stays of them in the research conversation ──
+COMPACT_CHARS = 600  # what is left of a page read in an earlier turn
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def compact_page(content: str, limit: int = COMPACT_CHARS) -> str:
+    """A read_page result the model has already used: its header line, a note, and the first sentences with
+    figures (at most 3, within `limit` characters)."""
+    header, _, text = content.partition("\n")
+    kept: list[str] = []
+    for sentence in _SENTENCE_SPLIT.split(text):
+        if any(ch.isdigit() for ch in sentence) and len(" ".join(kept + [sentence])) <= limit - len(header) - 80:
+            kept.append(sentence.strip())
+        if len(kept) >= 3:
+            break
+    note = "[already read: key lines kept; the full text is saved with the sources]"
+    return "\n".join(x for x in (header, note, " ".join(kept)) if x)
+
+
+def compact_old_pages(messages: list[dict[str, Any]], pages: list[int], keep_from: int) -> int:
+    """The pages read before message `keep_from` (the latest turn) → compact_page; `pages` = the indexes of the
+    read_page results not compacted yet (updated in place). Returns how many were compacted."""
+    done = [i for i in pages if i < keep_from]
+    for index in done:
+        messages[index] = {**messages[index], "content": compact_page(messages[index]["content"])}
+        pages.remove(index)
+    return len(done)

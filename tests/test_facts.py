@@ -4,6 +4,7 @@ import json
 
 from app.core.config import Settings
 from app.services.analysis import builder, quality
+from app.services.analysis import report_writer
 from app.services.analysis.facts import build_facts, facts_block, fact_values, format_value, substitute
 from app.services.analysis.report import build_report_prompt
 
@@ -97,7 +98,7 @@ def test_generated_report_gets_the_values_and_they_verify_green(monkeypatch):
         seen.update(verified=verified)
         return {"data": report, "sources": []}
 
-    monkeypatch.setattr(builder, "run_report", fake_report)
+    monkeypatch.setattr(report_writer, "run_report", fake_report)
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None, GEMINI_API_KEY="k"))
     facts = payload["facts"]
     assert facts and facts == build_facts(seen["verified"])

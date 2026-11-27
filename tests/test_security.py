@@ -155,3 +155,37 @@ def test_ticker_page_escapes_the_reddit_summary_before_formatting_it():
     """The summary is model output about Reddit posts (untrusted text): escaped, then only **bold** becomes <strong>."""
     page = (TEMPLATES / "ticker.html").read_text(encoding="utf-8")
     assert "escHtml(l).replace(" in page and "${data.error}" not in page and "${e.message}" not in page
+
+
+# ── PDF pages (WP-06, optional pypdf) ────────────────────────────────────────
+
+def test_a_pdf_page_is_read_with_pypdf_when_installed(fake_net, monkeypatch):
+    import sys
+    import types
+
+    _sent, routes = fake_net
+    routes["https://example.com/deck.pdf"] = httpx.Response(200, headers={"content-type": "application/pdf"},
+                                                            content=b"%PDF-1.7 fake")
+
+    class Page:
+        def extract_text(self):
+            return "Data center revenue was $4.1 billion in the quarter, up 63% year over year. " * 5
+
+    class Reader:
+        def __init__(self, stream):
+            self.pages, self.metadata = [Page(), Page()], types.SimpleNamespace(title="Q3 investor presentation")
+
+    monkeypatch.setitem(sys.modules, "pypdf", types.SimpleNamespace(PdfReader=Reader))
+    page = web_search.read_page("https://example.com/deck.pdf")
+    assert page["title"] == "Q3 investor presentation" and "$4.1 billion" in page["text"]
+
+
+def test_a_pdf_without_pypdf_is_refused_gracefully(fake_net, monkeypatch):
+    import sys
+
+    _sent, routes = fake_net
+    routes["https://example.com/deck.pdf"] = httpx.Response(200, headers={"content-type": "application/pdf"},
+                                                            content=b"%PDF-1.7 fake")
+    monkeypatch.setitem(sys.modules, "pypdf", None)  # import fails
+    with pytest.raises(PageError, match="pypdf"):
+        web_search.read_page("https://example.com/deck.pdf")

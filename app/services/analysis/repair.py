@@ -24,6 +24,7 @@ from app.core.i18n import language_name
 from app.services import local_llm
 from app.services.analysis.facts import facts_block, substitute_text
 from app.services.analysis.verify import NumberChecker, verify_text
+from app.services.llm_provider import GeminiProvider, LocalOpenAIProvider
 
 logger = logging.getLogger(__name__)
 
@@ -159,37 +160,28 @@ def repair_report(report: dict[str, Any], facts: list[dict[str, Any]], verified:
     return repaired, summary
 
 
-GEMINI_REPAIR_SCHEMA: dict[str, Any] = {
-    "type": "OBJECT",
-    "properties": {"fixes": {"type": "ARRAY", "items": {
-        "type": "OBJECT", "properties": {"id": {"type": "INTEGER"}, "text": {"type": "STRING"}},
-        "required": ["id", "text"]}}},
-    "required": ["fixes"],
-}
-
-
 def gemini_ask(api_key: str, model: str) -> Callable[[str], Any]:
-    """One structured Gemini call (no search): counts as one request of the daily limit."""
-    def ask(prompt: str) -> Any:
-        from app.services import gemini_client  # imported here so tests can replace the client
-
-        config: dict[str, Any] = {"temperature": 0, "maxOutputTokens": 4096, "responseMimeType": "application/json",
-                                  "responseSchema": GEMINI_REPAIR_SCHEMA}
-        if model.startswith("gemini-2.5-flash"):
-            config["thinkingConfig"] = {"thinkingBudget": 0}
-        payload = gemini_client.generate(model, api_key, {"contents": [{"parts": [{"text": prompt}]}],
-                                                          "generationConfig": config}, timeout=90)
-        return json.loads(gemini_client.extract_text(payload), strict=False)
-
-    return ask
+    """One structured Gemini call (no search, GeminiProvider): counts as one request of the daily limit."""
+    provider = GeminiProvider(api_key, model, timeout=90)
+    return lambda prompt: provider.chat_json(prompt, REPAIR_SCHEMA, name="reparare", reasoning="none",
+                                             max_tokens=4096, temperature=0)["data"]
 
 
 def local_ask(base_url: str, model: str, **stream_options: Any) -> Callable[[str], Any]:
-    def ask(prompt: str) -> Any:
-        return local_llm.chat_json(base_url, model, prompt, REPAIR_SCHEMA, name="reparare", reasoning="none",
-                                   max_tokens=3072, **stream_options)["data"]
+    """One short call to the local model (LocalOpenAIProvider), streamed within the repair's budget."""
+    provider = LocalOpenAIProvider(base_url, model, **stream_options)
+    return lambda prompt: provider.chat_json(prompt, REPAIR_SCHEMA, name="reparare", reasoning="none",
+                                             max_tokens=3072)["data"]
 
-    return ask
+
+# the model that wrote the report repairs it (looked up when called, so the tests can replace them)
+ASKERS: dict[str, Callable[[dict[str, Any], Any, dict[str, Any] | None], Callable[[str], Any] | None]] = {
+    "local": lambda report, settings, stream: local_ask(
+        settings.LOCAL_LLM_URL, report.get("model") or settings.LOCAL_LLM_MODEL,
+        timeout=float(settings.LOCAL_LLM_TIMEOUT), **(stream or {})),
+    "gemini": lambda report, settings, stream: gemini_ask(
+        settings.GEMINI_API_KEY, report.get("model") or settings.GEMINI_MODEL) if settings.GEMINI_API_KEY else None,
+}
 
 
 def run_repair(report_data: dict[str, Any] | None, report: dict[str, Any], facts: list[dict[str, Any]],
@@ -203,7 +195,7 @@ def run_repair(report_data: dict[str, Any] | None, report: dict[str, Any], facts
     mode = (getattr(settings, "REPORT_REPAIR", "local") or "local").lower()
     provider = report.get("provider")
     if not report_data or mode == "off" or (mode == "local" and provider != "local") or \
-            provider not in ("local", "gemini"):
+            provider not in ASKERS:
         return report_data, None
     saved = progress.saved(stages.REPAIR)
     if saved:
@@ -215,13 +207,9 @@ def run_repair(report_data: dict[str, Any] | None, report: dict[str, Any], facts
     if not red_sentences(report_data, checkers):
         progress.stage(stages.REPAIR, "skipped", "no unverified figures")
         return report_data, {"tried": 0, "fixed": 0, "changes": [], "seconds": 0.0, "error": None}
-    if provider == "local":
-        ask = local_ask(settings.LOCAL_LLM_URL, report.get("model") or settings.LOCAL_LLM_MODEL,
-                        timeout=float(settings.LOCAL_LLM_TIMEOUT), **(stream_options or {}))
-    else:
-        if not settings.GEMINI_API_KEY:
-            return report_data, None
-        ask = gemini_ask(settings.GEMINI_API_KEY, report.get("model") or settings.GEMINI_MODEL)
+    ask = ASKERS[provider](report, settings, stream_options)
+    if ask is None:  # Gemini without a key
+        return report_data, None
     progress.stage(stages.REPAIR, "running")
     repaired, summary = repair_report(report_data, facts, verified, checkers, ask, lang)
     progress.stage(stages.REPAIR, "failed" if summary["error"] else "done",

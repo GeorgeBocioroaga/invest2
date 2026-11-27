@@ -38,18 +38,10 @@ from app.services.analysis.indicators import (  # noqa: F401 - re-exported (test
     surprise_pct,
 )
 from app.services.analysis.market_data import fetch_market_data, fetch_peers
-from app.services.analysis.news import _short_company_name, fetch_news
+from app.services.analysis.news import fetch_news
 from app.services.finance_provider import fetch_price_history
-from app.services.analysis.report import (
-    build_verified_data,
-    normalize_report,
-    run_report,
-    run_report_gemini_direct,
-    run_report_local,
-)
-from app.services import lmstudio_control
-from app.services.gemini_client import GeminiQuotaError
-from app.services.local_llm import LocalLLMCancelled, loaded_model
+from app.services.analysis.report import build_verified_data, normalize_report
+from app.services.analysis.report_writer import write_report  # noqa: F401 - re-exported (routes, runs, tests)
 from app.services.analysis import progress as stages
 from app.services.analysis import research as research_mod
 from app.services.analysis.owner_earnings import owner_earnings
@@ -73,9 +65,8 @@ from app.services.analysis.pipeline import (  # noqa: F401 - re-exported (routes
 from app.services.analysis.progress import NULL as NO_PROGRESS, Cancelled, Progress
 from app.services.analysis.research import run_research, run_revenue_consensus
 from app.services.analysis.sec_edgar import fetch_sec_data
-from app.services.analysis.sectors import DEFAULT_PLAYBOOK, Playbook, resolve_playbook
+from app.services.analysis.sectors import resolve_playbook
 from app.services.analysis.verify import numbers_in_texts
-from app.services.analysis.web_research import run_web_research
 from app.services.analysis.store import (  # noqa: F401 - re-exported (routes, runs, tests)
     HISTORY_SCAN,
     REPORT_FALLBACK_DAYS,
@@ -89,7 +80,6 @@ from app.services.analysis.store import (  # noqa: F401 - re-exported (routes, r
     previous_report,
     reusable_research,
 )
-from app.services.web_search import domain_of
 
 logger = logging.getLogger(__name__)
 
@@ -97,116 +87,10 @@ _symbol_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-from app.services.analysis.schema import PAYLOAD_VERSION, upgrade_web_research  # noqa: E402
+from app.services.analysis.schema import PAYLOAD_VERSION  # noqa: E402
 
 
-# ── Orchestrare ──────────────────────────────────────────────────────────────
-
-def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any], news: list[dict[str, Any]],
-                 settings: Settings, options: ReportOptions | None = None, playbook: Playbook | None = None,
-                 release: dict[str, Any] | None = None, progress: Progress | None = None) -> dict[str, Any]:
-    """Raportul de analist: modelul încărcat în LM Studio (fără tokeni) sau Gemini.
-
-    auto  → local dacă LM Studio are un model încărcat; dacă nu, sau dacă eșuează, Gemini
-    local → doar local;  gemini → doar Gemini
-    Modelul local poate căuta întâi pe internet (options.web / LOCAL_LLM_WEB); dacă cercetarea eșuează,
-    raportul se scrie fără ea (cu comunicatul SEC și știrile RSS).
-    With a background run (`progress`), each step has its time budget, can be cancelled, and a finished step
-    (web research, report) is reused when the run is resumed.
-    """
-    progress = progress or NO_PROGRESS
-    options = options or ReportOptions()
-    mode = (options.provider or settings.REPORT_PROVIDER or "auto").strip().lower()
-    use_web = settings.LOCAL_LLM_WEB if options.web is None else options.web
-    lang = i18n.normalize(options.lang) or i18n.normalize(settings.DEFAULT_LANGUAGE) or i18n.DEFAULT_LANGUAGE
-    saved_report = progress.saved(stages.REPORT)
-    if isinstance(saved_report, dict) and saved_report.get("data"):
-        progress.stage(stages.REPORT, "reused")
-        return saved_report
-    problems: list[str] = []
-    web, web_error = None, None
-    if mode in ("auto", "local"):
-        model = loaded_model(settings.LOCAL_LLM_URL, settings.LOCAL_LLM_MODEL)
-        if model is None and mode == "local" and settings.LOCAL_LLM_AUTOSTART:
-            # "Local model" chosen but not loaded (e.g. unloaded after an hour unused): start it, as the button does
-            progress.stage(stages.REPORT, "running", "starting the local model in LM Studio")
-            if lmstudio_control.ensure_ready(settings, check=progress.check):
-                model = loaded_model(settings.LOCAL_LLM_URL, settings.LOCAL_LLM_MODEL)
-        if model:
-            if use_web:
-                web = upgrade_web_research(progress.saved(stages.WEB))  # a stage saved before v3: old note keys
-                if isinstance(web, dict):
-                    progress.stage(stages.WEB, "reused")
-                else:
-                    progress.stage(stages.WEB, "running")
-                    try:
-                        web = run_web_research(
-                            symbol=symbol,
-                            name=_short_company_name(profile.get("short_name") or profile.get("name")) or symbol,
-                            playbook=playbook or DEFAULT_PLAYBOOK, release=release, base_url=settings.LOCAL_LLM_URL,
-                            model=model, company_domain=domain_of(profile.get("website") or ""),
-                            reasoning=settings.LOCAL_LLM_RESEARCH_REASONING,
-                            max_calls=settings.LOCAL_LLM_WEB_MAX_CALLS, timeout=settings.LOCAL_LLM_TIMEOUT, lang=lang,
-                            reader=_page_reader(settings),
-                            **_stream_options(settings, progress, stages.WEB))
-                        progress.save(stages.WEB, web, web.get("seconds"))
-                        progress.stage(stages.WEB, "done", "truncated" if web.get("truncated") else None)
-                    except (Cancelled, LocalLLMCancelled) as exc:
-                        raise Cancelled("cancelled") from exc
-                    except Exception as exc:
-                        logger.warning("web_research_failed", extra={"symbol": symbol, "error": str(exc)})
-                        web, web_error = None, str(exc)[:300]
-                        progress.stage(stages.WEB, "failed", web_error)
-            progress.check()
-            progress.stage(stages.REPORT, "running", model)
-            try:
-                result = run_report_local(symbol, profile, verified, news, settings.LOCAL_LLM_URL, model,
-                                          settings.LOCAL_LLM_REASONING, settings.LOCAL_LLM_TIMEOUT,
-                                          playbook=playbook, release=release, web=web, lang=lang,
-                                          **_stream_options(settings, progress, stages.REPORT))
-                result = {**result, "web": web, "web_error": web_error}
-                progress.save(stages.REPORT, result)
-                progress.stage(stages.REPORT, "done", "partial" if result.get("partial") else None)
-                return result
-            except (Cancelled, LocalLLMCancelled) as exc:
-                raise Cancelled("cancelled") from exc
-            except Exception as exc:
-                logger.warning("local_report_failed", extra={"symbol": symbol, "model": model, "error": str(exc)})
-                problems.append(f"Local model {model}: {str(exc)[:200]}")
-                progress.stage(stages.REPORT, "failed", problems[-1])
-        else:
-            wanted = f"the model {settings.LOCAL_LLM_MODEL}" if settings.LOCAL_LLM_MODEL else "any model"
-            problems.append(f"LM Studio ({settings.LOCAL_LLM_URL}) is not running or has not loaded {wanted}.")
-    if mode in ("auto", "gemini"):
-        progress.check()
-        if not settings.GEMINI_API_KEY:
-            problems.append("GEMINI_API_KEY is not configured.")
-        else:
-            model = options.gemini_model or settings.GEMINI_RESEARCH_MODEL or settings.GEMINI_MODEL
-            progress.stage(stages.REPORT, "running", model)
-            try:
-                try:
-                    raw = run_report(symbol, profile, verified, settings.GEMINI_API_KEY, model,
-                                     playbook=playbook, release=release, lang=lang)
-                except GeminiQuotaError as exc:
-                    if "counted by the app" in str(exc):
-                        raise
-                    logger.info("gemini_search_quota_fallback_direct",
-                                extra={"symbol": symbol, "model": model, "error": str(exc)[:160]})
-                    raw = run_report_gemini_direct(symbol, profile, verified, news, settings.GEMINI_API_KEY, model,
-                                                   playbook=playbook, release=release, lang=lang)
-                result = {**raw, "provider": "gemini", "model": model}
-                if web is not None or web_error:  # the local research survives a fallback to Gemini
-                    result.update(web=web, web_error=web_error)
-                progress.save(stages.REPORT, result)
-                progress.stage(stages.REPORT, "done", model)
-                return result
-            except Exception as exc:
-                problems.append(str(exc)[:300])
-    message = " ".join(problems) or f"Unknown report provider: {mode}"
-    progress.stage(stages.REPORT, "failed", message)
-    raise ReportError(message, web, web_error)
-
+# ── Orchestration (the report itself: report_writer.write_report) ────────────
 
 def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str, Any] | None = None,
                       options: ReportOptions | None = None, progress: Progress | None = None) -> dict[str, Any]:
@@ -371,6 +255,8 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         "report_error": report_error,
         # the local model's answer was cut short by its time budget; the repaired part is shown, marked as partial
         "report_partial": bool(report.get("partial")),
+        # the local report written in 3 passes (WP-06): each pass and whether it was written, reused or cut short
+        "report_passes": report.get("sectioned"),
         "report_sources": report.get("sources") or [],
         "report_provider": report.get("provider"),  # "local" (LM Studio) sau "gemini"
         "report_model": report.get("model"),

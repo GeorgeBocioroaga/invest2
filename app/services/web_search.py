@@ -179,10 +179,10 @@ def _check_public_url(url: str) -> None:
             raise PageError("address on the local network")
 
 
-def _fetch(url: str, timeout: float) -> tuple[str, bytes, str | None]:
+def _fetch(url: str, timeout: float) -> tuple[str, bytes, str | None, str]:
     """Downloads a page, following at most MAX_REDIRECTS redirects one hop at a time: each address is checked
     before it is requested (httpx's own redirect following would request a local address first and let the app
-    check it only afterwards). Returns (final url, body up to MAX_PAGE_BYTES, encoding)."""
+    check it only afterwards). Returns (final url, body up to MAX_PAGE_BYTES, encoding, content type)."""
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html,*/*"}
     current = url
     with httpx.Client(headers=headers, timeout=timeout, follow_redirects=False) as client:
@@ -203,18 +203,45 @@ def _fetch(url: str, timeout: float) -> tuple[str, bytes, str | None]:
                     size += len(chunk)
                     if size > MAX_PAGE_BYTES:
                         break
-                return current, b"".join(chunks), response.encoding
+                return current, b"".join(chunks), response.encoding, response.headers.get("content-type") or ""
     raise PageError(f"too many redirects (more than {MAX_REDIRECTS})")
 
 
+PDF_PAGES = 30  # an investor presentation or an 8-K exhibit: the first pages hold the figures
+
+
+def pdf_text(raw: bytes) -> tuple[str, str]:
+    """(title, text) of a PDF with pypdf, when it is installed (optional dependency, WP-06)."""
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise PageError("the page is a PDF and pypdf is not installed (pip install pypdf)") from exc
+    import io
+
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+        text = "\n".join((page.extract_text() or "") for page in list(reader.pages)[:PDF_PAGES])
+        title = str(getattr(reader.metadata, "title", None) or "") if reader.metadata else ""
+    except Exception as exc:  # a truncated or encrypted file
+        raise PageError(f"the PDF could not be read: {str(exc)[:120]}") from exc
+    return title, text
+
+
 def read_page(url: str, max_chars: int = 5000, timeout: float = 20.0) -> dict[str, Any]:
-    """{url, title, text, chars} or raises PageError (blocked, no text, address not allowed)."""
+    """{url, title, text, chars} or raises PageError (blocked, no text, address not allowed). A PDF (investor
+    presentation, 8-K exhibit) is read with pypdf when it is installed."""
     import trafilatura
 
     try:
-        final_url, raw, encoding = _fetch(url, timeout)
+        final_url, raw, encoding, content_type = _fetch(url, timeout)
     except httpx.HTTPError as exc:
         raise PageError(f"the page could not be downloaded: {exc}", transient=True) from exc
+    if "application/pdf" in content_type.lower() or raw[:5] == b"%PDF-":
+        title, text = pdf_text(raw)
+        if len(text.strip()) < 200:
+            raise PageError("the PDF has no readable text (probably scanned images)")
+        return {"url": final_url, "title": title or domain_of(url), "date": None, "text": text[:max_chars],
+                "chars": len(text)}
     html = raw.decode(encoding or "utf-8", errors="replace")
     text = trafilatura.extract(html, include_comments=False, include_tables=True, favor_precision=True) or ""
     if len(text.strip()) < 200:

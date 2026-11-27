@@ -8,6 +8,7 @@ import pytest
 from app.core.config import Settings
 from app.services import local_llm
 from app.services.analysis import builder
+from app.services.analysis import report_writer
 from app.services.analysis.report import LOCAL_REPORT_SCHEMA, run_report_local
 
 MODELS = {"data": [
@@ -104,7 +105,7 @@ def _settings(**changes):
 
 def _providers(monkeypatch, local_model="qwen/qwen3.8-27b", local_fails=False):
     calls = []
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: local_model)
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: local_model)
 
     def fake_local(*a, **k):
         calls.append("local")
@@ -116,8 +117,8 @@ def _providers(monkeypatch, local_model="qwen/qwen3.8-27b", local_fails=False):
         calls.append("gemini")
         return {"data": {}, "sources": []}
 
-    monkeypatch.setattr(builder, "run_report_local", fake_local)
-    monkeypatch.setattr(builder, "run_report", fake_gemini)
+    monkeypatch.setattr(report_writer, "run_report_local", fake_local)
+    monkeypatch.setattr(report_writer, "run_report", fake_gemini)
     return calls
 
 
@@ -149,8 +150,8 @@ def test_local_report_end_to_end_without_gemini_key(db_session, monkeypatch):
     from tests.test_report import REPORT_JSON, _page, _patch_network, _store
 
     _patch_network(monkeypatch)
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: "qwen/qwen3.8-27b")
-    monkeypatch.setattr(builder, "run_report_local", lambda *a, **k: {
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: "qwen/qwen3.8-27b")
+    monkeypatch.setattr(report_writer, "run_report_local", lambda *a, **k: {
         "data": REPORT_JSON, "sources": [], "provider": "local", "model": "qwen/qwen3.8-27b"})
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None))  # fără GEMINI_API_KEY
     assert payload["report_provider"] == "local" and payload["report_error"] is None

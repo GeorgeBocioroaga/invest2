@@ -8,6 +8,7 @@ import pytest
 from app.core.config import Settings
 from app.services import local_llm, web_search
 from app.services.analysis import builder, web_research
+from app.services.analysis import report_writer
 from app.services.analysis.earnings_release import excerpt_release, exhibit_url, latest_earnings_filing
 from app.services.analysis.report import (
     _schema_for_news,
@@ -266,7 +267,7 @@ def test_report_options_parse():
 
 def _local_only(monkeypatch, web_fails=False):
     seen = {}
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: "qwen")
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: "qwen")
 
     def fake_research(**kwargs):
         seen["research"] = kwargs
@@ -278,8 +279,8 @@ def _local_only(monkeypatch, web_fails=False):
         seen["local"] = kwargs
         return {"data": {}, "sources": [], "provider": "local", "model": "qwen"}
 
-    monkeypatch.setattr(builder, "run_web_research", fake_research)
-    monkeypatch.setattr(builder, "run_report_local", fake_local)
+    monkeypatch.setattr(report_writer, "run_web_research", fake_research)
+    monkeypatch.setattr(report_writer, "run_report_local", fake_local)
     return seen
 
 
@@ -339,14 +340,14 @@ def test_page_shows_controls_sector_and_web_research(db_session, monkeypatch):
     from tests.test_report import REPORT_JSON, _page, _patch_network, _store
 
     _patch_network(monkeypatch)
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: "qwen/qwen3.8-27b")
-    monkeypatch.setattr(builder, "run_web_research", lambda **k: {**WEB, "log": [
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: "qwen/qwen3.8-27b")
+    monkeypatch.setattr(report_writer, "run_web_research", lambda **k: {**WEB, "log": [
         {"tool": "cauta_web", "args": "Broadcom data center revenue guidance", "results": 4, "seed": True},
         {"tool": "cauta_stiri", "args": "Broadcom OpenAI", "results": 6}], "calls": 1, "seconds": 300,
         "usage": {}, "texts": ["Broadcom expects $10.5 billion of custom accelerator orders"]})
     report = {**REPORT_JSON, "sector": [{"tema": "Cererea AI", "constatare": "Contract de 10 GW cu OpenAI",
                                          "dovada": "[W4]"}]}
-    monkeypatch.setattr(builder, "run_report_local", lambda *a, **k: {
+    monkeypatch.setattr(report_writer, "run_report_local", lambda *a, **k: {
         "data": report, "sources": [], "provider": "local", "model": "qwen/qwen3.8-27b"})
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None), options=builder.ReportOptions(provider="local"))
     assert payload["sector_profile"] == {"key": "ai_chips", "label": "AI — chips (accelerators, networking, memory)",
@@ -383,14 +384,14 @@ def test_web_research_is_kept_when_local_report_times_out(monkeypatch):
     from tests.test_report import _patch_network
 
     _patch_network(monkeypatch)
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: "qwen")
-    monkeypatch.setattr(builder, "run_web_research", lambda **k: {**WEB, "log": [], "calls": 2, "seconds": 1080,
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: "qwen")
+    monkeypatch.setattr(report_writer, "run_web_research", lambda **k: {**WEB, "log": [], "calls": 2, "seconds": 1080,
                                                                     "usage": {}, "texts": []})
 
     def timeout(*a, **k):
         raise local_llm.LocalLLMError("Modelul local nu a terminat în 3600 s (LOCAL_LLM_TIMEOUT)")
 
-    monkeypatch.setattr(builder, "run_report_local", timeout)
+    monkeypatch.setattr(report_writer, "run_report_local", timeout)
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None), options=builder.ReportOptions(provider="local"))
     assert payload["report"] is None and "3600 s" in payload["report_error"]
     assert payload["web_research"]["calls"] == 2 and len(payload["web_research"]["notes"]) == 2
@@ -444,3 +445,40 @@ def test_read_page_from_the_cache_is_marked_in_the_log(monkeypatch):
         search=search, news=news, reader=cached_reader)
     read = [e for e in result["log"] if e["tool"] == "read_page"]
     assert read and read[0]["cached"] is True
+
+
+def test_pages_read_in_earlier_turns_are_compacted(monkeypatch):
+    """WP-06 (F-10): the full text of a page stays in the conversation for one turn only."""
+    long_text = " ".join(f"Sentence {i} says revenue grew {i}% to ${i}.1 billion in the quarter." for i in range(80))
+    read = lambda ref: {"id": "c" + ref, "type": "function",  # noqa: E731
+                        "function": {"name": "read_page", "arguments": json.dumps({"source": ref})}}
+    replies = iter([{"tool_calls": [read("W1")]}, {"tool_calls": [read("W2")]}, {"content": "DONE"},
+                    {"content": json.dumps({"findings": [], "gaps": []})}])
+    sent = []
+
+    def fake_chat(base_url, model, messages, **kwargs):
+        sent.append([dict(m) for m in messages])
+        return {"message": next(replies), "finish_reason": "stop", "usage": {}}
+
+    def reader(url, max_chars):
+        return {"url": url, "title": "Page", "date": "2026-11-10", "text": long_text, "chars": len(long_text)}
+
+    monkeypatch.setattr(local_llm, "chat", fake_chat)
+    search, news, _ = _fake_engines([])
+    web_research.run_web_research(symbol="AVGO", name="Broadcom", playbook=get_playbook("ai_chips"), release=None,
+                                  base_url="http://localhost:1234", model="qwen", max_calls=4,
+                                  today=date(2026, 11, 15), search=search, news=news, reader=reader)
+    pages = lambda messages: [m["content"] for m in messages if m.get("role") == "tool"]  # noqa: E731
+    second_call, third_call = pages(sent[1]), pages(sent[2])
+    assert len(second_call[0]) > 2000  # W1, read in the previous turn: still whole for the turn after it
+    first_page, latest_page = third_call
+    assert len(first_page) <= web_research.COMPACT_CHARS + 120 and "already read" in first_page
+    assert first_page.startswith("[W1]") and "revenue grew" in first_page  # the header and lines with figures
+    assert len(latest_page) > 2000  # the page of the latest turn is whole
+
+
+def test_compact_page_keeps_the_header_and_sentences_with_figures():
+    page = "[W4] Title (reuters.com, 2026-11-10)\nNo figures here. Revenue rose 12% to $4.1 billion. Margins hold."
+    compact = web_research.compact_page(page)
+    assert compact.splitlines()[0] == "[W4] Title (reuters.com, 2026-11-10)"
+    assert "Revenue rose 12% to $4.1 billion." in compact and "No figures here" not in compact

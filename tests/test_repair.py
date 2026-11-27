@@ -6,6 +6,7 @@ import pytest
 
 from app.core.config import Settings
 from app.services.analysis import builder, repair
+from app.services.analysis import report_writer
 from app.services.analysis.facts import build_facts
 from app.services.analysis.progress import Progress
 from app.services.analysis.verify import NumberChecker
@@ -127,7 +128,7 @@ def test_generation_with_repair_all_rewrites_a_gemini_report(monkeypatch):
     _patch_network(monkeypatch)
     data = json.loads(json.dumps(REPORT_JSON))
     data["rezumat"] = "Evaluare rezonabilă; creștere de 123,4% a ceva."
-    monkeypatch.setattr(builder, "run_report", lambda *a, **k: {"data": data, "sources": [], "provider": "gemini",
+    monkeypatch.setattr(report_writer, "run_report", lambda *a, **k: {"data": data, "sources": [], "provider": "gemini",
                                                                 "model": "gemini-2.5-flash"})
     asked = []
 

@@ -30,11 +30,11 @@ def db_session():
 @pytest.fixture(autouse=True)
 def _no_local_model(monkeypatch):
     """Testele nu ating LM Studio (poate rula pe aceeași mașină): fără model local, implicit."""
-    from app.services.analysis import builder
+    from app.services.analysis import report_writer
 
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: None)
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: None)
     # nici cercetarea pe internet a modelului local (rețea + LM Studio); testele dedicate o înlocuiesc explicit
-    monkeypatch.setattr(builder, "run_web_research", lambda **k: {
+    monkeypatch.setattr(report_writer, "run_web_research", lambda **k: {
         "notes": [], "gaps": [], "sources": [], "log": [], "calls": 0, "seconds": 0, "usage": {}, "texts": []})
     from app.web.routes import analysis as analysis_routes
 
@@ -51,7 +51,7 @@ def _no_local_model(monkeypatch):
 
     monkeypatch.setenv("LOCAL_LLM_URL", "http://127.0.0.1:9")
     get_settings.cache_clear()
-    monkeypatch.setattr(builder, "loaded_model", lambda *a, **k: None)
+    monkeypatch.setattr(report_writer, "loaded_model", lambda *a, **k: None)
 
 
 def _no_real_lms(args, timeout):

@@ -11,6 +11,7 @@ from app.db.models import CompanyAnalysis
 from app.db.session import get_db
 from app.main import app
 from app.services.analysis import builder
+from app.services.analysis import report_writer
 from app.services.analysis.market_data import peer_medians, ratios_from_info
 from app.services.analysis.report import build_verified_data, normalize_report
 from app.services.analysis.verify import NumberChecker, annotate, collect_numbers, extract_numbers
@@ -256,7 +257,7 @@ def _patch_network(monkeypatch):
         seen.update(verified=verified, playbook=playbook)
         return {"data": REPORT_JSON, "sources": [{"title": "reuters.com", "uri": "https://x"}]}
 
-    monkeypatch.setattr(builder, "run_report", fake_report)
+    monkeypatch.setattr(report_writer, "run_report", fake_report)
     return seen
 
 

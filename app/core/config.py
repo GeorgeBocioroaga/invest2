@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     LOCAL_LLM_RESEARCH_REASONING: str = "low"
     # The answer is read as it is written: progress, tokens/s, cancel (closing the stream stops LM Studio)
     LOCAL_LLM_STREAM: bool = True
+    # The local report in 3 short passes with a KV-cache-friendly prefix and a checkpoint each (WP-06); False = one
+    # long answer as before. Gemini always writes it in one call (its free tier has ~20 requests a day).
+    LOCAL_LLM_SECTIONED: bool = True
     # seconds without any new token before a call counts as stuck (prompt processing alone can take minutes)
     LOCAL_LLM_READ_TIMEOUT: int = 900
 

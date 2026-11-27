@@ -276,10 +276,12 @@ def parse_json_content(result: dict[str, Any]) -> dict[str, Any]:
 
 def chat_json(base_url: str, model: str, prompt: str, schema: dict[str, Any], *, name: str = "raspuns",
               reasoning: str = "none", temperature: float = 0.2, max_tokens: int = 8192,
-              timeout: float = 1800.0, **stream_options: Any) -> dict[str, Any]:
+              timeout: float = 1800.0, messages: list[dict[str, Any]] | None = None,
+              **stream_options: Any) -> dict[str, Any]:
     """Un răspuns JSON care respectă `schema`. Întoarce {"data", "usage", "model"} sau ridică LocalLLMError.
+    `messages`: a whole conversation instead of the single `prompt` (the sectioned report's passes).
     `stream_options` = stream / deadline / should_stop / on_tokens / read_timeout (see chat())."""
-    result = chat(base_url, model, [{"role": "user", "content": prompt}], schema=schema, name=name,
+    result = chat(base_url, model, messages or [{"role": "user", "content": prompt}], schema=schema, name=name,
                   reasoning=reasoning, temperature=temperature, max_tokens=max_tokens, timeout=timeout,
                   **stream_options)
     return {"data": parse_json_content(result), "usage": result["usage"], "model": model,

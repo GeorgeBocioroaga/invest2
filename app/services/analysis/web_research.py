@@ -7,6 +7,9 @@
    real ids). The notes go into the report prompt, and the figures in the source texts feed the automatic check
    (a figure "from sources", distinct from "verified" and "unverified").
 Prompts are in English; the notes are written in the report language (`lang`).
+WP-06 (F-10): a page the model read in an earlier turn is compacted in the conversation to its header and first
+sentences with figures (~600 characters; the full text stays in the source list for the notes and the figure check),
+so the context stays near 10–12k tokens instead of re-reading ~5,000 characters per page on every later call.
 """
 
 from __future__ import annotations
@@ -21,7 +24,13 @@ import json_repair
 
 from app.core.i18n import DEFAULT_LANGUAGE, language_name
 from app.services import local_llm, web_search
-from app.services.analysis.page_excerpt import _terms, relevant_excerpt  # noqa: F401 - re-exported
+from app.services.analysis.page_excerpt import (  # noqa: F401 - re-exported
+    COMPACT_CHARS,
+    _terms,
+    compact_old_pages,
+    compact_page,
+    relevant_excerpt,
+)
 from app.services.analysis import credible_sources as credible
 from app.services.analysis.sectors import Playbook, search_hints, seed_queries
 
@@ -37,6 +46,7 @@ CONTEXT_TOKEN_LIMIT = 20000  # above this no more tools are offered (the model i
 # share of the research budget kept for writing the notes, bounded in seconds
 NOTES_RESERVE_SHARE, NOTES_RESERVE_MIN, NOTES_RESERVE_MAX = 0.25, 180.0, 600.0
 OTHER_THEME = "Other"
+
 # tool names (English); older analyses logged the Romanian names, kept as aliases
 SEARCH_WEB, SEARCH_NEWS, READ_PAGE = "search_web", "search_news", "read_page"
 _TOOL_ALIASES = {"cauta_web": SEARCH_WEB, "cauta_stiri": SEARCH_NEWS, "citeste_pagina": READ_PAGE}
@@ -329,6 +339,7 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
     # 2. The model searches for what is missing
     usage: dict[str, int] = {}
     calls = 0
+    pages: list[int] = []  # indexes of the read_page results still in full
     for _turn in range(max_calls + 1):
         if search_deadline is not None and time.monotonic() >= search_deadline:
             truncated = True  # the search time is used up: go straight to the notes
@@ -347,12 +358,15 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
         if not allow or not tool_calls:
             messages.append({"role": "assistant", "content": (message.get("content") or "DONE").strip()[:2000]})
             break
+        compact_old_pages(messages, pages, len(messages))  # the pages of earlier turns are already used
         messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": tool_calls})
         for call in tool_calls:
             calls += 1
             name_ = (call.get("function") or {}).get("name") or ""
             output = (tools.run(name_, _arguments(call)) if calls <= max_calls
                       else "The call limit has been reached; stop searching.")
+            if _TOOL_ALIASES.get(name_, name_) == READ_PAGE and output.startswith("[") and len(output) > COMPACT_CHARS:
+                pages.append(len(messages))
             messages.append({"role": "tool", "tool_call_id": call.get("id") or name_, "content": output})
 
     # 3. The research notes, with the source restricted to the list of real ids

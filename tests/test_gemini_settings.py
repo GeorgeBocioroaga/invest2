@@ -18,6 +18,7 @@ from app.main import app
 from app.services import gemini_client, gemini_quota
 from app.services import runtime_settings as rs
 from app.services.analysis import builder, runs
+from app.services.analysis import report_writer
 from tests.test_report import REPORT_JSON
 
 
@@ -109,8 +110,8 @@ def test_write_report_falls_back_to_direct_gemini_when_search_grounding_hits_429
         seen.update(symbol=symbol, model=model, news=news)
         return {"data": REPORT_JSON, "sources": [{"title": "[1] Reuters", "uri": "https://r/1"}], "grounded": False}
 
-    monkeypatch.setattr(builder, "run_report", search_429)
-    monkeypatch.setattr(builder, "run_report_gemini_direct", fake_direct)
+    monkeypatch.setattr(report_writer, "run_report", search_429)
+    monkeypatch.setattr(report_writer, "run_report_gemini_direct", fake_direct)
     settings = Settings(_env_file=None, GEMINI_API_KEY="AQ.free", REPORT_PROVIDER="gemini",
                         GEMINI_MODEL="gemini-4-hydrogen")
     news = [{"title": "AVGO beats", "source": "Reuters", "url": "https://r/1"}]
@@ -123,7 +124,7 @@ def test_write_report_falls_back_to_direct_gemini_when_search_grounding_hits_429
         raise gemini_client.GeminiQuotaError(
             gemini_client.QuotaInfo(kind="day", metric="requests", limit="20 (counted by the app)", retry_after=None))
 
-    monkeypatch.setattr(builder, "run_report", local_limit)
+    monkeypatch.setattr(report_writer, "run_report", local_limit)
     with pytest.raises(builder.ReportError, match="counted by the app"):
         builder.write_report("AVGO", {"name": "Broadcom"}, {}, news, settings)
 

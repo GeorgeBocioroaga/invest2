@@ -164,6 +164,40 @@ def _items(value: Any, keys: tuple[str, ...], limit: int) -> list[dict[str, str]
     return result
 
 
+_PREDICATE_KEYS = ("metric_key", "operator", "value", "unit", "period")
+
+
+def _predicate(node: Any) -> dict[str, Any] | None:
+    """The structured predicate of a "watch" item (ADR-5), kept only when the app can evaluate it."""
+    from app.services.analysis.watch import METRIC_KEYS, OPERATORS
+
+    if not isinstance(node, dict):
+        return None
+    predicate = {k: node.get(k) for k in _PREDICATE_KEYS}
+    try:
+        predicate["value"] = float(predicate["value"]) if predicate["value"] is not None else None
+    except (TypeError, ValueError):
+        predicate["value"] = None
+    if predicate["metric_key"] not in METRIC_KEYS or predicate["operator"] not in OPERATORS:
+        return None
+    predicate["unit"], predicate["period"] = _text(predicate["unit"], 10), _text(predicate["period"], 20) or "latest"
+    return predicate
+
+
+def _watch(value: Any) -> list[dict[str, Any]]:
+    """indicator / threshold / when, plus the predicate when the model wrote a valid one."""
+    rows = []
+    for item in value if isinstance(value, list) else []:
+        row = _items([item], ("indicator", "threshold", "when"), 1)
+        if not row:
+            continue
+        predicate = _predicate(canonicalize(item).get("predicate")) if isinstance(item, dict) else None
+        rows.append({**row[0], **({"predicate": predicate} if predicate else {})})
+        if len(rows) >= 4:
+            break
+    return rows
+
+
 def normalize_report(data: Any) -> dict[str, Any]:
     """The model's answer (any shape) → the canonical v3 report (schema.REPORT_KEYS)."""
     data = _unwrap(canonicalize(data if isinstance(data, dict) else {}))
@@ -180,7 +214,7 @@ def normalize_report(data: Any) -> dict[str, Any]:
         "catalysts": _items(section["catalysts"], ("date", "text", "effect", "source"), 5),
         "strengths": _items(section["strengths"], ("title", "detail", "evidence"), 3),
         "risks": _items(section["risks"], ("title", "detail", "evidence", "signal"), 3),
-        "watch": _items(section["watch"], ("indicator", "threshold", "when"), 4),
+        "watch": _watch(section["watch"]),
         "discrepancies": [t for d in discrepancies if isinstance(d, str) and (t := _text(d, 300))][:5],
         "sources": _items(section["sources"], ("n", "title", "publication", "date"), 15),
     }

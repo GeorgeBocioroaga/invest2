@@ -33,9 +33,10 @@ It supports decisions. It does not decide, trade or give financial advice. Every
 ## 2. User and environment
 
 - One user (me), on a Windows 11 PC, in the browser at `127.0.0.1:8000`. No accounts.
-- Hardware: AMD RX 9070 XT (16 GB VRAM), 48 GB RAM. I start LM Studio manually when I want local reports.
+- Hardware: AMD RX 9070 XT (16 GB VRAM), 48 GB RAM. The app starts LM Studio and loads the model when a local report
+  needs it, and the model unloads itself after 60 idle minutes.
 - Main interest: AI companies (chips, equipment, infrastructure, hyperscalers, software).
-- The app does not run continuously yet, so the data has gaps.
+- The app does not run continuously yet (an autostart script exists but is not installed), so live data has gaps.
 - Budget: 0 per month. Free data sources only.
 
 ## 3. Use cases
@@ -54,12 +55,17 @@ It supports decisions. It does not decide, trade or give financial advice. Every
 
 ### 4.1 Reddit collection
 
-- [partial] Collect posts and comments from configurable subreddits, without duplicates. Official API (OAuth) when credentials
-  exist, otherwise public RSS. No HTML scraping. OAuth is implemented but not configured; RSS lacks post scores and most comments.
-- [built] Respect Reddit limits (6.5 s between RSS requests, stop after 3× HTTP 429) with an honest User-Agent.
-- [partial] Show data coverage: last successful ingest and periods without data. [proposed]
-- [proposed] Get current attention (mentions per ticker across subreddits) from the ApeWisdom API, if its terms allow; keep RSS for text.
-- [proposed] Import the Arctic Shift archive (monthly dumps) so the Reddit components can be backtested on 2018–2026.
+- [built] Collect posts and comments from configurable subreddits, without duplicates, no HTML scraping. Default source
+  since 2026-11-23: the Arctic Shift archive (new posts and the newest comments, captured seconds after posting, minus
+  moderator-removed ones; no usable vote counts). Reddit RSS and public JSON are blocked since 2026-11-15; OAuth is
+  implemented but not configured (new apps need Reddit's approval).
+- [built] Polite limits with an honest User-Agent: Arctic Shift at most 1 request/s with back-off; RSS 6.5 s between
+  requests, stop after 3× HTTP 429.
+- [built] Show data coverage: last successful ingest and days without data (`/admin/status`, sidebar).
+- [built] Current attention (mentions per ticker across Reddit, last 24 h) from the ApeWisdom API; its top 100 become
+  ranking candidates.
+- [built] Arctic Shift history import: post titles from the active subreddits over the last 2 years (~446,000 posts),
+  kept as daily totals, plus a historical backtest of the Reddit components (result in 4.3). No comments; not 2018–2026.
 
 ### 4.2 Tickers and sentiment
 
@@ -68,7 +74,10 @@ It supports decisions. It does not decide, trade or give financial advice. Every
   A network error must not mark a symbol invalid.
 - [built] Sentiment per mention and per ticker, from the sentences that mention it: average of VADER and FinTwitBERT (VADER only
   without torch). Low-mention tickers are shrunk toward neutral.
-- [proposed] Measured precision: ≥ 90% of accepted mentions are real tickers, on a hand-labelled sample kept in the repo.
+- [built] Measured precision: ≥ 90% of accepted mentions are real tickers, on a hand-labelled sample kept in the repo.
+  200 mentions: 94.6% real tickers; the errors got new rules.
+- [built] The 95 hand-labelled sentiment mentions are kept with a command that re-runs the method comparison (VADER
+  Spearman 0.36; VADER + FinTwitBERT 0.39, but it pushes neutral text toward bullish).
 - [built] Ambiguous symbols that are also words are accepted only as $cashtags; "SI" is not a ticker; SPY and index ETFs are
   benchmarks, not ranked; sentiment only from single-ticker posts.
 
@@ -85,12 +94,20 @@ It supports decisions. It does not decide, trade or give financial advice. Every
 - [partial] `/performance` states how solid the evaluation is: number of **independent (non-overlapping) periods**, confidence
   interval, and a "not enough data" message below a threshold. No weight calibration before the threshold.
 - [built] Do not reward the Reddit trend until proven: default weight 0, and a sudden mention spike on a small stock after a
-  price run-up shows as a "hype risk" warning. Lower weight for sentiment.
+  price run-up shows as a "hype risk" warning. Sentiment weight 0 too.
+- [built] A price momentum component (12-1 month momentum and the distance from the 52-week high, as percentiles within
+  each run; neutral 50 without price history), chosen after a 9-year price-factor backtest. Default weights since
+  2026-11-24: Future 0.5, Momentum 0.5, Reddit trend 0, sentiment 0.
 - [partial] Measure the trend as **abnormal** mentions vs the ticker's 30-day average, upvote-weighted when available; show the
   call/put mention ratio separately.
 
-Current evidence: 429 complete outcomes, but from only 2 capture dates. Spearman with 30-day excess return: total 0.03,
-fundamental 0.07, sentiment −0.14, trend −0.17. Nothing proves the score predicts returns, and 2 dates cannot prove the opposite.
+Current evidence (2026-11-27):
+- Live capture: 2,521 outcomes from 11 capture dates (June 1 to Nov 26), below the 20 independent periods needed for a verdict.
+- Reddit, on 100 weeks of archived history (161 symbols): attention, abnormal attention and tone show no signal at 5 or
+  20 trading days (mean IC −0.015 to +0.038, all |t| ≤ 1.2).
+- Price, on 474 weeks (2017–2026): 12-1 month momentum IC +0.052 (t 2.9) and the 52-week-high distance IC +0.049 (t 2.2)
+  at 20 trading days, same sign in both halves; probably overstated, since the universe is today's discussed stocks.
+- The analyst (Future) score has no free history, so it can only be checked live.
 
 ### 4.4 Signal pages
 
@@ -111,7 +128,8 @@ fundamental 0.07, sentiment −0.14, trend −0.17. Nothing proves the score pre
   + when); discrepancies; sources.
 - [built] Every number in the report is checked and coloured: green = in verified data, blue = in sources read, red = not found.
 - [built] Per generation I choose the provider (auto / local / Gemini), whether the local model searches the web, and the sector
-  profile (auto or manual). Auto = local if a model is loaded, else Gemini; if local fails, Gemini writes.
+  profile (auto or manual). Auto = local if a model is loaded, else Gemini; if local fails, Gemini writes. Local = the
+  app starts LM Studio and loads the model if needed.
 - [built] Sector profiles with mandatory themes, KPIs, risks, searches and sources: 5 for AI sub-sectors, 8 general.
 - [built] The local model searches the web itself, at most 6 tool calls, read-only tools, local addresses refused, page text
   treated as material, not instructions.
@@ -127,29 +145,38 @@ fundamental 0.07, sentiment −0.14, trend −0.17. Nothing proves the score pre
 - [built] Count Gemini requests for the current day (Pacific time) and show how many remain before generating.
 - [partial] Show what changed since the previous report (verdict, new catalysts, metrics, new 8-K and Form 4; watch thresholds
   shown but not evaluated), computed by the app without AI.
-- [missing] Show the company's Reddit signal in the analysis. [proposed]
-- [proposed] **Code computes, the model writes**: every derived figure (growth, margins, CAGR, multiples, returns, peer medians)
+- [built] Show the company's Reddit signal in the analysis.
+- [built] App-computed checks, shown on the page and added to VERIFIED DATA: the price reaction to the last 8 earnings
+  reports vs the S&P 500; the growth the price implies (reverse DCF on TTM and last-fiscal-year free cash flow); capex vs
+  revenue, operating cash flow and depreciation, the implied useful life of assets, the server lives companies disclose
+  and a 3-year server-life scenario (Michael Burry's depreciation argument); buybacks vs the shares given to employees,
+  their market cost and the free cash flow left for shareholders (Burry's buyback argument).
+- [built] A list of credible English sources (primary, financial press, specialist publications); blocked sites
+  (aggregators, market-research mills) are removed from searches, news and Gemini research.
+- [partial] **Code computes, the model writes**: every derived figure (growth, margins, CAGR, multiples, returns, peer medians)
   is computed by the app with an ID; the model writes the ID (e.g. `{F17}`) and the app inserts the formatted number.
+  Built for the app's computed figures (`facts.py`); not every derived figure has an ID yet.
 - [partial] The verifier accepts rounding, units, fiscal periods and figures derivable from verified data; a number is blue only
   if it appears in the saved text of a page read in the same run.
-- [proposed] One short repair call only for sentences with red numbers ("replace with an ID or delete"); no hedging between values.
-- [proposed] Small context for the local model: only relevant chunks of pages read, cached pages, ~10 deduplicated news items,
-  report written section by section; thinking at least "low" on tool turns.
+- [built] One short repair call only for sentences with red numbers ("replace with an ID or delete"); no hedging between values.
+- [partial] Small context for the local model: only relevant chunks of pages read, cached pages, ~10 deduplicated news items
+  (built); report written section by section (not built); thinking at least "low" on tool turns.
 
 ### 4.6 Operations
 
-- [built] Periodic jobs: Reddit every 30 min, ranking every 60 min, fundamentals, earnings and backtest daily. One at a time,
+- [built] Periodic jobs: Reddit and ApeWisdom every 30 min, ranking every 60 min, fundamentals (with daily prices for
+  momentum), earnings, backtest and backup daily. One at a time,
   with locks and history; overdue jobs run at startup.
 - [built] `/health`, `/metrics` (Prometheus), JSON logs, `/admin/status` with "Run now"; CLI commands for every job and reprocessing.
 - [built] Automatic daily database backup, keep the last N copies.
-- [missing] Optional autostart at logon (Task Scheduler) so jobs and the backtest have no gaps. [proposed]
+- [partial] Optional autostart at logon (Task Scheduler) so jobs and the backtest have no gaps: the script exists, not installed.
 - [built] Stopping the app (Ctrl+C, reload) does not wait for a running generation: it cancels it, marks it interrupted and exits within seconds.
 
 ## 5. Quality requirements
 
 | Attribute | Requirement |
 |---|---|
-| Correctness | Valuation, margins, consensus, balance sheet, targets and insider numbers come only from VERIFIED DATA. On a reference set of ~10 tickers: ≤ 10% red numbers per report, none in the verdict's reasons. Last test (AVGO, Gemini): 26 green / 6 blue / 4 red (11%). |
+| Correctness | Valuation, margins, consensus, balance sheet, targets and insider numbers come only from VERIFIED DATA. On a reference set of 10 tickers: ≤ 10% red numbers per report, none in the verdict's reasons. On 2026-11-27, 6 of 10 measured, 3.1% red overall: AMAT, GOOGL, JPM (local model) and NVDA (Gemini) 0%, GEV 2%, AVGO (Gemini) 17%. |
 | Response time | Pages load in < 1 s; no network calls while rendering, only from generate buttons and jobs. |
 | Analysis duration | Gemini ≤ 2 min. Local without web ~6 min (no thinking) to ~30 min (medium thinking). Local with web: within the chosen budget (today it can exceed 60 min). |
 | Cost | 0 per month. Gemini: 3 requests for a first analysis or after a new quarter, 1 per regeneration, 1 per Reddit summary. |
@@ -163,11 +190,13 @@ fundamental 0.07, sentiment −0.14, trend −0.17. Nothing proves the score pre
 
 ## 6. Constraints
 
-- Free sources only: yfinance (unofficial, can break), SEC EDGAR, Google News and Yahoo RSS, Reddit RSS, key-less search (`ddgs`).
+- Free sources only: yfinance (unofficial, can break), SEC EDGAR, Google News and Yahoo RSS, the Arctic Shift Reddit
+  archive, ApeWisdom, key-less search (`ddgs`).
 - No free historical consensus for revenue, OCF or margins; yfinance estimates cover only 2 quarters and 2 fiscal years.
 - Gemini free tier: ~20 requests/day, reset at midnight Pacific.
 - 16 GB GPU: the 27B model doesn't fit fully and writes ~3–5 tokens/s; a 32,768-token context is needed for thinking.
-- I start and stop LM Studio myself; the app never loads or unloads models.
+- The app starts LM Studio and loads the model through the `lms` command; the model unloads after 60 idle minutes. Tests
+  never touch LM Studio.
 - Reddit: unauthenticated `.json` endpoints return 403; since November 2025 new OAuth apps need Reddit's approval (from secondary sources).
 - Python from the Microsoft Store (long paths disabled). One developer, no CI.
 
@@ -179,13 +208,14 @@ real-time prices or paid data; PostgreSQL (proposed to drop; SQLAlchemy + Alembi
 ## 8. Current design (short)
 
 - One Python process: FastAPI + Jinja2 (sync routes in the AnyIO threadpool) and APScheduler (BackgroundScheduler, 1 worker).
-- SQLite in WAL mode with SQLAlchemy and Alembic. Each analysis is an immutable JSON snapshot (no version field yet; the model
-  uses English keys, the app maps them to internal Romanian keys).
+- SQLite in WAL mode with SQLAlchemy and Alembic (migrations 0001–0011). Each analysis is an immutable JSON snapshot
+  (`payload_version: 2` since 2026-11-22; the model uses English keys, the app maps them to internal Romanian keys).
 - Two subsystems sharing only infrastructure: (A) batch Reddit signal pipeline (ingest → extract/validate → sentiment →
   aggregates → fundamentals → scoring → snapshots → backtest); (B) on-demand company analysis (market and SEC data → indicators,
   sector profile, 8-K → verified data → Gemini research ∥ local web research then report → normalise → save).
-- Known problems: large modules (`report.py`, `builder.py`, `analysis.html` all well over 400 lines); the payload has no
-  version and two key vocabularies; no autostart; little Reddit data (RSS only); nothing committed since 2026-11-12.
+- Known problems: two key vocabularies in the payload; no autostart; `builder.py` at 436 lines (the other modules were
+  split under 400 on 2026-11-22); Reddit vote counts unknown (Arctic Shift captures them too early). Work is committed
+  in themed commits (the last on 2026-11-27).
 - Built (2026-11-22) for the analysis job: an `analysis_runs` table plus a single-thread in-process queue, a `run_stages` table with each
   stage's output, polling every 2–5 s, cancel through a separate endpoint, streaming for every LM Studio call (needed for
   cancel), three timeout levels (read, per stage, global), statuses including `done_partial` and `interrupted`, clean shutdown.
@@ -210,11 +240,11 @@ real-time prices or paid data; PostgreSQL (proposed to drop; SQLAlchemy + Alembi
 
 | # | Question | Options |
 |---|---|---|
-| D1 | How long may a local report with web research take? | a) 2 h limit with medium thinking; b) low thinking during web research; c) separate budgets: research ≤ 20 min, report ≤ 90 min. |
-| D2 | Which Reddit source? | a) apply for OAuth approval; b) RSS only; c) ApeWisdom for attention + RSS for text + Arctic Shift for history. |
-| D3 | What role for the Reddit ranking while unproven? | a) main score; b) "attention radar", decisions come from the analysis; c) collect 2–3 months, then decide; d) backtest now on archived history, confirm on live data. |
-| D4 | Should the app run continuously? | a) autostart at logon; b) start it manually. |
-| D5 | Drop PostgreSQL from the requirements? | yes / no |
+| D1 | How long may a local report with web research take? | a) 2 h limit with medium thinking; b) low thinking during web research; c) separate budgets: research ≤ 20 min, report ≤ 90 min. **Decided: c), built (budgets in `.env`).** |
+| D2 | Which Reddit source? | a) apply for OAuth approval; b) RSS only; c) ApeWisdom for attention + RSS for text + Arctic Shift for history. **Decided: c), with Arctic Shift also as the live text source, since RSS is blocked.** |
+| D3 | What role for the Reddit ranking while unproven? | a) main score; b) "attention radar", decisions come from the analysis; c) collect 2–3 months, then decide; d) backtest now on archived history, confirm on live data. **Decided: b) + d); the backtest found no signal, so Reddit weights are 0.** |
+| D4 | Should the app run continuously? | a) autostart at logon; b) start it manually. **Still open** (the script exists). |
+| D5 | Drop PostgreSQL from the requirements? | yes / no **(recommended: yes)** |
 
 ---
 

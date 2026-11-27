@@ -1,7 +1,8 @@
 # Invest2 — Documentație completă
 
-> Aplicație personală de investment intelligence — semnal Reddit + fundamentale forward-looking
-> Ultima actualizare: 2026-11-22 (generare în fundal, bugete de timp, evaluarea scorului pe date, „hype risk”, backup zilnic)
+> Aplicație personală de investment intelligence — semnal Reddit, fundamentale forward-looking, momentum și analiza companiilor
+> Ultima actualizare: 2026-11-27 (Arctic Shift live și istoric, momentumul în scor, surse credibile, reacții și DCF invers,
+> investiții și amortizare, profitul acționarilor, pornirea și oprirea automată a modelului local)
 
 ---
 
@@ -12,19 +13,27 @@ comentarii**, le analizează cu date analyst forward-looking (prețuri țintă, 
 consens) și produce un ranking orientat spre viitor.
 
 **Premisa**: „Când cumperi o acțiune, cumperi rezultatele ei VIITOARE, nu trecutul."
-Fundamentalele backward-looking (PE trailing, ROE) se afișează, dar nu intră în scor.
+Fundamentalele backward-looking (PE trailing, ROE) se afișează, dar nu intră în scor. Excepția e momentumul prețului,
+care intră din 24.11, pentru că backtestul pe 9 ani îl susține; mențiunile și tonul de pe Reddit au pondere 0, pentru că
+backtestul pe doi ani de arhivă n-a găsit semnal în ele (vezi „Ponderi implicite”). Reddit-ul alege doar candidații.
+
+La cerere, `/analiza/<SIMBOL>` face analiza completă a unei companii: date verificate (yfinance + SEC), calcule ale
+aplicației (bilanț, reacții la raportări, DCF invers, investiții și amortizare, profitul acționarilor) și un raport
+scris de AI (model local sau Gemini) în care fiecare cifră e verificată (vezi „Analiză companie”).
 
 ---
 
 ## Stack tehnic
 
 - **Backend**: FastAPI + Uvicorn
-- **Baza de date**: SQLite (WAL), SQLAlchemy 2, Alembic (8 migrări; coloanele noi nule se adaugă și automat la pornire)
+- **Baza de date**: SQLite (WAL), SQLAlchemy 2, Alembic (11 migrări; coloanele noi nule se adaugă și automat la pornire)
 - **Scheduler**: APScheduler — joburi rulate pe rând, cu lock și istoric în `settings_kv`
 - **Date financiare**: yfinance (fără API key), cu cache în memorie (1h) și în DB (24h)
 - **Reddit**: arhiva Arctic Shift (implicit), API oficial OAuth (opțional) sau feed-uri RSS publice (blocate)
 - **NLP**: VADER + lexicon WSB, mediat cu FinTwitBERT (model HF local, CPU) — sentiment calculat per ticker
-- **AI**: Google Gemini (REST, model din `GEMINI_MODEL`) pentru rezumatul discuțiilor
+- **Prețuri zilnice**: yfinance, în tabela `daily_prices` (momentumul și backtesturile)
+- **AI**: Google Gemini (REST, model din `GEMINI_MODEL`) pentru cercetare, rapoarte și rezumatul discuțiilor; un model
+  local prin LM Studio (API compatibil OpenAI, `LOCAL_LLM_*`) pentru rapoarte și cercetarea pe internet
 - **Frontend**: Jinja2 + Vanilla JS + Canvas
 - **Observabilitate**: `/health`, `/metrics` (Prometheus), logging JSON, `/admin/status`
 
@@ -191,11 +200,14 @@ nu idei de investiție. Excepție: dacă sunt în watchlist.
   2. Extragere tickere + validare + sentiment per ticker → ticker_mentions
   3. Agregate zilnice: mențiuni, autori unici, sentiment, trend 24h/7z → ticker_daily_aggs
 
-[ranking, la 60 min]
-  4. Pentru tickerele discutate în ultimele 7 zile + watchlist:
-     fundamentale (cache 24h) → Future Score + Reddit Score → score_snapshots
+[apewisdom, la 30 min]  mențiunile din ultimele 24 h, voturile și rangul primelor 200 de tickere → reddit_attention
 
-[fundamentals, zilnic]  re-validează tickerele suspecte + reîmprospătează fundamentalele
+[ranking, la 60 min]
+  4. Pentru tickerele discutate în ultimele 7 zile, primele 100 din ApeWisdom și watchlist:
+     fundamentale (cache 24h) → Future Score + Reddit Score + Momentum (din daily_prices) → score_snapshots
+
+[fundamentals, zilnic]  re-validează tickerele suspecte + reîmprospătează fundamentalele + prețurile zilnice
+                        (daily_prices, pentru momentum)
 [earnings, zilnic]      calendar earnings pentru watchlist (upsert, fără duplicate)
 [backtest, zilnic]      captează semnale + randamentele la +1/+5/+7/+10/+20/+30 zile vs SPY și randamentul
                         din cele 20 de zile dinainte (pentru control); semnalele vechi se completează treptat
@@ -220,10 +232,12 @@ invest2/
 │   ├── tasks/scheduler.py       # APScheduler
 │   └── web/
 │       ├── queries.py           # interogări pentru pagini (fără rețea)
-│       ├── routes/              # dashboard, ticker, watchlist, calendar, settings, pages, admin
+│       ├── routes/              # dashboard, ticker, analysis, watchlist, calendar, settings, pages, admin, lmstudio
 │       ├── static/  templates/
-├── alembic/versions/            # 0001–0008
-├── data/app.db                  # baza de date (+ data/backups/)
+├── alembic/versions/            # 0001–0011
+├── data/app.db                  # baza de date (+ data/backups/, data/server.log, data/cache/pages)
+├── eval/                        # seturile etichetate manual (tickere TKR-03, sentiment SEN-03)
+├── scripts/                     # pornire / oprire, iconița, pornirea la logare, importul istoric
 ├── docs/arhiva/                 # documente vechi
 └── tests/                       # fără rețea
 ```
@@ -239,8 +253,11 @@ invest2/
 | `tickers` | Simboluri verificate (valid/invalid, nume, bursă, market cap, preț) |
 | `ticker_mentions` | Mențiune post/comentariu ↔ ticker, cu sentiment și calitate |
 | `ticker_daily_aggs` | Agregat zilnic |
+| `reddit_attention` | Capturile zilnice ApeWisdom: mențiuni în 24 h, voturi, rang (migrarea 0009) |
+| `reddit_history_daily`, `subreddit_daily_posts` | Importul istoric Arctic Shift: totaluri pe zi, subreddit și simbol; postările pe zi ale fiecărui subreddit (0010) |
+| `daily_prices` | Prețurile zilnice ajustate (yfinance): momentumul și backtesturile (0010) |
 | `fundamentals_snapshots` | Un snapshot yfinance per ticker per zi; extra (target high/low, recomandare) în `notes_json` |
-| `score_snapshots` | Scoruri cu `explanation_json` complet |
+| `score_snapshots` | Scoruri cu `explanation_json` complet; `momentum_score` din 24.11 (0011) |
 | `signal_outcomes` | Backtesting: scor → randament la +7/+30 zile vs SPY; în `extra_json` orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare |
 | `watchlist_items`, `earnings_events` | Watchlist și calendar earnings |
 | `subreddit_configs` | Subreddit-uri active (editabile din /settings) |
@@ -256,8 +273,9 @@ invest2/
 | Job | Interval | Ce face |
 |---|---|---|
 | `reddit` | 30 min | ingestie + extragere + agregate (`ingest` / `process` separat, manual) |
+| `apewisdom` | 30 min | mențiunile ApeWisdom din ultimele 24 h (primele 200 de tickere) |
 | `ranking` | 60 min | scoruri pentru tickerele active |
-| `fundamentals` | 24h | re-validare + fundamentale |
+| `fundamentals` | 24h | re-validare + fundamentale + prețurile zilnice pentru momentum (`daily_prices`) |
 | `earnings` | 24h | calendar earnings watchlist |
 | `backtest` | 24h | semnale + randamente |
 | `backup` | 24h | copie `VACUUM INTO` a bazei de date; se păstrează ultimele `BACKUP_KEEP` (7) copii automate |
@@ -662,6 +680,12 @@ care păstrează Reddit) dă doi ani. `python -m app.cli reddit-history`:
 Limite (scrise și în pagină): doar titluri, fără comentarii; universul e format din simbolurile pe care aplicația le
 știe azi (înclină spre acțiunile care încă există și se discută); prețuri ajustate, fără costuri.
 
+Rezultatul (23.11): 445.975 de postări din 7 subreddituri (24.11.2024–22.11.2026), 100 de săptămâni, 161 de simboluri.
+Atenția, atenția anormală și tonul n-au semnal nici la 5, nici la 20 de ședințe: IC-ul mediu între −0,015 și +0,038,
+toate cu |t| ≤ 1,2; cincimea cea mai discutată n-a bătut-o pe cea mai puțin discutată (+0,4% la 5 ședințe, −0,5% la
+20, ambele fără valoare statistică); după vârfurile de atenție, randamentul median a fost cam ca în restul săptămânilor.
+De aici ponderile Reddit de 0 (vezi „Ponderi implicite”).
+
 ## Evaluarea scorului — `/performance`
 
 Toate acțiunile notate în aceeași zi au în comun mișcarea pieței din acea zi, deci unitatea de observație e **data**,
@@ -678,7 +702,8 @@ nu acțiunea. Pentru orizontul ales (+1, +5, +7, +10, +20, +30 de zile calendari
 - **cum scade semnalul** cu orizontul: IC-ul mediu al fiecărei componente la fiecare orizont.
 
 Vechiul calcul „pe toate rezultatele la un loc” rămâne afișat, cu avertismentul că pare mai sigur decât este.
-Situația la 22.11: 2 date de captură, deci „prea puține date” la toate componentele (trend −0,13 și sentiment −0,06
+Situația la 27.11: 11 date de captură (1.06–26.11), tot sub pragul de 20 de perioade independente, deci verdictul
+lipsește încă. La 22.11 erau 2 date de captură, deci „prea puține date” la toate componentele (trend −0,13 și sentiment −0,06
 la 30 de zile, ambele cu semnul din literatură, dar fără valoare statistică).
 
 ---
@@ -723,14 +748,14 @@ care pornește serverul la un minut după logare, ascuns, cu ieșirea în `data\
 
 | Problemă | Cauză | Situația |
 |---|---|---|
-| Fără scoruri de postări / puține comentarii | Fără OAuth, Reddit dă doar RSS | Configurează `REDDIT_CLIENT_ID`/`SECRET` pentru date complete |
+| Fără voturi la postări | Arctic Shift înregistrează voturile prea devreme (aproape mereu 0 sau 1); RSS nu le are | Factorul de calitate e neutru; OAuth (`REDDIT_CLIENT_ID`/`SECRET`) le-ar da, dar Reddit aprobă greu aplicațiile noi |
 | „Reddit RSS blocat” în meniu | Reddit refuză feed-urile publice (din 15.11.2026) | În `/settings`, sursa Reddit = Arhiva Arctic Shift (implicit fără OAuth) |
-| 429 pe RSS | Limită ~10 cereri/min pentru clienți neautentificați | Pauză 6,5 s între cereri, oprire după 3×429 |
+| 429 pe RSS (doar dacă alegi RSS) | Limită ~10 cereri/min pentru clienți neautentificați | Pauză 6,5 s între cereri, oprire după 3×429 |
 | Future Score parțial pentru small caps | yfinance nu are date analyst | Ponderi adaptive + penalizare `low_data` |
 | Fals pozitive rămase | Simboluri reale care sunt și cuvinte | Liste de excluderi + reguli `plain`; `TICKER_EXCLUSIONS` în `.env` |
 | Sentiment simplist | VADER nu înțelege ironia și nici poziția („am intrat short") | Media cu FinTwitBERT + lexicon WSB + sentiment pe fraze + micșorare spre neutru; listele de portofoliu tind să iasă ușor bullish |
 | Gemini quota | Plan gratuit (~20 cereri/zi) | 1 cerere per regenerare (cercetarea web se refolosește), 3 la prima analiză sau după un trimestru nou; contor zilnic afișat, cu oprire la `GEMINI_DAILY_LIMIT`; la limita pe minut / 503: reîncercare automată; la limita zilnică: mesaj clar (resetare la miezul nopții, ora Pacificului) și raportul anterior afișat |
-| Scorul nu e încă dovedit | Doar 2 zile de captură în backtest | `/performance` evaluează pe fiecare dată și pe perioade independente; verdictul apare abia de la ~20 de perioade independente |
+| Scorul nu e încă dovedit live | 11 zile de captură (1.06–26.11), sub pragul de ~20 de perioade independente | `/performance` evaluează pe fiecare dată și pe perioade independente; până la verdict, ponderile vin din backtestul istoric al Reddit-ului (2 ani, fără semnal) și din cel al factorilor de preț (9 ani, momentum) |
 | Insideri incompleți la companii foarte active | Se citesc cel mult 80 de formulare Form 4 | Pagina spune de la ce dată acoperă cifrele pe 12 luni |
 | Deținători instituționali cu întârziere | 13F se depune la 45 de zile după trimestru | Data raportului e afișată pe fiecare rând |
 
@@ -755,7 +780,8 @@ Reproiectată pe 23.11.2026, după trei variante arătate (folderul `design-demo
 
 Engleza e limba principală: toate textele din cod și din șabloane sunt scrise în engleză și trec prin `_()`
 (`app/core/i18n.py`). Româna e o traducere: `app/locales/ro/*.json` conține perechi „text englez → text românesc”
-(câte un fișier pe zonă: `base`, `dashboard`, `pages`, `analysis_page`, `analysis_labels`, `sectors`); fișierele se
+(câte un fișier pe zonă: `base`, `dashboard`, `pages`, `analysis_page`, `analysis_labels`, `sectors`, `console`,
+`changes`, `performance_v2`, `runs`); fișierele se
 unesc la pornire, iar un text fără traducere apare în engleză.
 
 - **Comutatorul** EN / RO din antet duce la `/lang/<cod>?next=<pagina>`, care pune cookie-ul `lang` (un an) și

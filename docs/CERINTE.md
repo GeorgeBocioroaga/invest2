@@ -1,6 +1,9 @@
 # Invest2: cerințe
 
-> **Versiunea 3** (2026-11-22). Pornește de la codul actual, de la deciziile tale din discuții și de la datele din `data/app.db` (starea din 2026-11-19).
+> **Versiunea 4** (2026-11-27). Pornește de la codul actual, de la deciziile tale din discuții și de la datele din `data/app.db`.
+> Versiunea 4 actualizează stadiul după 23–27.11: Reddit din arhiva Arctic Shift (live și 2 ani de istoric), backtestul
+> istoric, momentumul în scor, sursele credibile, reacțiile la raportări și DCF-ul invers, investițiile și amortizarea,
+> profitul acționarilor, pornirea și oprirea automată a modelului local.
 > Versiunea 2 adaugă concluziile din [cercetarea despre aplicații și studii similare](<../reports/Metode folosite de aplicații similare.md>).
 > Versiunea 3 actualizează stadiul după implementarea din 22.11 (generarea în fundal, bugetele de timp, contorul Gemini,
 > evaluarea pe date, „hype risk”, backup, comparația cu raportul anterior, verificatorul de procente).
@@ -42,13 +45,12 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 ## 2. Utilizator și mod de folosire
 
 - **Un singur utilizator** (proprietarul), pe PC-ul lui cu Windows, în browser la `127.0.0.1:8000`. Nu există conturi.
-- **Hardware:** RX 9070 XT cu 16 GB și 48 GB RAM. LM Studio îl pornești manual când vrei rapoarte locale.
+- **Hardware:** RX 9070 XT cu 16 GB și 48 GB RAM. LM Studio îl pornește aplicația când e nevoie (butonul din meniul
+  lateral sau un raport cu „Model local”) și descarcă modelul după 60 de minute nefolosit.
 - **Interes principal:** companiile din AI: cipuri, echipamente, infrastructură, hyperscaleri, software.
-- **Aplicația nu rulează continuu.** Baza de date are două goluri:
-  - postări Reddit doar din câteva perioade: mai–iunie, apoi 12–15 noiembrie;
-  - semnale de backtest capturate în doar 6 zile.
-
-  Asta slăbește trendul Reddit și evaluarea scorului (vezi SCR-06 și D4).
+- **Aplicația nu rulează continuu** (pornirea la logare nu e instalată, D4). Postările Reddit au acum 2 ani de istoric
+  (importul Arctic Shift) și 25 din ultimele 30 de zile acoperite live; semnalele de backtest sunt capturate în doar 11
+  zile (1.06–26.11). Asta slăbește evaluarea live a scorului (vezi SCR-06 și D4).
 
 ## 3. Cazuri de utilizare
 
@@ -77,7 +79,7 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | ING-03 | Respectă limitele Reddit (6,5 s între cereri RSS, oprire după 3 răspunsuri 429) și se identifică cinstit (User-Agent propriu) | M | ✅ |
 | ING-04 | Arată acoperirea datelor: ultima ingestie reușită și perioadele fără date. Așa știi cât te poți baza pe trend *(propus)* | S | ✅ `/admin/status` arată pe ultimele 30 de zile postările Reddit și capturile de scor pe zile, cu golurile; dashboard-ul avertizează când cea mai nouă postare are peste 2 zile |
 | ING-05 | Atenția curentă (mențiuni pe ticker, agregate pe mai multe subreddit-uri) se poate lua din API-ul ApeWisdom, după ce îi verifici termenii. RSS rămâne sursa de text pentru sentiment și pentru pagina de ticker *(propus, v2, rec. 6)* | S | ✅ (22.11) jobul `apewisdom` (la 30 de minute) salvează zilnic mențiunile din ultimele 24 h, voturile și rangul primelor 200 de tickere din subredditurile de acțiuni; cuvintele (IT, NOW, ALL) și simbolurile de 1–2 litere cu alt sens (ET, MA, ES) sunt eliminate. Tickerele din primele 100 devin candidați, iar trendul, „hype risk” și atenția se calculează din ApeWisdom când vede mai multe mențiuni decât RSS. Termenii: API public, documentat, fără termeni sau limite publicate; aplicația cere 2 pagini la 30 de minute |
-| ING-06 | Import din arhiva Arctic Shift (dump-uri lunare), ca backtestul componentelor Reddit să poată rula pe 2018–2026, nu doar pe zilele capturate live *(propus, v2, rec. 6)* | S | ◐ (23.11) importul din API-ul Arctic Shift: titlurile postărilor din ultimii 2 ani, din subredditurile active (~465.000 de postări), tickerele extrase cu regulile aplicației, păstrate doar ca totaluri zilnice (`reddit_history_daily`, migrarea 0010); prețurile zilnice în `daily_prices`; backtestul istoric pe /performance (`history_backtest.py`). Importul rulează (câteva ore, din cauza limitelor serviciului); comentariile nu sunt incluse |
+| ING-06 | Import din arhiva Arctic Shift (dump-uri lunare), ca backtestul componentelor Reddit să poată rula pe 2018–2026, nu doar pe zilele capturate live *(propus, v2, rec. 6)* | S | ◐ (23.11) importul din API-ul Arctic Shift: titlurile postărilor din ultimii 2 ani, din subredditurile active (~465.000 de postări), tickerele extrase cu regulile aplicației, păstrate doar ca totaluri zilnice (`reddit_history_daily`, migrarea 0010); prețurile zilnice în `daily_prices`; backtestul istoric pe /performance (`history_backtest.py`). Importul s-a terminat pe 23.11: 445.975 de postări din 7 subreddituri (24.11.2024–22.11.2026); backtestul istoric (100 de săptămâni, 161 de simboluri) nu arată semnal în atenție, atenția anormală sau ton, la 5 și 20 de ședințe. Comentariile nu sunt incluse, iar istoricul are 2 ani, nu 2018–2026 |
 
 ### 4.2 Tickere și sentiment (TKR, SEN)
 
@@ -101,26 +103,21 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | SCR-04 | Ponderile și pragurile se schimbă din `/settings`, fără repornire | M | ✅ |
 | SCR-05 | Fiecare scor se capturează zilnic și se compară cu randamentul față de SPY. `/performance` arată, pe fiecare componentă: <ul><li>corelația calculată separat pe fiecare dată de captură, apoi media, statistica t și procentul de date cu corelație pozitivă;</li><li>quartilele pe fiecare dată;</li><li>orizonturile +1, +5, +10, +20 și +30 de zile;</li><li>rezultatul după controlul pentru randamentul din ultimele 5–20 de zile (mențiunile vin după creșteri).</li></ul> *(v2, rec. 5)* | M | ✅ orizonturile sunt în zile calendaristice; semnalele vechi primesc orizonturile noi treptat (60 de simboluri pe zi) |
 | SCR-06 | `/performance` spune cât de solidă e evaluarea: numărul de **perioade independente** (date de captură aflate la cel puțin un orizont distanță, ca ferestrele de randament să nu se suprapună), intervalul de încredere calculat pe aceste perioade și mesajul „prea puține date” sub un prag. Ponderile nu se calibrează până nu se atinge pragul. Reper aproximativ, dintr-un calcul al cercetării: 16–36 de perioade pentru o corelație reală de 0,05 *(propus; v2, rec. 5: perioade independente, nu zile)* | M | ◐ perioade independente, pragul de 20 și verdictul; în loc de interval de încredere se arată statistica t |
-| SCR-07 | Trendul Reddit nu se recompensează cât timp nu dovedește contrariul: ponderea lui implicită e 0, iar o creștere bruscă a mențiunilor la o acțiune mică, după o creștere recentă de preț, apare ca avertisment „hype risk”. Sentimentul are pondere redusă. Motiv: studiile pe Robinhood, Stocktwits și WSB găsesc randamente negative pe 1–20 de zile după vârfurile de atenție *(propus, v2, rec. 4)* | S | ✅ ponderile implicite sunt 0 / 0,05 / 0,95, iar avertismentul apare pe dashboard și pe pagina de ticker. Din 22.11 sunt active și la tine, salvate în `/settings` (baza de date are prioritate față de `.env`, care are încă 0,20 / 0,10 / 0,70) |
+| SCR-07 | Trendul Reddit nu se recompensează cât timp nu dovedește contrariul: ponderea lui implicită e 0, iar o creștere bruscă a mențiunilor la o acțiune mică, după o creștere recentă de preț, apare ca avertisment „hype risk”. Sentimentul are pondere redusă. Motiv: studiile pe Robinhood, Stocktwits și WSB găsesc randamente negative pe 1–20 de zile după vârfurile de atenție *(propus, v2, rec. 4)* | S | ✅ din 24.11 trendul și sentimentul au pondere 0 (backtestul istoric n-a găsit semnal, SCR-09), iar avertismentul apare pe dashboard și pe pagina de ticker. Ponderile salvate în `/settings` (0 / 0 / 0,5 / 0,5) au prioritate față de `.env` |
 | SCR-08 | Trendul se măsoară ca mențiuni **anormale** (față de media tickerului pe 30 de zile), ponderate cu voturile când sursa le are. Raportul dintre mențiunile de call și de put apare ca indicator separat *(propus, v2, rec. 13)* | C | ◐ (22.11) mențiunile pe 7 zile față de media zilnică pe 30 de zile (doar zilele în care aplicația a strâns date) și numărul de mențiuni cu „calls” / „puts”, pe paginile de ticker și de analiză; nu intră în scor. Ponderarea cu voturi = factorul de calitate existent (doar cu OAuth) |
 | SCR-09 | Scorul are o componentă de **momentum al prețului** (percentila momentumului pe 12 luni și a prețului față de maximul pe 52 de săptămâni), aleasă după un backtest pe prețuri; ponderile urmează dovezile: Reddit (trend, sentiment) 0 cât timp backtestul istoric nu arată semnal *(cerut 24.11)* | M | ✅ (24.11) `price_factors.py`: 474 de săptămâni, 161 de acțiuni: momentum 12-1 IC +0,052 (t 2,9), maxim 52 săpt. +0,049 (t 2,2), stabile în ambele jumătăți; revenirea și volatilitatea fără semnal. `momentum.py` + migrarea 0011; ponderi Future 0,5 / Momentum 0,5 / trend 0 / sentiment 0; momentum urmărit live pe /performance; fără istoric → 50 neutru |
 
-> **Situația la 2026-11-19:**
-> - Sunt 429 de rezultate complete, dar din doar 2 zile de captură (1 și 29 iunie). Practic sunt două observații ale aceleiași perioade de piață.
-> - Corelația Spearman cu randamentul în exces la 30 de zile:
+> **Situația la 2026-11-27:**
+> - **Captura live:** 2.521 de rezultate din 11 zile de captură (1.06–26.11), sub pragul de 20 de perioade independente
+>   (SCR-06), deci fără verdict. La 19.11 erau 429 de rezultate din 2 zile (total 0,03, fundamental 0,07, sentiment
+>   −0,14, trend −0,17 la 30 de zile, fără valoare statistică).
+> - **Reddit, pe istoric** (ING-06, decizia D3): pe 100 de săptămâni din arhiva Arctic Shift (445.975 de postări, 161 de
+>   simboluri), atenția, atenția anormală și tonul n-au semnal la 5 și 20 de ședințe (IC între −0,015 și +0,038, |t| ≤ 1,2).
+> - **Prețul, pe istoric** (SCR-09): momentumul pe 12 luni și distanța față de maximul pe 52 de săptămâni prezic
+>   randamentul pe 20 de ședințe (IC +0,052, t 2,9; +0,049, t 2,2), stabil în ambele jumătăți ale perioadei.
 >
->   | Componentă | Corelație |
->   |---|---|
->   | total | 0,03 |
->   | fundamental | 0,07 |
->   | sentiment | −0,14 |
->   | trend | −0,17 |
->
-> Deocamdată nimic nu arată că scorul prezice randamentele, iar trendul Reddit a mers chiar ușor invers. Totuși, din două zile nu
-> se poate trage nici concluzia contrară. De aici vin SCR-06 și decizia D3.
->
-> *(v2)* Semnul negativ al trendului și al sentimentului e cel găsit și în studii (vezi SCR-07), dar nici asta nu se poate
-> confirma din două zile: acțiunile din aceeași zi împart același șoc de piață, deci cele 429 de rezultate sunt practic 2 observații.
+> De aici ponderile din 24.11: Future 0,5, Momentum 0,5, trend 0, sentiment 0. Future Score (analiștii) nu are istoric
+> gratuit, deci se verifică doar pe captura live.
 
 ### 4.4 Pagini de semnal (UI)
 
@@ -167,7 +164,7 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 
 | ID | Cerință | P | Stare |
 |---|---|---|---|
-| OPS-01 | Joburi periodice: Reddit la 30 min, ranking la 60 min, fundamentale, earnings și backtest zilnic. Rulează câte unul odată, cu blocare și istoric. La pornire, joburile întârziate rulează imediat | M | ✅ |
+| OPS-01 | Joburi periodice: Reddit și ApeWisdom la 30 min, ranking la 60 min, fundamentale (cu prețurile zilnice pentru momentum), earnings, backtest și backup zilnic. Rulează câte unul odată, cu blocare și istoric. La pornire, joburile întârziate rulează imediat | M | ✅ |
 | OPS-02 | `/health`, `/metrics` (Prometheus), loguri JSON, `/admin/status` cu butonul „Rulează acum” | M | ✅ |
 | OPS-03 | Comenzi CLI pentru fiecare job și pentru reprocesări (revalidare, recalcularea sentimentului) | M | ✅ |
 | OPS-04 | Backup automat al bazei de date: zilnic, cu păstrarea ultimelor N copii *(propus)* | S | ✅ jobul `backup`, zilnic, păstrează ultimele 7 copii automate |
@@ -180,7 +177,7 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 
 | ID | Atribut | Cerință măsurabilă | Stare |
 |---|---|---|---|
-| Q-01 | Corectitudine | Cifrele despre evaluare, marje, consens, bilanț, ținte și insideri vin doar din DATE VERIFICATE. Pe un set de referință de ~10 tickere *(v2, rec. 12: de la 5)*, urmărit la fiecare versiune (verde / albastru / roșu, durată, apeluri de unelte): ≤ 10% din cifrele unui raport sunt roșii și niciuna nu apare în motivele verdictului. Ultimul test (AVGO, Gemini): 26 verzi / 6 albastre / 4 roșii (11%) | ◐ setul de referință e definit (10 tickere, câte unul sau mai multe pe profil de sector): `python -m app.cli quality` și `/admin/status`. Pe 22.11 sunt măsurate 3 din 10 (AVGO 8%, NVDA 0%, GEV 2% roșii; toate în țintă); celelalte 7 n-au încă raport |
+| Q-01 | Corectitudine | Cifrele despre evaluare, marje, consens, bilanț, ținte și insideri vin doar din DATE VERIFICATE. Pe un set de referință de ~10 tickere *(v2, rec. 12: de la 5)*, urmărit la fiecare versiune (verde / albastru / roșu, durată, apeluri de unelte): ≤ 10% din cifrele unui raport sunt roșii și niciuna nu apare în motivele verdictului. Ultimul test (AVGO, Gemini): 26 verzi / 6 albastre / 4 roșii (11%) | ◐ setul de referință e definit (10 tickere, câte unul sau mai multe pe profil de sector): `python -m app.cli quality` și `/admin/status`. Pe 27.11 sunt măsurate 6 din 10, cu 3,1% cifre roșii în total: AMAT, GOOGL, JPM (model local) și NVDA (Gemini) 0%, GEV 2%; AVGO (Gemini, 23.11) 17%, peste țintă. PLTR, XOM, LLY și COST n-au încă raport |
 | Q-02 | Timp de răspuns | Paginile se încarcă în < 1 s. La afișare nu se fac apeluri de rețea; ele pornesc doar din butoanele de generare și din joburi | ✅ graficul de preț, prima citire a fundamentalelor și întrebarea către LM Studio pornesc din pagină, după afișare (endpoint-uri JSON) |
 | Q-03 | Durata analizei | <ul><li>Gemini: ≤ 2 min.</li><li>Local, fără web: ~6 min fără gândire, până la ~30 min cu gândire medie.</li><li>Local, cu web: în bugetul ales la D1.</li></ul> | ◐ |
 | Q-04 | Cost | 0 lei pe lună: doar surse gratuite și Gemini pe planul gratuit (~20 de cereri/zi). Consum Gemini: <ul><li>3 cereri la prima analiză sau după un trimestru nou;</li><li>1 cerere la regenerare;</li><li>1 cerere pentru fiecare rezumat Reddit.</li></ul> | ✅ |
@@ -189,7 +186,7 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | Q-07 | Securitate | <ul><li>Aplicația ascultă doar pe `127.0.0.1`.</li><li>Cheile stau doar în `.env`, niciodată în loguri sau în pagini.</li><li>Căutarea web refuză adresele locale.</li><li>Textul de pe web nu poate da comenzi modelului.</li></ul> | ✅ (dacă expui aplicația în rețea, vezi ARHITECTURA §7) |
 | Q-08 | Conformitate | Respectă termenii API-ului Reddit și regula SEC (≤ 10 cereri/s, email de contact; aplicația face 5/s). User-Agent cinstit. Disclaimer în subsolul fiecărei pagini. Nu stochează date personale, în afara numelor publice ale utilizatorilor Reddit | ✅ |
 | Q-09 | Testabilitate | Testele nu ating rețeaua, LM Studio sau Gemini. Toate trec înainte de orice commit (acum sunt 376) | ✅ |
-| Q-10 | Mentenabilitate | Modulele noi sub ~400 de linii. Textul din interfață e în engleză, prin `_()`, cu traducerea în `app/locales/ro`. Documentația se actualizează odată cu funcția | ✅ (22.11) după împărțire, cel mai mare modul e `builder.py` (408 linii); restul sub 400 (`pipeline.py`, `evaluation.py`, `page_excerpt.py`, `health_scores.py`, `form4.py`, `run_context.py`, `web/analysis_views.py` sunt noi) |
+| Q-10 | Mentenabilitate | Modulele noi sub ~400 de linii. Textul din interfață e în engleză, prin `_()`, cu traducerea în `app/locales/ro`. Documentația se actualizează odată cu funcția | ◐ (27.11) `builder.py` a crescut la 436 de linii, peste țintă; restul sub 400. (22.11) după împărțire, cel mai mare modul era `builder.py` (408 linii); restul sub 400 (`pipeline.py`, `evaluation.py`, `page_excerpt.py`, `health_scores.py`, `form4.py`, `run_context.py`, `web/analysis_views.py` sunt noi) |
 | Q-11 | Trasabilitate | Fiecare analiză își salvează intrările: date verificate, surse, cercetare, opțiuni, model, limbă. Așa un raport se poate reverifica față de datele lui | ✅ |
 
 ## 6. Constrângeri
@@ -198,7 +195,8 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
   - yfinance (neoficial; se poate strica atunci când Yahoo schimbă ceva);
   - SEC EDGAR;
   - Google News și Yahoo RSS;
-  - Reddit RSS. *(v2)* Endpoint-urile `.json` fără autentificare întorc 403, iar din noiembrie 2025 aplicațiile OAuth noi au
+  - Reddit: arhiva Arctic Shift (gratuită, fără cheie) și ApeWisdom. RSS și JSON-ul public sunt blocate din 15.11.2026.
+    *(v2)* Endpoint-urile `.json` fără autentificare întorc 403, iar din noiembrie 2025 aplicațiile OAuth noi au
     nevoie de aprobarea Reddit. Paginile oficiale cu regulile au refuzat accesul automat, deci informația vine din surse secundare (vezi D2);
   - căutare fără cheie (`ddgs`).
 - **Limitele datelor gratuite:**
@@ -206,7 +204,8 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
   - estimările yfinance acoperă doar 2 trimestre și 2 ani fiscali.
 - **Gemini** pe planul gratuit: ~20 de cereri/zi, cu resetare la miezul nopții, ora Pacificului.
 - **GPU-ul de 16 GB:** Qwen3.8-27B nu încape complet și scrie ~3–5 token/s. Contextul de 32768 de tokeni e necesar pentru „gândire”.
-- **LM Studio** îl pornești și îl oprești tu. Aplicația nu încarcă și nu descarcă modele.
+- **LM Studio:** aplicația îl pornește prin comanda `lms` când e nevoie și încarcă modelul ales (`LOCAL_LLM_LOAD_MODEL`),
+  care se descarcă singur după 60 de minute nefolosit. Testele nu ating LM Studio.
 - **Python din Microsoft Store:** căile lungi din Windows sunt dezactivate, așa că torch a cerut o instalare specială.
 - **Un singur dezvoltator,** fără CI.
 
@@ -226,7 +225,7 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | ID | Întrebare | Variante | Recomandarea mea |
 |---|---|---|---|
 | D1 | Cât are voie să dureze raportul local cu căutare pe internet? NVDA a depășit 60 de minute. | <ul><li>**a)** limită de 2h, cu gândire medie;</li><li>**b)** gândire redusă (low) când caută pe web;</li><li>**c)** buget separat pe etape: cercetare ≤ 20 min, raport ≤ 90 min.</li></ul> | **c)**, după ANL-13. Cu generarea pe server, așteptarea nu mai blochează pagina, iar prioritatea ta e calitatea. Bugetul pe etape arată și unde se duce timpul. *(v3: implementat așa, cu valorile în `.env`.)* *(v2)* Plus **b)** în forma „low” pe turele cu unelte și contextul mic din ANL-21: durata vine din contextul mare și din gândirea la 3–5 token/s, nu din numărul de căutări (deja cel mult 6). |
-| D2 | Ce sursă folosește aplicația pentru Reddit? *(v2: întrebarea s-a schimbat)* | <ul><li>**a)** ceri aprobare pentru o aplicație OAuth de tip „script”: din noiembrie 2025 Reddit aprobă manual, în ~7 zile, cu respingeri raportate; unele surse spun că cererile noi s-au oprit pe 2026-10-31 (neverificat);</li><li>**b)** rămâi doar pe RSS;</li><li>**c)** ApeWisdom pentru atenție, RSS pentru text, Arctic Shift pentru istoric (ING-05, ING-06).</li></ul> | Verifici întâi tu, pe support.reddithelp.com, dacă se mai acceptă cereri. Dacă da: **a)** + **c)**; dacă nu: **c)**. Recomandarea din versiunea 1 („~5 minute”) nu mai e valabilă. **Decis pe 22.11: c), partea ApeWisdom** (ING-05, implementat); Reddit RSS răspundea atunci cu 429. Arctic Shift (ING-06) rămâne de făcut. |
-| D3 | Ce rol are clasamentul Reddit cât timp nu e dovedit? | <ul><li>**a)** rămâne scorul principal;</li><li>**b)** devine un „radar de atenție” (ce se discută), iar decizia se ia din analiză;</li><li>**c)** colectăm date 2–3 luni și decidem după SCR-06;</li><li>**d)** *(v2)* testăm acum pe istoricul Arctic Shift (doar componentele Reddit, fiindcă Future Score nu are istoric) și confirmăm pe datele capturate live.</li></ul> | *(v2)* **b)** + **d)**. 2–3 luni de captură live nu ajung pentru un verdict (SCR-06), iar studiile arată deja că trendul e mai degrabă urmat de scăderi (SCR-07). *(v3: ponderea implicită a trendului e 0; varianta d) cere ING-06, încă nefăcut.)* |
-| D4 | Rulează aplicația continuu? | <ul><li>**a)** pornire automată la logare;</li><li>**b)** o pornești manual.</li></ul> | **a)**. Altfel trendul pe 7 zile și backtestul rămân cu goluri. *(v2)* Captura zilnică la aceeași oră face și evaluarea pe date (SCR-05) mai curată. |
+| D2 | Ce sursă folosește aplicația pentru Reddit? *(v2: întrebarea s-a schimbat)* | <ul><li>**a)** ceri aprobare pentru o aplicație OAuth de tip „script”: din noiembrie 2025 Reddit aprobă manual, în ~7 zile, cu respingeri raportate; unele surse spun că cererile noi s-au oprit pe 2026-10-31 (neverificat);</li><li>**b)** rămâi doar pe RSS;</li><li>**c)** ApeWisdom pentru atenție, RSS pentru text, Arctic Shift pentru istoric (ING-05, ING-06).</li></ul> | Verifici întâi tu, pe support.reddithelp.com, dacă se mai acceptă cereri. Dacă da: **a)** + **c)**; dacă nu: **c)**. Recomandarea din versiunea 1 („~5 minute”) nu mai e valabilă. **Decis pe 22.11: c), partea ApeWisdom** (ING-05, implementat); Reddit RSS răspundea atunci cu 429. Arctic Shift (ING-06) rămâne de făcut. *(v4)* Făcut pe 23.11: Arctic Shift e sursa live implicită (ING-02) și a dat 2 ani de istoric (ING-06). |
+| D3 | Ce rol are clasamentul Reddit cât timp nu e dovedit? | <ul><li>**a)** rămâne scorul principal;</li><li>**b)** devine un „radar de atenție” (ce se discută), iar decizia se ia din analiză;</li><li>**c)** colectăm date 2–3 luni și decidem după SCR-06;</li><li>**d)** *(v2)* testăm acum pe istoricul Arctic Shift (doar componentele Reddit, fiindcă Future Score nu are istoric) și confirmăm pe datele capturate live.</li></ul> | *(v2)* **b)** + **d)**. 2–3 luni de captură live nu ajung pentru un verdict (SCR-06), iar studiile arată deja că trendul e mai degrabă urmat de scăderi (SCR-07). *(v3: ponderea implicită a trendului e 0; varianta d) cere ING-06, încă nefăcut.)* *(v4)* **d) făcut:** pe 100 de săptămâni de istoric, componentele Reddit n-au semnal, deci au pondere 0; scorul folosește Future Score și momentumul (SCR-09). |
+| D4 | Rulează aplicația continuu? | <ul><li>**a)** pornire automată la logare;</li><li>**b)** o pornești manual.</li></ul> | **a)**. Altfel trendul pe 7 zile și backtestul rămân cu goluri. *(v2)* Captura zilnică la aceeași oră face și evaluarea pe date (SCR-05) mai curată. *(v4)* Încă deschisă: scriptul `scripts/install_autostart.ps1` există, dar nu e instalat. |
 | D5 | Scoatem PostgreSQL din cerințe? | da / nu | **da** |

@@ -1,7 +1,10 @@
 # Invest2: arhitectura
 
-> **Versiunea 3** (2026-11-22). Descrie aplicația așa cum e acum și direcția propusă.
-> Versiunea 3: T1, T3, T6, T9, T10, T12 și T16 sunt implementate (marcate ✅ în §9); §2, §5 și §9.1 descriu codul actual.
+> **Versiunea 4** (2026-11-27). Descrie aplicația așa cum e acum și direcția propusă.
+> Versiunea 4: Reddit din arhiva Arctic Shift (live și istoric), momentumul în scor, calculele noi ale analizei
+> (reacții și DCF invers, investiții și amortizare, profitul acționarilor), lista surselor credibile, pornirea și oprirea
+> automată a modelului local; T2 și T13 sunt închise. §1–§6 și §9 descriu codul actual.
+> Versiunea 3: T1, T3, T6, T9, T10, T12 și T16 sunt implementate (marcate ✅ în §9).
 > Versiunea 2 adaugă în §6.3, §8 și §9 concluziile din [cercetarea despre aplicații similare](<../reports/Metode folosite de aplicații similare.md>),
 > marcate *(v2)*.
 >
@@ -15,8 +18,9 @@
 ```
 Tu ──► browser ──► Invest2 (uvicorn, 127.0.0.1:8000) ──► data/app.db (SQLite, WAL)
                         │
-                        ├──► LM Studio (localhost:1234, pornit de tine)  raport local, unelte de căutare
-                        ├──► Reddit (RSS sau OAuth)                      postări, comentarii
+                        ├──► LM Studio (localhost:1234, pornit prin lms)  raport local, unelte de căutare
+                        ├──► Arctic Shift (arhiva Reddit; OAuth opțional) postări, comentarii, istoric
+                        ├──► ApeWisdom                                    mențiunile pe tot Reddit-ul (24 h)
                         ├──► Yahoo Finance (yfinance)                    prețuri, fundamentale, estimări, analiști
                         ├──► SEC EDGAR                                   situații XBRL, 8-K, Form 4
                         ├──► Google News / Yahoo RSS                     știri
@@ -26,11 +30,12 @@ Tu ──► browser ──► Invest2 (uvicorn, 127.0.0.1:8000) ──► data/
 
 | Sistem extern | Cine îl folosește | Limită | Dacă lipsește |
 |---|---|---|---|
-| Reddit | ingestie | RSS: ~10 cereri/min | Nu apar mențiuni noi; paginile arată datele vechi. |
+| Arctic Shift | ingestie live, importul istoric | fără limită publicată; aplicația face cel mult 1 cerere/s și așteaptă la refuz | Nu apar mențiuni noi; paginile arată datele vechi. (RSS și JSON-ul public Reddit sunt blocate din 15.11.2026.) |
+| ApeWisdom | jobul `apewisdom` | fără limită publicată; 2 cereri la 30 min | Candidații și atenția vin doar din postările citite. |
 | yfinance | validare tickere, fundamentale, backtest, analiză | Neoficial; limite nedocumentate | <ul><li>Clasament fără Future Score.</li><li>Analiza nu pornește, pentru că datele de piață sunt obligatorii.</li></ul> |
 | SEC EDGAR | analiză: situații financiare, 8-K, Form 4 | 10 cereri/s (aplicația folosește 5); cere email de contact | <ul><li>Rezervă din Yahoo.</li><li>Raportul nu are sursa [S1].</li></ul> |
 | Gemini | cercetarea de estimări, raport, rezumate | ~20 cereri/zi (plan gratuit) | <ul><li>Raportul e scris local.</li><li>Graficele nu au consens istoric.</li></ul> |
-| LM Studio | raport local, cercetare web | un singur GPU | Raportul îl scrie Gemini. |
+| LM Studio | raport local, cercetare web | un singur GPU; modelul încărcat de aplicație se descarcă după 60 min nefolosit | Pe „Automat”, raportul îl scrie Gemini; pe „Model local”, aplicația pornește LM Studio și încarcă modelul (`lmstudio_control`). |
 | ddgs / trafilatura | cercetarea web a modelului local | multe site-uri refuză cererile | Raportul se scrie fără note web. |
 
 ## 2. Cum rulează (un singur proces)
@@ -44,7 +49,7 @@ uvicorn (un proces Python)
 │            ├── fir daemon: Form 4 de la SEC, în paralel cu restul datelor de piață și SEC
 │            └── fire daemon: cercetarea Gemini ∥ consensul de venituri ∥ write_report
 │                             (write_report = cercetarea web locală, apoi raportul, ambele în flux de la LM Studio)
-├── APScheduler (BackgroundScheduler, 1 worker): reddit · ranking · fundamentals · earnings · backtest
+├── APScheduler (BackgroundScheduler, 1 worker): reddit · apewisdom · ranking · fundamentals · earnings · backtest · backup
 ├── LanguageMiddleware (ASGI): cookie-ul `lang` → contextvar, valabil pe toată cererea
 └── cache-uri în memorie: yfinance 1h, Form 4, catalogul de traduceri
 ```
@@ -83,14 +88,18 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 ### 3.1 Fluxul A: semnal
 
 ```
-[reddit, 30 min]   reddit_ingest ──► reddit_client (OAuth) | reddit_rss (RSS)
+[reddit, 30 min]   reddit_ingest ──► reddit_arctic (implicit) | reddit_client (OAuth) | reddit_rss (RSS, blocat)
                         ▼ social_posts, social_comments
                    ticker_extractor ──► ticker_validator (yfinance, cache în tabela tickers)
                    sentiment (VADER + FinTwitBERT, pe frazele cu tickerul)
                         ▼ ticker_mentions
                    aggregations ──► ticker_daily_aggs
+[apewisdom, 30 min] apewisdom ──► reddit_attention (candidați, atenția pe 24 h)
 [ranking, 60 min]  finance_provider (cache: 1h în memorie, 24h în DB) ──► fundamentals_snapshots
-                   future_scoring + reddit_scoring ──► ranking ──► score_snapshots (+ explanation_json)
+                   future_scoring + reddit_scoring + momentum (daily_prices) ──► ranking ──► score_snapshots
+[fundamentals, zilnic] fundamentale + momentum.refresh_prices ──► daily_prices
+[la cerere, CLI]   reddit_history (Arctic Shift, 2 ani) ──► reddit_history_daily ──► history_backtest
+                   price_factors (daily_prices) ──► backtestul factorilor de preț (kv, afișat pe /performance)
 [backtest, zilnic] capture_signals ──► signal_outcomes ──► update_outcomes (+7 / +30 zile vs. SPY)
 [pagini]           web/queries.py (doar DB) ──► dashboard, ticker, movers, performance
 ```
@@ -99,11 +108,11 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 | Etapă | Module | Durată tipică | Dacă eșuează |
 |---|---|---|---|
-| 1. Date de piață și SEC, una după alta (Form 4 în paralel) | `market_data` (inclusiv competitorii), `sec_edgar`, `news`, `insiders`, `holders`, `analysts`, `financial_health` | 10–30 s | Secțiunea lipsește și pagina spune de ce. Fără date de piață (`fetch_market_data`), analiza se oprește. |
+| 1. Date de piață și SEC, una după alta (Form 4 în paralel) | `market_data` (inclusiv competitorii, `capex_depreciation` și liniile pentru `owner_earnings`), `sec_edgar` (inclusiv valorile anuale), `news` (filtrate de `credible_sources`), `insiders`, `holders`, `analysts`, `financial_health`; prețurile pe 5 ani | 10–30 s | Secțiunea lipsește și pagina spune de ce. Fără date de piață (`fetch_market_data`), analiza se oprește. |
 | 2. Indicatori, profil de sector, comunicatul 8-K | `builder.assemble_indicators`, `sectors.resolve_playbook`, `earnings_release` | câteva secunde | Se folosește profilul „general”; raportul nu are sursa [S1]. |
-| 3. Date verificate (doar yfinance + SEC) | `report.build_verified_data`, `report.english_keys` | instant | Nu e cazul. |
+| 3. Date verificate (doar yfinance + SEC) și calculele aplicației | `verified_data.build_verified_data`; `valuation_signals` (reacțiile la raportări, DCF invers), `capex_depreciation`, `owner_earnings` | instant | Un calcul fără date apare ca indisponibil, cu motivul. |
 | 4a. Cercetarea Gemini: estimări istorice, KPI de sector, profil | `research` | ~1 min; refolosită ≤ 30 de zile | Graficele rămân fără consens istoric. |
-| 4b. Cercetare web locală (opțională), în paralel cu 4a | `web_research`, `web_search`, `local_llm` | 5–15 min, plus gândirea | Raportul se scrie fără ea; motivul se salvează. |
+| 4b. Cercetare web locală (opțională), în paralel cu 4a | `web_research`, `web_search`, `local_llm`; rezultatele trec prin `credible_sources` | 5–15 min, plus gândirea | Raportul se scrie fără ea; motivul se salvează. |
 | 4c. Raport, după 4b | `report.run_report_local` sau `report.run_report` (Gemini) | <ul><li>local: 6–60+ min;</li><li>Gemini: ~1 min.</li></ul> | <ul><li>Pe `auto`: dacă localul eșuează, scrie Gemini.</li><li>Eroarea se salvează.</li><li>Pagina arată raportul anterior (≤ 30 de zile).</li></ul> |
 | 5. Normalizare | `report.normalize_report` | instant | Nu e cazul. Pasul face trei lucruri: <ul><li>cheile englezești → chei interne;</li><li>calificativele → forma canonică;</li><li>elimină marcajele `[cite: …]`.</li></ul> |
 | 6. Salvare | `builder._save_with_retry` → `company_analyses` | instant | Se reîncearcă de 3 ori. |
@@ -115,9 +124,9 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 |---|---|---|
 | web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `templates/`, `static/` | servicii, db, core |
 | tasks | `tasks/jobs.py`, `tasks/scheduler.py` | servicii, db, core |
-| domeniu A | `reddit_ingest`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `ranking`, `movers`, `backtest` | clienți, db, core |
+| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `evaluation`, `history_backtest`, `price_factors`, `coverage`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
 | domeniu B | `services/analysis/*` | clienți, db, core |
-| clienți externi | `reddit_client`, `reddit_rss`, `finance_provider`, `gemini_client`, `local_llm`, `web_search`, `analysis/sec_edgar` (`SecClient`) | core |
+| clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client` | core |
 | db | `db/models.py`, `db/session.py`, `db/kv.py` | core |
 | core | `core/config.py`, `core/i18n.py`, `core/logging.py`, `core/metrics.py` | — |
 
@@ -131,23 +140,26 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 ## 5. Date
 
-SQLite în `data/app.db` (8 MB). Schema e gestionată de Alembic (migrările 0001–0011); la pornire, `init_db` creează
+SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0011); la pornire, `init_db` creează
 tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`), deci o bază veche merge și fără `alembic upgrade`.
 
-| Tabel | Subsistem | Rânduri (19.11) | Rol |
+| Tabel | Subsistem | Rânduri (27.11) | Rol |
 |---|---|---|---|
-| `social_posts` / `social_comments` | A | 669 / 100 | Textul brut de pe Reddit. |
-| `tickers` | A | 477 | Cache-ul validării: valid 24h, invalid 30 de zile. |
-| `ticker_mentions` | A | 527 | Legătura dintre mențiune și ticker, cu sentiment și calitate. |
-| `ticker_daily_aggs` | A | 439 | Agregatele zilnice. |
-| `fundamentals_snapshots` | A | 1.666 | Un snapshot yfinance pe ticker pe zi. |
-| `score_snapshots` | A | 3.460 | Scorurile, cu `explanation_json`. |
-| `signal_outcomes` | A | 625 | Backtest: 429 complete, 90 parțiale, 106 în așteptare. `extra_json`: orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare. |
+| `social_posts` / `social_comments` | A | 4.993 / 17.332 | Textul brut de pe Reddit. |
+| `tickers` | A | 2.104 | Cache-ul validării: valid 24h, invalid 30 de zile. |
+| `ticker_mentions` | A | 4.058 | Legătura dintre mențiune și ticker, cu sentiment și calitate. |
+| `ticker_daily_aggs` | A | 1.829 | Agregatele zilnice. |
+| `reddit_attention` | A | 793 | Capturile zilnice ApeWisdom (0009). |
+| `reddit_history_daily` / `subreddit_daily_posts` | A | 28.956 / 4.495 | Importul istoric Arctic Shift, doar totaluri pe zi (0010). |
+| `daily_prices` | A | 473.955 | Prețurile zilnice ajustate: momentumul și backtesturile (0010). |
+| `fundamentals_snapshots` | A | 3.479 | Un snapshot yfinance pe ticker pe zi. |
+| `score_snapshots` | A | 23.717 | Scorurile, cu `explanation_json` și `momentum_score` (0011). |
+| `signal_outcomes` | A | 2.521 | Backtest live, din 11 zile de captură. `extra_json`: orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare. |
 | `watchlist_items` / `earnings_events` | A | 3 / 75 | Watchlist și calendar. |
 | `subreddit_configs` | A | — | Subreddit-urile active. |
-| `company_analyses` | B | 18 (4 simboluri, 1,6 MB) | Câte un payload JSON imutabil pe fiecare generare. |
-| `analysis_runs` | B | nou | Fiecare generare în fundal: stare, opțiuni, progres pe etape, eroare, analiza rezultată. |
-| `analysis_run_stages` | B | nou | Rezultatul etapelor scumpe terminate (web, cercetare Gemini, raport), refolosit la „Reia”. |
+| `company_analyses` | B | 27 (7 simboluri) | Câte un payload JSON imutabil pe fiecare generare. |
+| `analysis_runs` | B | 24 | Fiecare generare în fundal: stare, opțiuni, progres pe etape, eroare, analiza rezultată. |
+| `analysis_run_stages` | B | 25 | Rezultatul etapelor scumpe terminate (web, cercetare Gemini, raport), refolosit la „Reia”. |
 | `settings_kv` | comun | — | Setări din UI, lock-uri, ultima rulare a joburilor. |
 
 Nu există o politică de păstrare a datelor: totul rămâne pentru totdeauna. La volumul actual nu e o problemă.
@@ -161,7 +173,7 @@ Fiecare generare salvează un rând nou și nu modifică rândurile vechi. Avant
 
 | Grup de chei | Ce conține |
 |---|---|
-| intrări | `profile`, `indicators`, `verified_data` (chei în engleză), `estimates`, `analysts`, `health`, `insiders`, `holders`, `news`, `filings` |
+| intrări | `profile`, `indicators`, `verified_data` (chei în engleză; plus calculele aplicației: `earnings_reactions`, `implied_growth`, `capex_depreciation`, `owner_earnings`), `estimates`, `analysts`, `health`, `insiders`, `holders`, `news`, `filings` |
 | raport | `report` (normalizat), `report_raw`, `report_error`, `report_sources`, `report_provider`, `report_model`, `report_options`, `report_lang`, `sector_profile`, `earnings_release`, `web_research`, `source_numbers` |
 | cercetare | `research_raw`, `research_sources`, `research_queries`, `research_at`, `research_reused_from`, `research_error` |
 
@@ -199,7 +211,9 @@ Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
 
 **Furnizori**
 - `auto`: modelul din LM Studio dacă e încărcat unul, altfel Gemini. Dacă modelul local eșuează, scrie Gemini.
-- `local`: doar modelul local.
+- `local`: doar modelul local. Dacă nu e pregătit, aplicația pornește serverul LM Studio și încarcă modelul prin comanda
+  `lms` (`LOCAL_LLM_AUTOSTART`); modelul încărcat de aplicație are `--ttl`, deci se descarcă după
+  `LOCAL_LLM_IDLE_MINUTES` (60) de minute nefolosit.
 - `gemini`: doar Gemini.
 
 **Răspuns structurat**
@@ -211,6 +225,9 @@ Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
 - blocul DATE VERIFICATE;
 - comparațiile calculate de aplicație;
 - liste închise de id-uri pentru surse;
+- lista surselor credibile în engleză (`credible_sources.py`): surse primare, presă financiară și publicații de
+  specialitate; site-urile blocate (agregatoare, fabrici de rapoarte de piață) sunt scoase din căutări, știri și
+  cercetarea Gemini, iar valorile atribuite lor se elimină (`research.drop_blocked`);
 - verificarea fiecărei cifre la afișare;
 - eliminarea marcajelor `[cite: …]`.
 
@@ -257,7 +274,8 @@ ultimele 10 generări apar în `/admin/status`, împreună cu contorul zilnic de
 
 376 de teste, toate fără rețea (coada de rulări rulează sincron în teste):
 - yfinance, Reddit, Gemini și SEC sunt înlocuite cu fake-uri;
-- `conftest.py` oprește cercetarea web și detectarea modelului local.
+- `conftest.py` oprește cercetarea web, detectarea modelului local și comanda `lms`, iar adresa LM Studio din teste
+  e un port închis, ca nicio cerere să nu încarce modelul real.
 
 Rulare: `python -m pytest -q`.
 
@@ -282,7 +300,7 @@ Rulare: `python -m pytest -q`.
 | A3 | Pagini randate pe server (Jinja2) + JS simplu, fără SPA | Simplu și fără pas de build | Pagini mari (`analysis.html`) | Doar dacă interfața devine foarte interactivă |
 | A4 | Analiza ca snapshot JSON imutabil | Istoric, rezervă, refolosirea cercetării, verificare față de datele de atunci | Fără versiune, fără interogări pe câmpuri | La T4 |
 | A5 | AI-ul primește date verificate, iar cifrele lui se verifică | AI-ul greșește cifrele și comparațiile (ex. „P/E 17,8 sub 10,3”) | Prompturi mai lungi; o cifră inventată poate coincide cu una reală | — |
-| A6 | Modelul local prin API-ul LM Studio, compatibil OpenAI; aplicația nu gestionează modelele | Schimbi modelul fără cod; GPU-ul rămâne sub controlul tău | Aplicația doar detectează ce e încărcat | — |
+| A6 | Modelul local prin API-ul LM Studio, compatibil OpenAI. *(v4)* Aplicația îl pornește și îl încarcă prin comanda `lms`, cu descărcare automată după 60 min nefolosit | Schimbi modelul fără cod (`LOCAL_LLM_LOAD_MODEL`); placa video se eliberează singură | Depinde de `lms` din instalarea LM Studio; încărcarea durează 1–2 minute | — |
 | A7 | Căutare fără cheie (`ddgs` + `trafilatura`); comunicatul de rezultate direct din SEC | 0 lei; site-urile IR și agențiile blochează cererile automate | Rezultate mai slabe decât Google Search | Dacă apare o sursă gratuită mai bună |
 | A8 | Cercetarea Gemini refolosită până la următorul trimestru raportat | Consensul istoric nu se mai schimbă; economisește 2 din 3 cereri | Profilul companiei poate rămâne vechi până la 30 de zile | — |
 | A9 | i18n cu text englez ca cheie și cataloage JSON, plus limba într-un contextvar | Engleza e limba principală; un text fără traducere rămâne lizibil | Traducerea trebuie ținută la zi manual | — |
@@ -295,7 +313,7 @@ Rulare: `python -m pytest -q`.
 | # | Problemă | Cerințe | Propunere | Efort |
 |---|---|---|---|---|
 | T1 | Generarea unei analize rulează în firul cererii HTTP: fără progres, fără anulare, pierdută la repornire | ANL-13, Q-06, OPS-06 | ✅ Job de analiză pe server, cu starea și rezultatul fiecărei etape salvate (§9.1) | M |
-| T2 | Nimic comis din 2026-11-12: peste 110 fișiere modificate sau noi față de commit-ul de bază `d5d3553` | — | Commit-uri pe teme: refactorizare, analiză, profiluri de sector, cercetare web, i18n, documentație | S |
+| T2 | Nimic comis din 2026-11-12: peste 110 fișiere modificate sau noi față de commit-ul de bază `d5d3553` | — | ✅ (23–27.11) commit-uri pe teme: `b624d21` (v3), `72c3fb3` (surse credibile), `145d851` (precizia tickerelor), `d5bd802` (amortizare, evaluare, momentum, sentiment), `f318e05` (profitul acționarilor) | S |
 | T3 | O singură limită de timp pentru modelul local; nu se vede unde se duce timpul | ANL-14, D1 | ✅ Buget pe etape; răspuns în flux (streaming) de la LM Studio, cu token/s și etapa curentă salvate în progres. *(v2)* Streaming-ul e o condiție pentru anularea din T1: un apel fără flux nu poate fi oprit curat | M |
 | T4 | Payload fără versiune; două vocabulare pentru chei | Q-10 | `payload_version: 2` cu chei interne în engleză, plus un singur adaptor care citește payload-urile vechi | M |
 | T5 | Module mari: `report.py` (826 de linii), `builder.py` (742), `analysis.html` (790) | Q-10 | (22.11, a doua tură) `pipeline.py` (opțiuni, fire de execuție, contextul cercetării), `evaluation.py`, `page_excerpt.py`, `health_scores.py`. ✅ (22.11) builder → `indicators.py`, `store.py`; report → `verified_data.py`, `report_normalize.py`; șablonul → `partials/analysis/*`. Împărțire fără schimbare de comportament (§9.2) | M |
@@ -306,7 +324,7 @@ Rulare: `python -m pytest -q`.
 | T10 | Evaluarea scorului nu spune cât de sigură e și pune toate datele de captură la un loc | SCR-05, SCR-06 | ✅ *(v2)* Corelație pe fiecare dată, apoi medie și statistică t; perioade nesuprapuse (sau erori Newey-West); orizonturi +1…+30 de zile; control pentru randamentul anterior; prag pe perioade independente, nu pe zile | S |
 | T11 | Cele două subsisteme nu se leagă | ANL-17, UI-05 | ✅ (22.11) Semnalul Reddit afișat în analiză; linkuri spre analiză din dashboard și din watchlist | S |
 | T12 | *(v2)* Clasamentul recompensează trendul Reddit, pe care studiile îl asociază cu scăderi pe 1–20 de zile | SCR-07, D3 | ✅ Imediat, fără cod: ponderea trendului la 0 din `/settings`. Apoi avertismentul „hype risk” | S |
-| T13 | *(v2)* RSS dă puține date, iar OAuth cere aprobarea Reddit | ING-02, ING-05, ING-06, D2 | ◐ (22.11) client ApeWisdom (`apewisdom.py`), capturi zilnice în `reddit_attention` (migrarea 0009), jobul `apewisdom`, candidați și trend din ApeWisdom (`reddit_attention.py`). Arctic Shift lipsește. Client ApeWisdom (după verificarea termenilor); import Arctic Shift pentru backtestul istoric | M |
+| T13 | *(v2)* RSS dă puține date, iar OAuth cere aprobarea Reddit | ING-02, ING-05, ING-06, D2 | ◐ (22.11) client ApeWisdom (`apewisdom.py`), capturi zilnice în `reddit_attention` (migrarea 0009), jobul `apewisdom`, candidați și trend din ApeWisdom (`reddit_attention.py`). ✅ (23.11) Arctic Shift: sursa live implicită (`reddit_arctic.py`) și importul istoric pe 2 ani (`reddit_history.py`, 445.975 de postări) cu backtestul lui (`history_backtest.py`: fără semnal). Client ApeWisdom (după verificarea termenilor); import Arctic Shift pentru backtestul istoric | M |
 | T14 | *(v2)* Cifrele derivate le scrie modelul, iar verificatorul cere potrivire exactă | ANL-18, ANL-19, ANL-20, Q-01 | ◐ (22.11) cifrele cu ID (`facts.py`, `{F…}` în prompt și în raport) și repararea țintită (`repair.py`); netestate încă pe un model real. ◐ (22.11) setul de regresie: 10 tickere, `app/services/analysis/quality.py`, `python -m app.cli quality` și tabelul din `/admin/status`. ◐ verificatorul acceptă procentele calculabile și pragurile standard (v3); ID-urile pentru cifre, repararea țintită și setul de regresie lipsesc. ID-uri pentru toate cifrele calculate; verificator cu toleranțe; reparare țintită; set de regresie de ~10 tickere | M |
 | T15 | *(v2)* Contextul mare face raportul local lent | ANL-21, D1 | ◐ (22.11) cache de pagini pe disc (`page_cache.py`, `data/cache/pages`, 7 zile), cel mult 10 știri fără duplicate de poveste. ◐ (22.11) paragrafele relevante din paginile citite (`relevant_excerpt`). Fragmente relevante din pagini, cache de pagini, știri limitate, raport pe secțiuni | M |
 | T16 | *(v2)* Simbolurile ambigue și ETF-urile de indice intră în clasament | TKR-04, SCR-08 | ✅ $cashtag obligatoriu pentru simbolurile ambigue; SPY și ETF-urile de indice scoase; mențiuni anormale | S |
@@ -384,9 +402,9 @@ pentru că testele le înlocuiesc acolo. Modulele vechi re-exportă numele mutat
 
 | Etapă | Ce | De ce în ordinea asta |
 |---|---|---|
-| 0 | T2: commit-uri pe teme (doar cu acordul tău). `.env`: ponderile Reddit la valorile noi (T12) | Lucrul din ultimele 10 zile nu are încă un punct de revenire. |
+| 0 | ✅ T2: commit-uri pe teme (23–27.11). Ponderile Reddit la 0, salvate în `/settings` (T12, SCR-09) | Lucrul are acum puncte de revenire. |
 | 1 | ✅ T1 + T3 + T6 (22.11) | Generarea în fundal, bugetele de timp, anularea, contorul Gemini. |
 | 2 | ✅ T10, T9, T12, T16, ANL-16 (22.11); rămân T13 (după D2) și T7 (D4) | Evaluarea semnalului e corectă; lipsesc datele: sursa Reddit și rularea continuă. |
 | 3 | T4 + T5, apoi restul din T14 + T15 | Refactorizarea întâi, ca ID-urile cifrelor (T14) să intre direct în noul format de payload (T4). |
 | 3b | ✅ T5, T8, T11 (22.11) | Împărțirea modulelor, straturile, legătura dintre subsisteme. |
-| 4 | T4, restul din T14 + T15, T7 (după D4), T13 (după D2) | Formatul payload-ului, cifrele cu ID-uri, contextul mic; datele Reddit. |
+| 4 | T4, restul din T14 + T15, T7 (după D4); ✅ T13 (23.11) | Formatul payload-ului, cifrele cu ID-uri, contextul mic. |

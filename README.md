@@ -1,8 +1,12 @@
 # Invest2
 
-Aplicație personală care scanează subreddit-uri de investiții, extrage acțiunile discutate,
-le combină cu date forward-looking de la analiști (yfinance) și produce un ranking explicabil.
+Aplicație personală de cercetare a acțiunilor americane. Urmărește acțiunile discutate pe subreddit-urile de investiții
+(arhiva Arctic Shift și ApeWisdom), le pune într-un clasament explicabil din datele analiștilor (yfinance) și momentumul
+prețului, iar la cerere face analiza completă a unei companii, cu un raport scris de AI în care fiecare cifră e verificată.
 **Nu este sfat financiar.**
+
+Locația: `C:\Users\George\Python\invest2`; pagina: http://127.0.0.1:8000. Iconița „invest2” de pe desktop pornește
+serverul (dacă nu rulează deja) și deschide pagina.
 
 Documentație:
 - [docs/CERINTE.md](docs/CERINTE.md): ce trebuie să facă aplicația, stadiul fiecărei cerințe, deciziile deschise;
@@ -28,20 +32,31 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 - UI: http://127.0.0.1:8000 · Admin/joburi: http://127.0.0.1:8000/admin/status
+- Pe PC-ul tău (Python din Microsoft Store, fără venv): iconița de pe desktop sau `scripts\start_invest2.ps1` pornește
+  serverul ascuns, cu jurnalul în `data\server.log`; `scripts\stop_invest2.ps1` îl oprește.
 - Health: `/health` · Metrics Prometheus: `/metrics`
 
-La pornire, scheduler-ul rulează imediat joburile întârziate (ingestie Reddit, ranking,
-fundamentale, earnings, backtest), apoi la intervalele din `.env`.
+La pornire, scheduler-ul rulează imediat joburile întârziate (ingestie Reddit, ApeWisdom, ranking,
+fundamentale și prețurile zilnice, earnings, backtest, backup), apoi la intervalele din `.env`.
 
 ## Comenzi manuale
 
 ```powershell
 python -m app.cli reddit          # ingestie + extragere tickere + agregate
+python -m app.cli apewisdom       # mențiunile ApeWisdom din ultimele 24 h
 python -m app.cli ranking
-python -m app.cli fundamentals    # re-validare tickere suspecte + fundamentale
+python -m app.cli fundamentals    # re-validare tickere suspecte + fundamentale + prețurile zilnice (momentum)
+python -m app.cli earnings        # calendarul de raportări al watchlist-ului
+python -m app.cli backtest        # captura semnalelor + randamentele
+python -m app.cli backup          # copia bazei de date
 python -m app.cli revalidate      # re-verifică tickerele fără nume de companie (--all = toate)
 python -m app.cli rescore-sentiment   # recalculează sentimentul mențiunilor (--days N = doar ultimele N zile)
 python -m app.cli show-config
+python -m app.cli quality         # cifrele verzi / albastre / roșii ale rapoartelor de referință (fără rețea)
+python -m app.cli ticker-precision    # precizia extragerii tickerelor pe setul etichetat (TKR-03)
+python -m app.cli sentiment-eval      # metodele de sentiment pe mențiunile etichetate (SEN-03)
+python -m app.cli price-factors       # backtestul factorilor de preț (momentum, maxim 52 săpt.)
+python -m app.cli reddit-history      # importul istoric Arctic Shift + backtestul istoric (durează ore)
 ```
 
 Sau din UI, butonul „Rulează acum” din `/admin/status`, sau HTTP:
@@ -49,12 +64,12 @@ Sau din UI, butonul „Rulează acum” din `/admin/status`, sau HTTP:
 
 ## Analiză companie (`/analiza/<TICKER>`)
 
-Introduci un ticker, apeși „Generează" (30–90 s), iar rezultatul se păstrează 24h
-(`ANALYSIS_CACHE_HOURS`). Pagina conține:
+Introduci un ticker și apeși „Generează" (Gemini: 1–2 min; modelul local: 6–60+ min). Generarea rulează în fundal, cu
+progres pe etape, anulare și reluare; rezultatul se păstrează 24h (`ANALYSIS_CACHE_HOURS`). Pagina conține:
 
 - **Raport de analist** (sus): verdict pe 3 axe (evaluare / momentum / încredere în date), rezumat,
   interpretarea indicatorilor, catalizatori recenți, „de urmărit" măsurabil (indicator + prag + când),
-  discrepanțe. Gemini primește un bloc **DATE VERIFICATE** (yfinance + SEC: evaluare, marje, datorii,
+  discrepanțe. Modelul (local sau Gemini) primește un bloc **DATE VERIFICATE** (yfinance + SEC: evaluare, marje, datorii,
   istoric surprize, estimări, **revizii ale estimărilor**, ținte analiști și **competitorii din aceeași industrie
   cu mediana lor**) și caută pe web doar informații calitative. Fiecare cifră din raport e **verificată automat**
   față de aceste date: verde = există în date, roșu = nu (web sau calcul nearătat).
@@ -67,6 +82,14 @@ Introduci un ticker, apeși „Generează" (30–90 s), iar rezultatul se păstr
   a numerarului, calitatea profitului — acumulări Sloan, conversia în FCF, compensații în acțiuni —, diluare,
   răscumpărări), bilanțul pe ultimele trimestre și scorurile **Piotroski F** (9 criterii), **Altman Z / Z''** și
   **Beneish M**, fiecare cu criteriile explicate.
+- **Reacții și creșterea inclusă în preț**: mișcarea prețului (față de S&P 500) după ultimele 8 raportări și creșterea
+  anuală a fluxului de numerar pe care o presupune prețul de azi (DCF invers, pe ultimele 4 trimestre și pe ultimul an
+  fiscal).
+- **Investiții și amortizare** (argumentul lui Michael Burry despre serverele AI): investițiile față de venituri, fluxul
+  operațional și amortizare, durata de viață implicită a activelor, duratele declarate de companii și un scenariu cu
+  serverele amortizate în 3 ani.
+- **Profitul acționarilor și răscumpărările** (al doilea argument al lui Burry): cât din răscumpărări doar compensează
+  acțiunile date angajaților, cât costă acestea la prețul pieței și cât din fluxul de numerar liber rămâne acționarilor.
 - **Tranzacțiile insiderilor**: din formularele **SEC Form 4** din ultimele 12 luni (Yahoo doar ca rezervă) — fiecare
   cumpărare / vânzare pe piață cu data, insiderul și funcția, prețul mediu și intervalul, valoarea, **% din deținere**
   și dacă a fost făcută printr-un **plan 10b5-1** (programată dinainte); separat acordările, exercitările, reținerile
@@ -79,7 +102,7 @@ Introduci un ticker, apeși „Generează" (30–90 s), iar rezultatul se păstr
   OCF, marjă brută și un KPI de sector ales de Gemini (ex. venituri AI). Sub fiecare trimestru:
   surpriza față de consens (verde/roșu), „Est." pentru viitor. La marje surpriza e în puncte procentuale.
 - **Puncte Forte și Avantaje Competitive** (3, fiecare cu dovadă) lângă **Zone Vulnerabile și Indicatori
-  de Risc în Viitor** (3, fiecare cu indicatorul de urmărit) — Gemini.
+  de Risc în Viitor** (3, fiecare cu indicatorul de urmărit) — din raport.
 - **Profil** (puncte cheie cu surse), **știri** (Google News + Yahoo Finance RSS, sursele majore primele),
   **filing-uri SEC** recente.
 
@@ -103,6 +126,8 @@ Modelul local primește aceleași date verificate, comunicatul de rezultate din 
 **caută singur pe internet** înainte (căutare web și de știri + citirea paginilor, fără cheie API; `LOCAL_LLM_WEB`).
 Implicit „gândește" înainte (`LOCAL_LLM_REASONING=medium`): pe AVGO, cu Qwen3.8-27B pe o placă de 16 GB, raportul a
 durat 20–31 min și a avut 46–50 de cifre verificate (fără gândire: ~6 min, 24); căutarea pe internet adaugă 5–15 min.
+Căutările, știrile și cercetarea Gemini trec prin lista surselor credibile în engleză (`credible_sources.py`: surse
+primare, presă financiară, publicații de specialitate); site-urile blocate sunt eliminate.
 
 În pagina de analiză alegi, la fiecare generare, **cine scrie raportul** (automat / model local / Gemini), dacă modelul
 local caută pe internet și **profilul de sector** (detectat automat; profilurile AI: cipuri, echipamente,
@@ -110,9 +135,14 @@ infrastructură data center, hyperscaleri, software). Profilul dă temele obliga
 „Analiză de sector"), KPI-urile, riscurile tipice, căutările standard și sursele de specialitate. Detalii și setări în
 DESPRE_APLICATIE.md.
 
+Butonul **Pornește modelul local** din meniul lateral pornește LM Studio și încarcă modelul (prin comanda `lms`); un
+raport cu „Model local” ales îl pornește singur (`LOCAL_LLM_AUTOSTART`), iar modelul se descarcă după 60 de minute
+nefolosit (`LOCAL_LLM_IDLE_MINUTES`), ca placa video să fie liberă. Manual:
+
 ```powershell
 lms server start
 lms load qwen/qwen3.8-27b --context-length 32768
+lms unload --all   # eliberează placa video
 ```
 
 Limitele Gemini (`app/services/gemini_client.py`): la limita **pe minut** (cereri sau tokeni) și la supraîncărcare (503)
@@ -125,13 +155,14 @@ zilnică), pagina arată ultimul raport din ultimele 30 de zile, marcat cu data 
 
 | `REDDIT_MODE` | Ce primești |
 |---|---|
-| `auto` (implicit) | `oauth` dacă există `REDDIT_CLIENT_ID`/`SECRET`, altfel `rss` |
+| `auto` (implicit) | `oauth` dacă există `REDDIT_CLIENT_ID`/`SECRET`, altfel `arctic` |
+| `arctic` | Arhiva Arctic Shift (`reddit_arctic.py`): postările noi și cele mai noi comentarii, preluate la câteva secunde după publicare, fără cele șterse de moderatori; fără voturi (factorul de calitate e neutru) |
 | `oauth` | API oficial: scor + nr. comentarii per postare, arborele de comentarii al celor mai discutate postări |
-| `rss` | Feed-uri publice: postări + cele mai noi comentarii; fără scoruri (factorul de calitate e neutru) |
+| `rss` | Feed-uri publice: postări + cele mai noi comentarii; blocate de Reddit din 15.11.2026 |
 | `public_json` | Endpoint-urile `.json` publice — blocate de Reddit (403); la primul 403 trece pe RSS |
 
-Feed-urile neautentificate sunt limitate la ~10 cereri/minut; clientul RSS așteaptă 6,5 s între
-cereri și se oprește după 3 răspunsuri 429 consecutive.
+Sursa se alege și din `/settings`. Atenția pe tot Reddit-ul vine separat, de la ApeWisdom (jobul `apewisdom`). Dacă alegi
+RSS: 6,5 s între cereri și oprire după 3 răspunsuri 429 consecutive.
 
 ## Teste
 
@@ -139,7 +170,8 @@ cereri și se oprește după 3 răspunsuri 429 consecutive.
 python -m pytest -q
 ```
 
-Testele nu fac apeluri de rețea (yfinance, Reddit și Gemini sunt înlocuite cu fake-uri).
+Testele nu fac apeluri de rețea (yfinance, Reddit, SEC și Gemini sunt înlocuite cu fake-uri) și nu pornesc LM Studio.
+Sunt 376 și trec toate înainte de fiecare commit.
 
 ## Structură
 

@@ -13,7 +13,7 @@
     </div>
     <div class="d-title"><h2>{{ d.symbol }}</h2><span class="name">{{ d.name }}</span></div>
     <div class="d-price">
-      <span class="p">{% if r.current_price is not none %}${{ '{:,.2f}'.format(r.current_price) }}{% else %}—{% endif %}</span>
+      <span class="p">{% if r.get('current_price') is not none %}${{ '{:,.2f}'.format(r.current_price) }}{% else %}—{% endif %}</span>
       <span class="c" data-month-change>&nbsp;</span>
       {% if r.market_cap %}<span class="c">{% if r.market_cap >= 1e12 %}${{ '%.2f'|format(r.market_cap / 1e12) }} T{% else %}${{ '%.0f'|format(r.market_cap / 1e9) }} B{% endif %}</span>{% endif %}
       {% if r.sector %}<span class="c">{{ r.sector }}</span>{% endif %}
@@ -33,15 +33,15 @@
           <span class="meta">{% if rep.older %}{{ _("previous report, %(when)s", when=rep.when) }}{% else %}{{ rep.when }}{% endif %}{% if rep.model %}, {{ rep.model }}{% endif %}{% if rep.lang %}, {{ _("in English") if rep.lang == "en" else _("in Romanian") }}{% endif %}</span>
           <a href="/analiza/{{ d.symbol }}">{{ _("Open the analysis") }}</a>
         </h3>
-        {% set axis_labels = {'evaluare': _('Valuation'), 'momentum': _('Momentum'), 'incredere': _('Confidence in the data')} %}
+        {% set axis_labels = {'valuation': _('Valuation'), 'momentum': _('Momentum'), 'confidence': _('Confidence in the data')} %}
         <div class="verdicts">
           {% for axis, v in rep.verdict %}
-            <div class="v"><span class="k">{{ axis_labels[axis] }}</span><span class="val">{{ _(v.rating)|capitalize }}</span><p>{{ v.motiv }}</p></div>
+            <div class="v"><span class="k">{{ axis_labels[axis] }}</span><span class="val">{{ _(v.rating)|capitalize }}</span><p>{{ v.reason }}</p></div>
           {% endfor %}
         </div>
-        {% if rep.view.rezumat %}<p class="d-summary">{{ rep.view.rezumat }}</p>{% endif %}
-        {% if rep.view.fundamentale %}
-          <ul class="d-facts">{% for f in rep.view.fundamentale[:4] %}<li>{{ f.text }}</li>{% endfor %}</ul>
+        {% if rep.view.summary %}<p class="d-summary">{{ rep.view.summary }}</p>{% endif %}
+        {% if rep.view.fundamentals %}
+          <ul class="d-facts">{% for f in rep.view.fundamentals[:4] %}<li>{{ f.text }}</li>{% endfor %}</ul>
         {% endif %}
       </section>
       <section class="d-block">

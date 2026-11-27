@@ -23,6 +23,7 @@ from app.services.analysis.builder import (
     previous_report,
 )
 from app.services.analysis.facts import format_value as format_fact
+from app.services.analysis.store import load_payload
 from app.services.analysis.insiders import count_label
 from app.services.analysis.sectors import playbook_choices
 from app.services.local_llm import loaded_model
@@ -100,7 +101,7 @@ def analysis_page(request: Request, symbol: str, db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
     settings = get_settings()
     row = latest_analysis(db, symbol)
-    payload = json.loads(row.payload_json) if row else None
+    payload = load_payload(row)
     age_hours = None
     if row:
         age_hours = (datetime.now(tz=timezone.utc) - utc(row.created_at)).total_seconds() / 3600
@@ -130,10 +131,10 @@ def analysis_page(request: Request, symbol: str, db: Session = Depends(get_db)):
         if last_run.status in runs.ACTIVE or (newer and recent and last_run.status in runs.RESUMABLE):
             run = runs.run_view(db, last_run)
     if report:
-        strengths = [{"title": s["titlu"], "detail": s["detaliu"], "evidence": s["dovada"]} for s in report["puncte_forte"]]
-        risks = [{"title": r["titlu"], "detail": r["detaliu"], "watch": r["semnal"], "evidence": r["dovada"]}
-                 for r in report["riscuri"]]
-    else:  # analize generate înainte de raport
+        strengths = [{"title": s["title"], "detail": s["detail"], "evidence": s["evidence"]} for s in report["strengths"]]
+        risks = [{"title": r["title"], "detail": r["detail"], "watch": r["signal"], "evidence": r["evidence"]}
+                 for r in report["risks"]]
+    else:  # analyses saved before the report existed keep their own top-level lists
         strengths = (payload or {}).get("strengths") or []
         risks = (payload or {}).get("risks") or []
     return templates.TemplateResponse(request, "analysis.html", {

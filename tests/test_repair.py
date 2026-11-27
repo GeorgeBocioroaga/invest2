@@ -20,18 +20,18 @@ def checkers():
 
 def report():
     return {
-        "verdict": {"evaluare": {"rating": "fair", "motiv": "Price 100 vs target 120: upside of 23% to the mean."}},
-        "rezumat": "Solid quarter, margin 77.7% and growth everywhere.",
-        "fundamentale": [{"text": "Price 100", "dovada": "price_usd"}, {"text": "Backlog of 99 billion", "dovada": "x"}],
-        "sector": [], "puncte_forte": [], "riscuri": [{"detaliu": "Customer share 31%", "titlu": "t"}],
-        "catalizatori": [{"text": "Order worth 10 billion", "efect": "up"}],
+        "verdict": {"valuation": {"rating": "fair", "reason": "Price 100 vs target 120: upside of 23% to the mean."}},
+        "summary": "Solid quarter, margin 77.7% and growth everywhere.",
+        "fundamentals": [{"text": "Price 100", "evidence": "price_usd"}, {"text": "Backlog of 99 billion", "evidence": "x"}],
+        "sector": [], "strengths": [], "risks": [{"detail": "Customer share 31%", "title": "t"}],
+        "catalysts": [{"text": "Order worth 10 billion", "effect": "up"}],
     }
 
 
 def test_red_sentences_lists_the_checked_texts_with_red_figures_only():
     items = repair.red_sentences(report(), checkers())
-    assert [i["path"] for i in items] == [("verdict", "evaluare", "motiv"), ("rezumat",), ("fundamentale", 1, "text"),
-                                         ("riscuri", 0, "detaliu")]
+    assert [i["path"] for i in items] == [("verdict", "valuation", "reason"), ("summary",), ("fundamentals", 1, "text"),
+                                         ("risks", 0, "detail")]
     assert items[0]["red"] == ["23%"] and items[1]["red"] == ["77.7%"]  # catalysts (news) are not repaired
 
 
@@ -50,12 +50,12 @@ def test_repair_keeps_only_the_fixes_that_improve():
 
     original = report()
     fixed, summary = repair.repair_report(original, FACTS, VERIFIED, checkers(), ask)
-    assert fixed["verdict"]["evaluare"]["motiv"] == "Price 100 vs target 120: upside of +20.0% to the mean."
-    assert fixed["rezumat"] == original["rezumat"] and fixed["fundamentale"][1]["text"] == "Backlog of 99 billion"
+    assert fixed["verdict"]["valuation"]["reason"] == "Price 100 vs target 120: upside of +20.0% to the mean."
+    assert fixed["summary"] == original["summary"] and fixed["fundamentals"][1]["text"] == "Backlog of 99 billion"
     assert summary["tried"] == 4 and summary["fixed"] == 1 and summary["error"] is None
     assert summary["changes"] == [{"before": "Price 100 vs target 120: upside of 23% to the mean.",
                                    "after": "Price 100 vs target 120: upside of +20.0% to the mean."}]
-    assert original["verdict"]["evaluare"]["motiv"].endswith("23% to the mean.")  # the input is not changed
+    assert original["verdict"]["valuation"]["reason"].endswith("23% to the mean.")  # the input is not changed
     prompt = prompts[0]
     assert "1. Price 100 vs target 120: upside of 23% to the mean.\n   unverified: 23%" in prompt
     assert "F1 = +20.0%" in prompt and "between X and Y" in prompt and "English" in prompt
@@ -68,7 +68,7 @@ def test_repair_failure_or_nothing_to_fix_leaves_the_report():
     fixed, summary = repair.repair_report(report(), FACTS, VERIFIED, checkers(), boom)
     assert fixed == report() and summary["error"] == "LM Studio stopped" and summary["fixed"] == 0
 
-    clean = {"verdict": {}, "rezumat": "Price 100.", "catalizatori": [{"text": "10 billion"}]}
+    clean = {"verdict": {}, "summary": "Price 100.", "catalysts": [{"text": "10 billion"}]}
     called = []
     fixed, summary = repair.repair_report(clean, FACTS, VERIFIED, checkers(), lambda p: called.append(p))
     assert fixed is clean and summary["tried"] == 0 and called == []
@@ -112,10 +112,12 @@ def test_run_repair_chooses_the_model_and_respects_the_setting(monkeypatch):
     assert repair.run_repair(report(), {"provider": "local"}, FACTS, verified, [], off, "en",
                              FakeProgress())[1] is None
     # a resumed run reuses the saved repair
+    # (saved before v3: its report has the old keys and is read with the canonical ones)
     saved = {"report": {"rezumat": "saved"}, "summary": {"tried": 1, "fixed": 1}}
     resumed = FakeProgress(saved=saved)
-    assert repair.run_repair(report(), {"provider": "local"}, FACTS, verified, [], settings, "en",
-                             resumed) == (saved["report"], saved["summary"])
+    reused, reused_summary = repair.run_repair(report(), {"provider": "local"}, FACTS, verified, [], settings, "en",
+                                               resumed)
+    assert reused["summary"] == "saved" and reused["risks"] == [] and reused_summary == saved["summary"]
     assert resumed.stages == [("repair", "reused")] and len(calls) == 1
 
 
@@ -138,7 +140,7 @@ def test_generation_with_repair_all_rewrites_a_gemini_report(monkeypatch):
     monkeypatch.setattr(repair, "gemini_ask", fake_gemini_ask)
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None, GEMINI_API_KEY="k", REPORT_REPAIR="all"))
     assert asked and payload["report_repair"]["tried"] >= 1
-    assert payload["report"]["rezumat"] == "Evaluare rezonabilă."
+    assert payload["report"]["summary"] == "Evaluare rezonabilă."
     assert {"before": "Evaluare rezonabilă; creștere de 123,4% a ceva.", "after": "Evaluare rezonabilă."} in \
         payload["report_repair"]["changes"]
 

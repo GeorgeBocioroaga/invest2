@@ -109,7 +109,7 @@
       <div class="card-title">{% if sector_profile %}{{ _("Sector analysis — %(label)s", label=_(sector_profile.label)) }}{% else %}{{ _("Sector analysis") }}{% endif %}</div>
       <table class="table an-sector">
         <tbody>
-          {% for x in report.sector %}<tr><th>{{ _(x.tema) }}</th><td>{{ x.constatare }}{% if x.dovada %} <span class="an-src">{{ x.dovada }}</span>{% endif %}</td></tr>{% endfor %}
+          {% for x in report.sector %}<tr><th>{{ _(x.theme) }}</th><td>{{ x.finding }}{% if x.evidence %} <span class="an-src">{{ x.evidence }}</span>{% endif %}</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>
@@ -194,39 +194,39 @@
       <div class="card">
         <div class="card-title">{{ _("Interpretation of the fundamentals") }}</div>
         <ul class="an-list">
-          {% for f in report.fundamentale %}
-            <li>{{ f.text }}{% if f.dovada %} <span class="an-src">{{ f.dovada }}</span>{% endif %}</li>
+          {% for f in report.fundamentals %}
+            <li>{{ f.text }}{% if f.evidence %} <span class="an-src">{{ f.evidence }}</span>{% endif %}</li>
           {% endfor %}
         </ul>
       </div>
       <div class="card">
         <div class="card-title">{{ _("Context and recent catalysts") }}</div>
         <ul class="an-list">
-          {% for c in report.catalizatori %}
-            <li>{% if c.data %}<span class="muted">{{ c.data }}</span> · {% endif %}{{ c.text }}
-              {% if c.efect %}<div class="muted">{{ _m("Effect: %(text)s", text=c.efect) }}</div>{% endif %}
-              {% if c.sursa %}<span class="an-src">[{{ c.sursa }}]</span>{% endif %}</li>
+          {% for c in report.catalysts %}
+            <li>{% if c.date %}<span class="muted">{{ c.date }}</span> · {% endif %}{{ c.text }}
+              {% if c.effect %}<div class="muted">{{ _m("Effect: %(text)s", text=c.effect) }}</div>{% endif %}
+              {% if c.source %}<span class="an-src">[{{ c.source }}]</span>{% endif %}</li>
           {% endfor %}
         </ul>
         {% if report.check_news.flag %}<div class="muted an-note">{{ _("The figures in the catalysts come from the news (sources [n]), not from the verified data.") }}</div>{% endif %}
       </div>
     </div>
 
-    {% if report.de_urmarit %}
+    {% if report.watch %}
     <div class="card">
       <div class="card-title">{{ _("To watch in the coming quarters") }}</div>
       <table class="table an-watch">
         <thead><tr><th>{{ _("Metric") }}</th><th>{{ _("Threshold") }}</th><th>{{ _("When") }}</th></tr></thead>
         <tbody>
-          {% for w in report.de_urmarit %}<tr><td>{{ w.indicator }}</td><td>{{ w.prag }}</td><td>{{ w.cand }}</td></tr>{% endfor %}
+          {% for w in report.watch %}<tr><td>{{ w.indicator }}</td><td>{{ w.threshold }}</td><td>{{ w.when }}</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>
     {% endif %}
 
-    {% if report.discrepante %}
+    {% if report.discrepancies %}
     <div class="notice">{{ _("Discrepancies between web sources and the verified data:") }}
-      <ul class="an-list">{% for d in report.discrepante %}<li>{{ d }}</li>{% endfor %}</ul>
+      <ul class="an-list">{% for d in report.discrepancies %}<li>{{ d }}</li>{% endfor %}</ul>
     </div>
     {% endif %}
 
@@ -235,10 +235,10 @@
                          'cauta_web': _('web'), 'cauta_stiri': _('news'), 'citeste_pagina': _('read page')} %}
     <details class="card" id="cercetare">
       <summary class="card-title">{% if web.seconds %}{{ _("The local model's web research (%(calls)s searches of its own, %(sources)s sources, %(minutes)s min)", calls=web.calls or 0, sources=web.sources|length, minutes=(web.seconds / 60)|round|int) }}{% else %}{{ _("The local model's web research (%(calls)s searches of its own, %(sources)s sources)", calls=web.calls or 0, sources=web.sources|length) }}{% endif %}</summary>
-      {% for tema, notes in web.themes.items() %}
-        <div class="an-web-theme"><strong>{{ _(tema) }}</strong>
+      {% for theme, notes in web.themes.items() %}
+        <div class="an-web-theme"><strong>{{ _(theme) }}</strong>
           <ul class="an-list">
-            {% for n in notes %}<li>{{ n.fapt }}{% if n.source %} <a class="an-src" href="{{ n.source.url }}" target="_blank" rel="noopener" title="{{ n.source.title }}">[{{ n.sursa }}] {{ n.source.source or n.source.domain }}{% if n.source.date %} · {{ n.source.date }}{% endif %}</a>{% endif %}</li>{% endfor %}
+            {% for n in notes %}<li>{{ n.fact }}{% if n.source %} <a class="an-src" href="{{ n.source.url }}" target="_blank" rel="noopener" title="{{ n.source.title }}">[{{ n.source_id }}] {{ n.source.source or n.source.domain }}{% if n.source.date %} · {{ n.source.date }}{% endif %}</a>{% endif %}</li>{% endfor %}
           </ul>
         </div>
       {% endfor %}
@@ -253,9 +253,9 @@
     {% endif %}
 
     <details class="card">
-      <summary class="card-title">{{ _("Report sources (%(count)s) and the verified data sent to the model", count=report.surse|length) }}</summary>
+      <summary class="card-title">{{ _("Report sources (%(count)s) and the verified data sent to the model", count=report.sources|length) }}</summary>
       <ul class="an-news">
-        {% for s in report.surse %}<li><span>[{{ s.n }}] {{ s.titlu }}</span><span class="muted">{{ s.publicatie }}{% if s.data %} · {{ s.data }}{% endif %}</span></li>{% endfor %}
+        {% for s in report.sources %}<li><span>[{{ s.n }}] {{ s.title }}</span><span class="muted">{{ s.publication }}{% if s.date %} · {{ s.date }}{% endif %}</span></li>{% endfor %}
         {% for s in report_sources %}<li><a href="{{ s.uri }}" target="_blank" rel="noopener">{{ s.title }}</a></li>{% endfor %}
       </ul>
       {% if facts %}

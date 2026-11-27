@@ -15,7 +15,7 @@ from typing import Any
 from app.services.analysis.watch import check_watch, format_value as format_watch_value
 from app.services.analysis.report import strip_citations
 
-AXES = ("evaluare", "momentum", "incredere")
+from app.services.analysis.schema import AXES  # noqa: E402 - valuation, momentum, confidence
 SAME_TEXT = 0.5  # word overlap (Jaccard) above which two catalysts / risks are the same item
 METRIC_MIN_CHANGE_PCT = 0.5  # smaller moves are not listed
 MARKET_KINDS = ("buy", "sell")
@@ -91,10 +91,10 @@ def compare(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]
         if new.get("rating") or old.get("rating"):
             verdict.append({"axis": axis, "old": old.get("rating"), "new": new.get("rating"),
                             "changed": (new.get("rating") or "") != (old.get("rating") or "")})
-    catalysts_now = [strip_citations(c.get("text") or "") for c in now_report.get("catalizatori") or []]
-    catalysts_old = [strip_citations(c.get("text") or "") for c in old_report.get("catalizatori") or []]
-    risks_now = [strip_citations(r.get("titlu") or "") for r in now_report.get("riscuri") or []]
-    risks_old = [strip_citations(r.get("titlu") or "") for r in old_report.get("riscuri") or []]
+    catalysts_now = [strip_citations(c.get("text") or "") for c in now_report.get("catalysts") or []]
+    catalysts_old = [strip_citations(c.get("text") or "") for c in old_report.get("catalysts") or []]
+    risks_now = [strip_citations(r.get("title") or "") for r in now_report.get("risks") or []]
+    risks_old = [strip_citations(r.get("title") or "") for r in old_report.get("risks") or []]
     release_now, release_old = current.get("earnings_release") or {}, previous.get("earnings_release") or {}
     # an analysis from before the SEC release was collected has no such key: nothing to compare against
     new_release = release_now if ("earnings_release" in previous and release_now.get("filed")
@@ -115,7 +115,7 @@ def compare(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]
         "insider_sells": sum(1 for t in trades if t.get("kind") == "sell"),
         # each threshold of the previous "what to watch" list, checked against the new verified data (no AI)
         "previous_watch": [{**w, "value_text": format_watch_value(w.get("value"), w.get("unit"))}
-                           for w in check_watch(old_report.get("de_urmarit") or [], current.get("verified_data"))],
+                           for w in check_watch(old_report.get("watch") or [], current.get("verified_data"))],
     }
     result["empty"] = not (result["verdict_changed"] or result["metrics"] or result["new_catalysts"]
                            or result["new_risks"] or result["dropped_risks"] or result["new_release"] or trades)

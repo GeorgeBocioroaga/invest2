@@ -8,7 +8,6 @@ Target: at most 10% red figures in a report and none in the verdict reasons.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from sqlalchemy import select
@@ -17,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.db.models import AnalysisRun, CompanyAnalysis
 from app.services.analysis.facts import fact_values
 from app.services.analysis.report_normalize import strip_citations
+from app.services.analysis.store import load_payload
 from app.services.analysis.verify import (
     REFERENCE_CONSTANTS,
     NumberChecker,
@@ -65,19 +65,19 @@ def measure(payload: dict[str, Any]) -> dict[str, Any] | None:
         return stats["flag"]
 
     for axis in (report.get("verdict") or {}).values():
-        verdict_red += count(axis.get("motiv"), counts)
-    count(report.get("rezumat"), counts)
-    for item in report.get("fundamentale") or []:
+        verdict_red += count(axis.get("reason"), counts)
+    count(report.get("summary"), counts)
+    for item in report.get("fundamentals") or []:
         count(item.get("text"), counts)
     for item in report.get("sector") or []:
-        count(item.get("constatare"), counts)
-    for item in report.get("puncte_forte") or []:
-        count(item.get("detaliu"), counts)
-    for item in report.get("riscuri") or []:
-        count(item.get("detaliu"), counts)
-    for item in report.get("catalizatori") or []:
+        count(item.get("finding"), counts)
+    for item in report.get("strengths") or []:
+        count(item.get("detail"), counts)
+    for item in report.get("risks") or []:
+        count(item.get("detail"), counts)
+    for item in report.get("catalysts") or []:
         count(item.get("text"), news_counts)
-        count(item.get("efect"), news_counts)
+        count(item.get("effect"), news_counts)
     total = sum(counts.values())
     web = payload.get("web_research") or {}
     return {
@@ -102,11 +102,8 @@ def _latest_with_report(db: Session, symbol: str, scan: int = 10) -> CompanyAnal
     rows = db.execute(select(CompanyAnalysis).where(CompanyAnalysis.symbol == symbol)
                       .order_by(CompanyAnalysis.created_at.desc()).limit(scan)).scalars().all()
     for row in rows:
-        try:
-            if json.loads(row.payload_json).get("report"):
-                return row
-        except ValueError:
-            continue
+        if (load_payload(row) or {}).get("report"):
+            return row
     return None
 
 
@@ -118,7 +115,7 @@ def reference_table(db: Session, symbols: tuple[str, ...] = REFERENCE_SET) -> li
         if row is None:
             table.append({"symbol": symbol, "missing": True})
             continue
-        result = measure(json.loads(row.payload_json)) or {}
+        result = measure(load_payload(row) or {}) or {}
         run = db.execute(select(AnalysisRun).where(AnalysisRun.analysis_id == row.id)).scalars().first()
         seconds = None
         if run is not None and run.started_at and run.finished_at:

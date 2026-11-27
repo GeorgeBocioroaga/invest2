@@ -182,7 +182,7 @@ def test_run_web_research_tool_loop_and_notes(monkeypatch):
     schema = requests[-1]["schema"]["properties"]["findings"]["items"]["properties"]
     assert schema["source"]["enum"] == ["S1", "W1", "W2", "W3"] and "AI demand" in schema["theme"]["enum"]
     assert "Write the texts in English" in requests[-1]["messages"][-1]["content"]
-    assert result["notes"][1] == {"tema": "Customers and concentration", "fapt": "10 GW contract with OpenAI", "sursa": "W2"}
+    assert result["notes"][1] == {"theme": "Customers and concentration", "fact": "10 GW contract with OpenAI", "source": "W2"}
     assert result["gaps"] == ["Capacity and supply"] and result["calls"] == 2
     page = next(s for s in result["sources"] if s["id"] == "W2")  # știrea găsită de două ori are un singur id
     assert page["kind"] == "pagina" and page["read"] is True and "text" not in page
@@ -212,8 +212,8 @@ def test_run_web_research_respects_call_limit(monkeypatch):
 
 # ── Raportul cu sursele noi ──────────────────────────────────────────────────
 
-WEB = {"notes": [{"tema": "Cererea AI", "fapt": "Venituri AI 16,7 mld. USD", "sursa": "S1"},
-                 {"tema": "Clienți și concentrare", "fapt": "Contract de 10 GW", "sursa": "W4"}],
+WEB = {"notes": [{"theme": "Cererea AI", "fact": "Venituri AI 16,7 mld. USD", "source": "S1"},
+                 {"theme": "Clienți și concentrare", "fact": "Contract de 10 GW", "source": "W4"}],
        "gaps": ["Capacitate și aprovizionare"],
        "sources": [{"id": "S1", "title": "Comunicat", "url": RELEASE["url"], "domain": "sec.gov", "date": "2026-09-02"},
                    {"id": "W4", "title": "Broadcom wins OpenAI order", "url": "https://www.cnbc.com/n1",
@@ -244,8 +244,8 @@ def test_local_schema_allows_cited_sources_and_profile_themes():
 def test_normalize_report_keeps_sector_section():
     report = normalize_report({"verdict": {}, "sector": [
         {"tema": "Cererea AI", "constatare": "Venituri AI 16,7 mld. USD, +221% an/an", "dovada": "[S1]"}]})
-    assert report["sector"] == [{"tema": "Cererea AI", "constatare": "Venituri AI 16,7 mld. USD, +221% an/an",
-                                 "dovada": "[S1]"}]
+    assert report["sector"] == [{"theme": "Cererea AI", "finding": "Venituri AI 16,7 mld. USD, +221% an/an",
+                                 "evidence": "[S1]"}]
 
 
 def test_numbers_from_sources_are_marked_separately():

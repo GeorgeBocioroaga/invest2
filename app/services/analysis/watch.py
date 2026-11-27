@@ -150,7 +150,7 @@ def check_watch(items: list[dict[str, Any]], verified: dict[str, Any] | None) ->
     verified = verified or {}
     checked = []
     for item in items or []:
-        indicator, threshold = str(item.get("indicator") or ""), str(item.get("prag") or "")
+        indicator, threshold = str(item.get("indicator") or ""), str(item.get("threshold") or "")
         result: dict[str, Any] = {"status": "unknown", "value": None, "unit": None}
         revisions = _revisions(indicator, threshold, verified)
         if revisions is not None:

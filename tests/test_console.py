@@ -161,3 +161,9 @@ def test_scoreboard_row_matches_the_ranking_row(client, db_session):
         assert scoreboard_row(db_session, symbol, days=7, min_mentions=0, source="all") == board[symbol]
     assert scoreboard_row(db_session, "ZZZZ", days=7, min_mentions=0, source="all") is None
     assert scoreboard_row(db_session, "MU", days=7, min_mentions=100, source="all") is None  # filtered out
+
+
+def test_detail_of_a_company_outside_the_ranking_renders(client):
+    """A company with no score in the ranking (only an analysis, or typed in the URL): no price, no 500."""
+    response = client.get("/api/dashboard/detail/AMD")
+    assert response.status_code == 200 and 'data-symbol="AMD"' in response.text

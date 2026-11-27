@@ -13,12 +13,12 @@ PAYLOAD = {
     "report_provider": "gemini",
     "report_model": "gemini-2.5-flash",
     "report": {
-        "verdict": {"valuation": {"rating": "fair", "motiv": "P/E of 18.8 is reasonable."},
-                    "momentum": {"rating": "positive", "motiv": "Guidance raised to 34.8 billion; margin 77.7%."}},
-        "rezumat": "Market cap of 1.5 trillion.",
-        "fundamentale": [{"text": "P/E 18.8, made-up figure 123.4"}],
-        "sector": [], "puncte_forte": [], "riscuri": [],
-        "catalizatori": [{"text": "Order worth 10 billion", "efect": "up to 5%"}],
+        "verdict": {"valuation": {"rating": "fair", "reason": "P/E of 18.8 is reasonable."},
+                    "momentum": {"rating": "positive", "reason": "Guidance raised to 34.8 billion; margin 77.7%."}},
+        "summary": "Market cap of 1.5 trillion.",
+        "fundamentals": [{"text": "P/E 18.8, made-up figure 123.4"}],
+        "sector": [], "strengths": [], "risks": [],
+        "catalysts": [{"text": "Order worth 10 billion", "effect": "up to 5%"}],
     },
 }
 
@@ -37,8 +37,8 @@ def test_measure_counts_each_state_and_red_in_the_verdict():
 def test_reference_table_uses_the_latest_report_and_the_run_duration(db_session):
     now = datetime.now(tz=timezone.utc)
     clean = json.loads(json.dumps(PAYLOAD))
-    clean["report"]["verdict"]["momentum"]["motiv"] = "Guidance raised to 34.8 billion."
-    clean["report"]["fundamentale"] = [{"text": "P/E 18.8"}]
+    clean["report"]["verdict"]["momentum"]["reason"] = "Guidance raised to 34.8 billion."
+    clean["report"]["fundamentals"] = [{"text": "P/E 18.8"}]
     older = CompanyAnalysis(symbol="AVGO", created_at=now - timedelta(days=2), payload_json=json.dumps(PAYLOAD))
     newer = CompanyAnalysis(symbol="AVGO", created_at=now - timedelta(days=1), payload_json=json.dumps(clean))
     no_report = CompanyAnalysis(symbol="AVGO", created_at=now, payload_json=json.dumps({"report": None}))

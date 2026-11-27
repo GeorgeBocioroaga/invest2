@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.models import CompanyAnalysis
+from app.services.analysis.schema import upgrade_payload
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,19 @@ logger = logging.getLogger(__name__)
 REPORT_FALLBACK_DAYS = 30
 # Câte analize anterioare se citesc când căutăm un raport sau o cercetare web de refolosit
 HISTORY_SCAN = 10
+
+
+def load_payload(row: CompanyAnalysis | None) -> dict[str, Any] | None:
+    """The saved payload of an analysis as v3 (WP-04): the ONE place where saved payloads are read, so every page,
+    the quality table and the diff see the canonical English keys whatever version the analysis was saved in.
+    None when the row is missing or its JSON cannot be read."""
+    if row is None:
+        return None
+    try:
+        raw = json.loads(row.payload_json)
+    except (TypeError, ValueError):
+        return None
+    return upgrade_payload(raw)
 
 
 def latest_analysis(db: Session, symbol: str) -> CompanyAnalysis | None:
@@ -56,9 +70,8 @@ def _earlier_payloads(db: Session, symbol: str, before: datetime | None = None, 
         query = query.where(CompanyAnalysis.created_at >= since)
     for row_id in db.execute(query.order_by(CompanyAnalysis.created_at.desc()).limit(scan)).scalars().all():
         row = db.get(CompanyAnalysis, row_id)
-        try:
-            payload = json.loads(row.payload_json)
-        except (TypeError, ValueError):
+        payload = load_payload(row)
+        if payload is None:
             continue
         yield row, payload
 

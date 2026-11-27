@@ -102,7 +102,7 @@ def test_generated_report_gets_the_values_and_they_verify_green(monkeypatch):
     facts = payload["facts"]
     assert facts and facts == build_facts(seen["verified"])
     first = format_value(facts[0], payload["report_lang"] or "en")
-    assert payload["report"]["rezumat"] == f"Upside of {first} to the mean target; unknown [?]."
+    assert payload["report"]["summary"] == f"Upside of {first} to the mean target; unknown [?]."
     assert payload["report_unknown_facts"] == ["F77"]
     assert payload["report_raw"]["rezumat"].startswith("Upside of {F1}")  # the raw answer keeps the ids
     checker, _, _ = quality.checkers(payload)

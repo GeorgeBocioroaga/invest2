@@ -1,8 +1,8 @@
 """The model's report answer → the app's report structure (keys, ratings, items), whatever shape it came in.
 
-Models answer with English keys (summary, catalysts, strengths…) or, in older analyses, Romanian ones, sometimes
-nested or renamed; normalize_report maps every variant to the internal keys (rezumat, catalizatori, puncte_forte…),
-canonical ratings and bounded lists, and strips the [cite: …] markers Gemini adds.
+Models answer with English keys (summary, catalysts, strengths…), sometimes nested, renamed or in Romanian;
+normalize_report maps every variant to the canonical v3 report (schema.py: English keys), canonical ratings and
+bounded lists, and strips the [cite: …] markers Gemini adds.
 """
 
 from __future__ import annotations
@@ -11,13 +11,7 @@ import re
 import unicodedata
 from typing import Any
 
-AXES = {"evaluare": "valuation", "momentum": "momentum", "incredere": "confidence"}
-# Canonical rating words (English; the page translates them). Order = level 0, 1, 2.
-RATINGS = {
-    "evaluare": ("cheap", "fair", "expensive"),
-    "momentum": ("positive", "neutral", "negative"),
-    "incredere": ("high", "medium", "low"),
-}
+from app.services.analysis.schema import AXES, RATINGS  # noqa: E402,F401 - the canonical axes and rating words
 
 
 _CITE_RE = re.compile(r"\s*\[cite:[^\]]*\]", re.IGNORECASE)
@@ -60,54 +54,54 @@ def canonicalize(node: Any) -> Any:
 
 _SECTION_KEYS = {
     "verdict": ("verdict", "verdict_rapid", "concluzie_rapida", "quick_verdict"),
-    "rezumat": ("summary", "executive_summary", "rezumat", "rezumat_executiv", "sinteza",
+    "summary": ("summary", "executive_summary", "rezumat", "rezumat_executiv", "sinteza",
                 "rezumat_executiv_verdict_rapid"),
-    "fundamentale": ("fundamentals", "fundamental_analysis", "fundamentale", "indicatori_fundamentali",
+    "fundamentals": ("fundamentals", "fundamental_analysis", "fundamentale", "indicatori_fundamentali",
                      "interpretarea_indicatorilor_fundamentali", "interpretare_fundamentale", "analiza_fundamentala"),
     "sector": ("sector", "sector_analysis", "analiza_sector", "analiza_de_sector", "teme_sector", "analiza_sectoriala"),
-    "catalizatori": ("catalysts", "recent_catalysts", "catalizatori", "catalizatori_recenti", "context_si_catalizatori",
-                     "contextul_pietei_si_catalizatori_recenti", "context", "events", "evenimente"),
-    "puncte_forte": ("strengths", "bull_case", "puncte_forte", "puncte_tari", "avantaje"),
-    "riscuri": ("risks", "bear_case", "riscuri", "analiza_riscurilor", "zone_vulnerabile"),
-    "de_urmarit": ("watch", "what_to_watch", "watchlist", "de_urmarit", "puncte_de_urmarit",
-                   "de_urmarit_in_urmatoarele_trimestre", "concluzie_pentru_investitori"),
-    "discrepante": ("discrepancies", "discrepante", "discrepante_date"),
-    "surse": ("sources", "references", "surse", "referinte"),
+    "catalysts": ("catalysts", "recent_catalysts", "catalizatori", "catalizatori_recenti", "context_si_catalizatori",
+                  "contextul_pietei_si_catalizatori_recenti", "context", "events", "evenimente"),
+    "strengths": ("strengths", "bull_case", "puncte_forte", "puncte_tari", "avantaje"),
+    "risks": ("risks", "bear_case", "riscuri", "analiza_riscurilor", "zone_vulnerabile"),
+    "watch": ("watch", "what_to_watch", "watchlist", "de_urmarit", "puncte_de_urmarit",
+              "de_urmarit_in_urmatoarele_trimestre", "concluzie_pentru_investitori"),
+    "discrepancies": ("discrepancies", "discrepante", "discrepante_date"),
+    "sources": ("sources", "references", "surse", "referinte"),
 }
 _FIELD_ALIASES = {
     "text": ("text", "observation", "description", "event", "descriere", "observatie", "punct", "detaliu", "continut",
              "eveniment"),
-    "dovada": ("evidence", "source_field", "dovada", "dovezi", "sursa_date", "camp", "campuri"),
-    "titlu": ("title", "name", "titlu", "nume", "titlul", "factor"),
-    "detaliu": ("detail", "description", "explanation", "detaliu", "descriere", "explicatie", "detalii", "text"),
-    "semnal": ("signal", "early_signal", "early_warning", "semnal", "semnal_timpuriu", "semnal_de_urmarit",
+    "evidence": ("evidence", "source_field", "dovada", "dovezi", "sursa_date", "camp", "campuri"),
+    "title": ("title", "name", "titlu", "nume", "titlul", "factor"),
+    "detail": ("detail", "description", "explanation", "detaliu", "descriere", "explicatie", "detalii", "text"),
+    "signal": ("signal", "early_signal", "early_warning", "semnal", "semnal_timpuriu", "semnal_de_urmarit",
                "indicator_de_urmarit", "watch"),
-    "data": ("date", "data"),
-    "efect": ("effect", "impact", "efect", "efect_probabil"),
-    "sursa": ("source", "reference", "ref", "sursa", "surse", "sursa_n", "referinta"),
+    "date": ("date", "data"),
+    "effect": ("effect", "impact", "efect", "efect_probabil"),
+    "source": ("source", "reference", "ref", "sursa", "surse", "sursa_n", "referinta"),
     "indicator": ("indicator", "metric", "metrica", "ce"),
-    "prag": ("threshold", "level", "target", "prag", "pragul", "tinta", "nivel"),
-    "cand": ("when", "timing", "period", "cand", "termen", "momentul", "perioada"),
+    "threshold": ("threshold", "level", "target", "prag", "pragul", "tinta", "nivel"),
+    "when": ("when", "timing", "period", "cand", "termen", "momentul", "perioada"),
     "n": ("n", "nr", "number", "numar", "id"),
-    "publicatie": ("publication", "publisher", "outlet", "publicatie", "sursa"),
-    "tema": ("theme", "topic", "tema", "titlu", "subiect"),
-    "constatare": ("finding", "answer", "text", "constatare", "raspuns", "detaliu", "descriere", "observatie"),
+    "publication": ("publication", "publisher", "outlet", "publicatie", "sursa"),
+    "theme": ("theme", "topic", "tema", "titlu", "subiect"),
+    "finding": ("finding", "answer", "text", "constatare", "raspuns", "detaliu", "descriere", "observatie"),
 }
 _RATING_KEYS = ("rating", "label", "value", "grade", "calificativ", "valoare", "eticheta", "nivel", "verdict", "scor")
 _MOTIV_KEYS = ("reason", "rationale", "justification", "explanation", "motiv", "motivare", "justificare", "motivatie",
                "descriere", "explicatie")
-_AXIS_KEYS = {"evaluare": ("valuation", "evaluare"), "momentum": ("momentum",),
-              "incredere": ("confidence", "data_confidence", "incredere", "incredere_in_date", "incredere_date",
-                            "calitatea_datelor")}
+_AXIS_KEYS = {"valuation": ("valuation", "evaluare"), "momentum": ("momentum",),
+              "confidence": ("confidence", "data_confidence", "incredere", "incredere_in_date", "incredere_date",
+                             "calitatea_datelor")}
 
-# Accepted stems for each rating (no diacritics), in RATINGS order — English and Romanian (older reports)
+# Accepted stems for each rating (no diacritics), in RATINGS order — English and Romanian (some models answer so)
 RATING_STEMS = {
-    "evaluare": (("cheap", "undervalued", "ieftin", "subevaluat"),
-                 ("fair", "reasonabl", "corect", "rezonabil", "echilibrat"),
-                 ("expensive", "overvalued", "rich", "scump", "supraevaluat")),
+    "valuation": (("cheap", "undervalued", "ieftin", "subevaluat"),
+                  ("fair", "reasonabl", "corect", "rezonabil", "echilibrat"),
+                  ("expensive", "overvalued", "rich", "scump", "supraevaluat")),
     "momentum": (("positive", "pozitiv"), ("neutral", "mixed", "neutru", "mixt"), ("negative", "negativ")),
-    "incredere": (("high", "ridicat", "mare"), ("medium", "moderate", "medi", "moderat"),
-                  ("low", "scazut", "redus", "mic")),
+    "confidence": (("high", "ridicat", "mare"), ("medium", "moderate", "medi", "moderat"),
+                   ("low", "scazut", "redus", "mic")),
 }
 
 
@@ -133,7 +127,7 @@ def _unwrap(data: Any) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _verdict_entry(axis: str, verdict: dict[str, Any], rezumat: str) -> dict[str, Any]:
+def _verdict_entry(axis: str, verdict: dict[str, Any], summary: str) -> dict[str, Any]:
     entry = _pick(verdict, _AXIS_KEYS[axis])
     if isinstance(entry, dict):
         rating_raw = _pick(entry, _RATING_KEYS) or ""
@@ -145,14 +139,14 @@ def _verdict_entry(axis: str, verdict: dict[str, Any], rezumat: str) -> dict[str
             motiv = _text(entry, 300)  # „scumpă — P/E peste competitori"
     level, inferred = match_rating(axis, rating_raw), False
     if level is None:
-        # ratingul lipsește: îl deducem din motiv, apoi (doar la evaluare) din rezumat — numai dacă e neambiguu
-        for source in (motiv, rezumat if axis == "evaluare" else ""):
+        # no rating: inferred from the reason, then (valuation only) from the summary — only when unambiguous
+        for source in (motiv, summary if axis == "valuation" else ""):
             level = match_rating(axis, source)
             if level is not None:
                 inferred = True
                 break
     rating = RATINGS[axis][level] if level is not None else (_text(rating_raw, 30).lower() or "—")
-    return {"rating": rating, "motiv": motiv, "level": level, "inferred": inferred}
+    return {"rating": rating, "reason": motiv, "level": level, "inferred": inferred}
 
 
 def _items(value: Any, keys: tuple[str, ...], limit: int) -> list[dict[str, str]]:
@@ -171,27 +165,28 @@ def _items(value: Any, keys: tuple[str, ...], limit: int) -> list[dict[str, str]
 
 
 def normalize_report(data: Any) -> dict[str, Any]:
+    """The model's answer (any shape) → the canonical v3 report (schema.REPORT_KEYS)."""
     data = _unwrap(canonicalize(data if isinstance(data, dict) else {}))
     section = {name: _pick(data, keys) for name, keys in _SECTION_KEYS.items()}
-    rezumat = _text(section["rezumat"], 1200)
+    summary = _text(section["summary"], 1200)
     verdict_node = section["verdict"] if isinstance(section["verdict"], dict) else data
-    verdict = {axis: _verdict_entry(axis, verdict_node, rezumat) for axis in RATINGS}
-    discrepante = section["discrepante"] if isinstance(section["discrepante"], list) else []
+    verdict = {axis: _verdict_entry(axis, verdict_node, summary) for axis in AXES}
+    discrepancies = section["discrepancies"] if isinstance(section["discrepancies"], list) else []
     return {
         "verdict": verdict,
-        "rezumat": rezumat,
-        "fundamentale": _items(section["fundamentale"], ("text", "dovada"), 6),
-        "sector": _items(section["sector"], ("tema", "constatare", "dovada"), 8),
-        "catalizatori": _items(section["catalizatori"], ("data", "text", "efect", "sursa"), 5),
-        "puncte_forte": _items(section["puncte_forte"], ("titlu", "detaliu", "dovada"), 3),
-        "riscuri": _items(section["riscuri"], ("titlu", "detaliu", "dovada", "semnal"), 3),
-        "de_urmarit": _items(section["de_urmarit"], ("indicator", "prag", "cand"), 4),
-        "discrepante": [t for d in discrepante if isinstance(d, str) and (t := _text(d, 300))][:5],
-        "surse": _items(section["surse"], ("n", "titlu", "publicatie", "data"), 15),
+        "summary": summary,
+        "fundamentals": _items(section["fundamentals"], ("text", "evidence"), 6),
+        "sector": _items(section["sector"], ("theme", "finding", "evidence"), 8),
+        "catalysts": _items(section["catalysts"], ("date", "text", "effect", "source"), 5),
+        "strengths": _items(section["strengths"], ("title", "detail", "evidence"), 3),
+        "risks": _items(section["risks"], ("title", "detail", "evidence", "signal"), 3),
+        "watch": _items(section["watch"], ("indicator", "threshold", "when"), 4),
+        "discrepancies": [t for d in discrepancies if isinstance(d, str) and (t := _text(d, 300))][:5],
+        "sources": _items(section["sources"], ("n", "title", "publication", "date"), 15),
     }
 
 
 def report_is_usable(report: dict[str, Any]) -> bool:
-    """Minimul pentru afișare: calificative pe cel puțin 2 axe și conținut în secțiunile principale."""
+    """The minimum to show it: ratings on at least 2 axes and content in the main sections."""
     rated = sum(1 for v in report["verdict"].values() if v["level"] is not None)
-    return rated >= 2 and bool(report["fundamentale"]) and bool(report["puncte_forte"] or report["riscuri"])
+    return rated >= 2 and bool(report["fundamentals"]) and bool(report["strengths"] or report["risks"])

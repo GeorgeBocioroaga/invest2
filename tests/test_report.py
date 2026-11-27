@@ -61,10 +61,10 @@ def test_annotate_escapes_html():
 def test_ratios_from_info():
     ratios = ratios_from_info({"totalDebt": 60e9, "totalCash": 24e9, "ebitda": 52e9, "grossMargins": 0.755,
                                "trailingEps": 7.83, "forwardEps": 19.47, "52WeekChange": 0.0154})
-    assert ratios["datorie_neta_pe_ebitda"] == pytest.approx(0.69, abs=0.01)
-    assert ratios["marja_bruta_ttm_pct"] == 75.5
-    assert ratios["crestere_eps_forward_vs_trailing_pct"] == pytest.approx(148.66, abs=0.01)
-    assert ratios["variatie_52_sapt_pct"] == 1.54
+    assert ratios["net_debt_to_ebitda"] == pytest.approx(0.69, abs=0.01)
+    assert ratios["gross_margin_ttm_pct"] == 75.5
+    assert ratios["eps_growth_forward_vs_trailing_pct"] == pytest.approx(148.66, abs=0.01)
+    assert ratios["change_52w_pct"] == 1.54
 
 
 def test_peer_medians():
@@ -78,7 +78,7 @@ def test_verified_data_contains_only_structured_sources():
               "eps_trend": {"0q": {"current": 3.84, "30daysAgo": 3.83, "90daysAgo": 3.86}},
               "eps_revisions": {"0q": {"upLast30days": 2.0, "downLast30days": 0.0}}}
     indicators = builder.assemble_indicators(market, {})
-    peers = [{"simbol": "NVDA", "pe_forward": 30.0}, {"simbol": "AMD", "pe_forward": 25.0}]
+    peers = [{"symbol": "NVDA", "pe_forward": 30.0}, {"symbol": "AMD", "pe_forward": 25.0}]
     verified = build_verified_data("AVGO", market, indicators, peers)
 
     assert verified["valuation_and_price"]["pe_forward"] == 18.75
@@ -103,11 +103,11 @@ def test_normalize_report_tolerates_shape_variations():
         "catalizatori_recenti": ["Demisia CEO-ului pe 10 nov.", "Raportare Q3 peste așteptări"],
     }
     report = normalize_report(raw)
-    assert report["verdict"]["evaluare"] == {"rating": "cheap", "motiv": "Multiplii forward sunt sub mediana competitorilor.",
-                                             "level": 0, "inferred": True}
+    assert report["verdict"]["valuation"] == {"rating": "cheap", "reason": "Multiplii forward sunt sub mediana competitorilor.",
+                                              "level": 0, "inferred": True}
     assert report["verdict"]["momentum"]["rating"] == "negative" and not report["verdict"]["momentum"]["inferred"]
-    assert report["verdict"]["incredere"]["rating"] == "high"
-    assert [c["text"] for c in report["catalizatori"]] == ["Demisia CEO-ului pe 10 nov.", "Raportare Q3 peste așteptări"]
+    assert report["verdict"]["confidence"]["rating"] == "high"
+    assert [c["text"] for c in report["catalysts"]] == ["Demisia CEO-ului pe 10 nov.", "Raportare Q3 peste așteptări"]
 
 
 NVDA_VARIANT = {  # structura reală primită de la Gemini pe 14 nov. (cheie-titlu, majuscule, „_descriere")
@@ -129,12 +129,12 @@ def test_normalize_handles_wrapped_capitalized_variant():
 
     report = normalize_report(NVDA_VARIANT)
     assert {k: v["rating"] for k, v in report["verdict"].items()} == \
-        {"evaluare": "cheap", "momentum": "negative", "incredere": "medium"}
-    assert report["verdict"]["evaluare"]["motiv"] == "P/E forward 10,27 sub mediana de 17,83."
-    assert report["fundamentale"][0]["text"] == "P/E forward 10,27"
-    assert report["puncte_forte"][0] == {"titlu": "Marje", "detaliu": "Marjă brută 75%", "dovada": "marja_bruta_ttm_pct"}
-    assert report["riscuri"][0]["semnal"] == "plecări din conducere"
-    assert report["de_urmarit"][0]["cand"] == "Q4 FY27"
+        {"valuation": "cheap", "momentum": "negative", "confidence": "medium"}
+    assert report["verdict"]["valuation"]["reason"] == "P/E forward 10,27 sub mediana de 17,83."
+    assert report["fundamentals"][0]["text"] == "P/E forward 10,27"
+    assert report["strengths"][0] == {"title": "Marje", "detail": "Marjă brută 75%", "evidence": "marja_bruta_ttm_pct"}
+    assert report["risks"][0]["signal"] == "plecări din conducere"
+    assert report["watch"][0]["when"] == "Q4 FY27"
     assert report_is_usable(report)
 
 
@@ -178,14 +178,14 @@ def test_copied_schema_placeholders_are_dropped():
     raw = {"verdict": {"evaluare": {"rating": "<unul dintre: ieftină / corectă / scumpă>", "motiv": "<o propoziție cu cifre>"}},
            "discrepante": ["<discrepanță; listă goală dacă nu există>"]}
     report = normalize_report(raw)
-    assert report["verdict"]["evaluare"]["motiv"] == ""
-    assert report["verdict"]["evaluare"]["level"] is None  # lista copiată e ambiguă → fără calificativ
-    assert report["discrepante"] == []
+    assert report["verdict"]["valuation"]["reason"] == ""
+    assert report["verdict"]["valuation"]["level"] is None  # the copied list is ambiguous → no rating
+    assert report["discrepancies"] == []
 
 
 def test_match_rating_rejects_ambiguous_text():
     from app.services.analysis.report import match_rating
-    assert match_rating("evaluare", "nici ieftină, nici scumpă") is None
+    assert match_rating("valuation", "nici ieftină, nici scumpă") is None
     assert match_rating("momentum", "momentum NEGATIV") == 2
 
 
@@ -197,11 +197,11 @@ def test_normalize_report_validates_and_limits():
         "discrepante": ["a", 3, ""],
     }
     report = normalize_report(raw)
-    assert report["verdict"]["evaluare"] == {"rating": "expensive", "motiv": "P/E 46,6", "level": 2, "inferred": False}
+    assert report["verdict"]["valuation"] == {"rating": "expensive", "reason": "P/E 46,6", "level": 2, "inferred": False}
     assert report["verdict"]["momentum"]["level"] is None
-    assert report["verdict"]["incredere"]["rating"] == "—"
-    assert len(report["puncte_forte"]) == 3 and report["riscuri"] == []
-    assert report["discrepante"] == ["a"]
+    assert report["verdict"]["confidence"]["rating"] == "—"
+    assert len(report["strengths"]) == 3 and report["risks"] == []
+    assert report["discrepancies"] == ["a"]
 
 
 # ── Orchestrare cu rețeaua simulată ─────────────────────────────────────────
@@ -246,7 +246,7 @@ def _patch_network(monkeypatch):
         "dates": ["2025-11-14", "2026-11-13"], "prices": [380.0, 347.0]})
     monkeypatch.setattr(builder, "fetch_sec_data", lambda *a: {})
     monkeypatch.setattr(builder, "fetch_news", lambda *a, **k: [])
-    monkeypatch.setattr(builder, "fetch_peers", lambda *a, **k: [{"simbol": "NVDA", "pe_forward": 27.5}])
+    monkeypatch.setattr(builder, "fetch_peers", lambda *a, **k: [{"symbol": "NVDA", "pe_forward": 27.5}])
     monkeypatch.setattr(builder, "run_research", lambda *a: {"data": {"estimates": [
         {"quarter": "Q3 FY26", "revenue": 29.4e9, "source": "cnbc.com"}]}, "sources": []})
     monkeypatch.setattr(builder, "run_revenue_consensus", lambda *a: {"data": {}, "sources": []})
@@ -263,9 +263,10 @@ def _patch_network(monkeypatch):
 def test_generate_analysis_composes_report(monkeypatch):
     seen = _patch_network(monkeypatch)
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None, GEMINI_API_KEY="k"))
-    assert payload["report"]["verdict"]["evaluare"]["rating"] == "fair"
-    assert payload["strengths"][0]["title"] == "Surprize constante"
-    assert payload["risks"][0]["watch"] == "ponderea top 5"
+    assert payload["report"]["verdict"]["valuation"]["rating"] == "fair"
+    assert payload["payload_version"] == 3 and "strengths" not in payload and "risks" not in payload
+    assert payload["report"]["strengths"][0]["title"] == "Surprize constante"
+    assert payload["report"]["risks"][0]["signal"] == "ponderea top 5"
     # estimarea web de venituri (29.4e9) a intrat în grafic, dar NU în datele verificate trimise raportului
     assert "29400000000" not in json.dumps(seen["verified"])
     assert payload["verified_data"]["valuation_benchmarks"]["peers"][0]["symbol"] == "NVDA"
@@ -447,7 +448,7 @@ def test_research_reused_until_new_quarter(db_session, monkeypatch):
     assert second["research_raw"]["revenue_consensus"][0]["estimate"] == 15.0e9
     assert second["profile_points"][0]["text"].startswith("Segmente")
     assert second["research_sources"][0]["uri"] == "https://cnbc.com/x"
-    assert second["report"]["verdict"]["evaluare"]["rating"] == "fair"  # raportul se face la fiecare generare
+    assert second["report"]["verdict"]["valuation"]["rating"] == "fair"  # raportul se face la fiecare generare
 
     page = _page(db_session, "/analiza/AVGO")
     assert "sunt refolosite din cercetarea din" in page and "(cercetare din" in page
@@ -490,12 +491,12 @@ def test_find_cached_research_skips_failed_runs(db_session):
 def test_peer_comparison_is_computed_not_left_to_the_model(monkeypatch):
     from app.services.analysis.report import peer_comparison
 
-    rows = peer_comparison({"pe_forward": 17.83, "peg": 0.36, "marja_bruta_ttm_pct": 64.0, "ev_ebitda": -3.0},
-                           {"pe_forward": 10.27, "peg": 0.48, "marja_bruta_ttm_pct": 74.7, "ev_ebitda": 17.2})
-    assert rows["pe_forward"] == {"companie": 17.83, "mediana": 10.27, "diferenta_pct": 73.6,
-                                  "pozitie": "above median", "interpretare": "more expensive than peers"}
-    assert rows["peg"]["interpretare"] == "cheaper than peers"
-    assert rows["marja_bruta_ttm_pct"]["interpretare"] == "weaker than peers"
+    rows = peer_comparison({"pe_forward": 17.83, "peg": 0.36, "gross_margin_ttm_pct": 64.0, "ev_ebitda": -3.0},
+                           {"pe_forward": 10.27, "peg": 0.48, "gross_margin_ttm_pct": 74.7, "ev_ebitda": 17.2})
+    assert rows["pe_forward"] == {"company": 17.83, "median": 10.27, "difference_pct": 73.6,
+                                  "position": "above median", "meaning": "more expensive than peers"}
+    assert rows["peg"]["meaning"] == "cheaper than peers"
+    assert rows["gross_margin_ttm_pct"]["meaning"] == "weaker than peers"
     assert "ev_ebitda" not in rows  # multiplu negativ (pierderi): fără comparație
     assert peer_comparison({"pe_forward": 10.0}, None) is None
 
@@ -510,7 +511,7 @@ def test_gemini_citation_markers_are_removed():
 
     report = normalize_report({"summary": "AI revenue grew 221%. [cite: S1, 7, 12]",
                                "strengths": [{"title": "T", "detail": "Up to $230 billion by FY28. [cite: 12]"}]})
-    assert report["rezumat"] == "AI revenue grew 221%." and report["puncte_forte"][0]["detaliu"] == "Up to $230 billion by FY28."
+    assert report["summary"] == "AI revenue grew 221%." and report["strengths"][0]["detail"] == "Up to $230 billion by FY28."
     assert strip_citations("text [Cite: S1]") == "text"
 
 

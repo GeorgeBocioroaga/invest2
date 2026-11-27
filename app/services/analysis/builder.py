@@ -97,7 +97,7 @@ _symbol_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-PAYLOAD_VERSION = 2
+from app.services.analysis.schema import PAYLOAD_VERSION, upgrade_web_research  # noqa: E402
 
 
 # ── Orchestrare ──────────────────────────────────────────────────────────────
@@ -134,7 +134,7 @@ def write_report(symbol: str, profile: dict[str, Any], verified: dict[str, Any],
                 model = loaded_model(settings.LOCAL_LLM_URL, settings.LOCAL_LLM_MODEL)
         if model:
             if use_web:
-                web = progress.saved(stages.WEB)
+                web = upgrade_web_research(progress.saved(stages.WEB))  # a stage saved before v3: old note keys
                 if isinstance(web, dict):
                     progress.stage(stages.WEB, "reused")
                 else:
@@ -358,7 +358,7 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         _stream_options(settings, progress, stages.REPAIR))
 
     return {
-        # 2 = from the background runs on (report_partial, web_research.truncated); older payloads have no version
+        # 3 = canonical English keys (schema.py); older payloads are read through schema.upgrade_payload
         "payload_version": PAYLOAD_VERSION,
         "symbol": symbol,
         "generated_at": generated_at,
@@ -384,11 +384,6 @@ def generate_analysis(symbol: str, settings: Settings, cached_research: dict[str
         "web_research": _web_summary(web, report.get("web_error")),
         "source_numbers": source_numbers,
         "report_repair": repair_summary,
-        # punctele forte / riscurile vin din raport (cu dovezi)
-        "risks": [{"title": r["titlu"], "detail": r["detaliu"], "watch": r["semnal"], "evidence": r["dovada"]}
-                  for r in (normalized_report or {}).get("riscuri", [])],
-        "strengths": [{"title": s["titlu"], "detail": s["detaliu"], "evidence": s["dovada"]}
-                      for s in (normalized_report or {}).get("puncte_forte", [])],
         "profile_points": _clean_list(data.get("profile"), 6, ("text", "source")),
         "news": [{**n, "published": n["published"].isoformat() if n.get("published") else None} for n in news],
         "filings": sec.get("filings") or [],

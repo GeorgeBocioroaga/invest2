@@ -146,7 +146,7 @@ def test_peers_are_fetched_in_parallel_in_ranking_order(monkeypatch):
     monkeypatch.setattr(market_data.yf, "Industry", FakeIndustry)
     monkeypatch.setattr(finance_provider, "fetch_info", fake_info)
     peers = market_data.fetch_peers("semiconductors", "self", limit=3)
-    assert [p["simbol"] for p in peers] == ["BBB", "DDD", "EEE"]  # CCC has no P/E; the order is Yahoo's
+    assert [p["symbol"] for p in peers] == ["BBB", "DDD", "EEE"]  # CCC has no P/E; the order is Yahoo's
     assert len(threads) > 1
     assert "SELF" not in calls and len(calls) <= 6
 

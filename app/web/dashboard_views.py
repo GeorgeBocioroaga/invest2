@@ -4,19 +4,18 @@ sees it. Database only (no network): the price chart is fetched by the page afte
 
 from __future__ import annotations
 
-import json
+from collections import defaultdict
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.db.models import Ticker
 from app.services.analysis import runs
-from app.services.analysis.store import latest_analysis, previous_report
+from app.services.analysis.schema import AXES
+from app.services.analysis.store import latest_analysis, load_payload, previous_report
 from app.services.reddit_attention import attention_signal
 from app.web.analysis_views import local_time, report_view
 from app.web.queries import latest_score, parse_explanation
-
-AXES = ("evaluare", "momentum", "incredere")
 
 
 def _report(db: Session, symbol: str) -> dict[str, Any] | None:
@@ -24,7 +23,7 @@ def _report(db: Session, symbol: str) -> dict[str, Any] | None:
     row = latest_analysis(db, symbol)
     if row is None:
         return None
-    payload = json.loads(row.payload_json)
+    payload = load_payload(row) or {}
     created, older = row.created_at, False
     if not payload.get("report"):
         found = previous_report(db, row)
@@ -59,7 +58,8 @@ def detail_context(db: Session, symbol: str, row: dict[str, Any] | None, positio
     return {
         "symbol": symbol,
         "name": (row or {}).get("company_name") or (ticker.company_name if ticker else None) or symbol,
-        "row": row or {},
+        # a company outside the ranking (only an analysis, or typed in the URL): every ranking field reads as None
+        "row": row or defaultdict(lambda: None),
         "position": position,
         "expl": expl,
         "weights": {k: round(float(v) * 100) for k, v in weights.items() if isinstance(v, (int, float))},

@@ -19,44 +19,15 @@ from app.services import local_llm
 from app.services.analysis.facts import build_facts, facts_block
 from app.services.analysis.research import grounded_call
 from app.services.analysis.sectors import DEFAULT_PLAYBOOK, Playbook, search_hints, sector_section
-from app.services.analysis.report_normalize import (  # noqa: F401 - re-exported
+from app.services.analysis.report_normalize import (  # noqa: F401 - re-exported (builder, views, tests)
     AXES,
     RATINGS,
-    RATING_STEMS,
-    _AXIS_KEYS,
-    _CITE_RE,
-    _FIELD_ALIASES,
-    _MOTIV_KEYS,
-    _RATING_KEYS,
-    _SECTION_KEYS,
-    _canon_key,
-    _items,
-    _pick,
-    _plain,
-    _text,
-    _unwrap,
-    _verdict_entry,
-    canonicalize,
     match_rating,
     normalize_report,
     report_is_usable,
     strip_citations,
 )
-from app.services.analysis.verified_data import (  # noqa: F401 - re-exported
-    HEALTH_KEYS,
-    VERIFIED_KEYS,
-    _MULTIPLES,
-    _pct100,
-    _period_labels,
-    _round,
-    build_verified_data,
-    english_keys,
-    health_summary,
-    holders_summary,
-    insiders_summary,
-    peer_comparison,
-    targets_summary,
-)
+from app.services.analysis.verified_data import build_verified_data, peer_comparison  # noqa: F401 - re-exported
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +135,6 @@ RELEASE_BLOCK = """[S1] The company's EARNINGS RELEASE (SEC 8-K, {filed}) — pr
 NO_RELEASE = "(The SEC earnings release is not available.)"
 NEWS_LIMIT = 10  # RSS news in the local model's prompt (deduplicated; ANL-21: a small context)
 
-# Internal axis keys (stored in saved reports) → the English key used in the prompt and schema
 def build_report_prompt(symbol: str, profile: dict[str, Any], verified: dict[str, Any], sources_section: str,
                         playbook: Playbook | None = None, lang: str = DEFAULT_LANGUAGE) -> str:
     return REPORT_PROMPT.format(
@@ -198,9 +168,9 @@ def notes_lines(web: dict[str, Any]) -> str:
     by_id = {s["id"]: s for s in web.get("sources") or []}
     lines = []
     for note in web.get("notes") or []:
-        source = by_id.get(note["sursa"]) or {}
+        source = by_id.get(note["source"]) or {}
         meta = ", ".join(x for x in (source.get("source") or source.get("domain"), source.get("date")) if x)
-        lines.append(f"- [{note['sursa']}] {note['tema']}: {note['fapt']}" + (f" ({meta})" if meta else ""))
+        lines.append(f"- [{note['source']}] {note['theme']}: {note['fact']}" + (f" ({meta})" if meta else ""))
     return "\n".join(lines) or "(nothing found)"
 
 
@@ -218,8 +188,8 @@ def cited_web_ids(web: dict[str, Any] | None) -> list[str]:
     """The W… ids used in the notes, in order of appearance (only these can be cited in the report)."""
     ids: list[str] = []
     for note in (web or {}).get("notes") or []:
-        if note["sursa"].startswith("W") and note["sursa"] not in ids:
-            ids.append(note["sursa"])
+        if note["source"].startswith("W") and note["source"] not in ids:
+            ids.append(note["source"])
     return ids
 
 
@@ -347,8 +317,8 @@ def _rating(axis: str) -> dict[str, Any]:
 REPORT_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
-        "verdict": {"type": "OBJECT", "properties": {AXES[axis]: _rating(axis) for axis in RATINGS},
-                    "required": list(AXES.values())},
+        "verdict": {"type": "OBJECT", "properties": {axis: _rating(axis) for axis in AXES},
+                    "required": list(AXES)},
         "summary": _str(),
         "fundamentals": {"type": "ARRAY", "items": _obj(("text", "evidence"))},
         "sector": {"type": "ARRAY", "items": _obj(("theme", "finding", "evidence"))},

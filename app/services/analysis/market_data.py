@@ -137,54 +137,54 @@ def _pct(value: Any) -> float | None:
 
 
 def ratios_from_info(info: dict[str, Any]) -> dict[str, float | None]:
-    """Indicatorii de evaluare și sănătate financiară (procentele sunt deja ×100)."""
+    """Valuation and financial-health ratios with the canonical English names (percentages already ×100)."""
     ebitda, debt, cash = _num(info.get("ebitda")), _num(info.get("totalDebt")), _num(info.get("totalCash"))
     trailing_eps, forward_eps = _num(info.get("trailingEps")), _num(info.get("forwardEps"))
     return {
-        "pret_usd": _num(info.get("regularMarketPrice") or info.get("currentPrice")),
-        "capitalizare_usd": _num(info.get("marketCap")),
-        "valoare_intreprindere_usd": _num(info.get("enterpriseValue")),
-        "maxim_52_sapt_usd": _num(info.get("fiftyTwoWeekHigh")),
-        "minim_52_sapt_usd": _num(info.get("fiftyTwoWeekLow")),
-        "variatie_52_sapt_pct": _pct(info.get("52WeekChange")),
-        "variatie_52_sapt_sp500_pct": _pct(info.get("SandP52WeekChange")),
+        "price_usd": _num(info.get("regularMarketPrice") or info.get("currentPrice")),
+        "market_cap_usd": _num(info.get("marketCap")),
+        "enterprise_value_usd": _num(info.get("enterpriseValue")),
+        "high_52w_usd": _num(info.get("fiftyTwoWeekHigh")),
+        "low_52w_usd": _num(info.get("fiftyTwoWeekLow")),
+        "change_52w_pct": _pct(info.get("52WeekChange")),
+        "sp500_change_52w_pct": _pct(info.get("SandP52WeekChange")),
         "pe_trailing": _num(info.get("trailingPE")),
         "pe_forward": _num(info.get("forwardPE")),
         "peg": _num(info.get("trailingPegRatio") or info.get("pegRatio")),
         "ev_ebitda": _num(info.get("enterpriseToEbitda")),
         "eps_trailing_usd": trailing_eps,
-        "eps_forward_12l_usd": forward_eps,
-        "crestere_eps_forward_vs_trailing_pct": (round((forward_eps / trailing_eps - 1) * 100, 2)
+        "eps_forward_12m_usd": forward_eps,
+        "eps_growth_forward_vs_trailing_pct": (round((forward_eps / trailing_eps - 1) * 100, 2)
                                                  if forward_eps and trailing_eps and trailing_eps > 0 else None),
-        "marja_bruta_ttm_pct": _pct(info.get("grossMargins")),
-        "marja_operationala_ttm_pct": _pct(info.get("operatingMargins")),
-        "marja_neta_ttm_pct": _pct(info.get("profitMargins")),
+        "gross_margin_ttm_pct": _pct(info.get("grossMargins")),
+        "operating_margin_ttm_pct": _pct(info.get("operatingMargins")),
+        "net_margin_ttm_pct": _pct(info.get("profitMargins")),
         "roe_pct": _pct(info.get("returnOnEquity")),
-        "crestere_venituri_yoy_pct": _pct(info.get("revenueGrowth")),
-        "crestere_profit_yoy_pct": _pct(info.get("earningsGrowth")),
-        "venituri_ttm_usd": _num(info.get("totalRevenue")),
+        "revenue_growth_yoy_pct": _pct(info.get("revenueGrowth")),
+        "earnings_growth_yoy_pct": _pct(info.get("earningsGrowth")),
+        "revenue_ttm_usd": _num(info.get("totalRevenue")),
         "ebitda_ttm_usd": ebitda,
-        "cashflow_operational_ttm_usd": _num(info.get("operatingCashflow")),
+        "operating_cashflow_ttm_usd": _num(info.get("operatingCashflow")),
         "free_cashflow_ttm_usd": _num(info.get("freeCashflow")),
-        "datorie_totala_usd": debt,
-        "numerar_usd": cash,
-        "datorie_neta_pe_ebitda": round((debt - cash) / ebitda, 2) if debt is not None and cash is not None and ebitda else None,
+        "total_debt_usd": debt,
+        "cash_usd": cash,
+        "net_debt_to_ebitda": round((debt - cash) / ebitda, 2) if debt is not None and cash is not None and ebitda else None,
         "debt_to_equity_pct": _num(info.get("debtToEquity")),
         "current_ratio": _num(info.get("currentRatio")),
         "beta": _num(info.get("beta")),
-        "randament_dividend_pct": _num(info.get("dividendYield")),
-        "tinta_analisti_minima_usd": _num(info.get("targetLowPrice")),
-        "tinta_analisti_mediana_usd": _num(info.get("targetMedianPrice")),
-        "tinta_analisti_medie_usd": _num(info.get("targetMeanPrice")),
-        "tinta_analisti_maxima_usd": _num(info.get("targetHighPrice")),
-        "numar_analisti": _num(info.get("numberOfAnalystOpinions")),
-        "recomandare_medie_1_5": _num(info.get("recommendationMean")),
+        "dividend_yield_pct": _num(info.get("dividendYield")),
+        "target_low_usd": _num(info.get("targetLowPrice")),
+        "target_median_usd": _num(info.get("targetMedianPrice")),
+        "target_mean_usd": _num(info.get("targetMeanPrice")),
+        "target_high_usd": _num(info.get("targetHighPrice")),
+        "analyst_count": _num(info.get("numberOfAnalystOpinions")),
+        "mean_recommendation_1_5": _num(info.get("recommendationMean")),
     }
 
 
-PEER_FIELDS = ("pe_forward", "pe_trailing", "peg", "ev_ebitda", "crestere_venituri_yoy_pct",
-               "crestere_eps_forward_vs_trailing_pct", "marja_bruta_ttm_pct", "marja_operationala_ttm_pct",
-               "capitalizare_usd")
+PEER_FIELDS = ("pe_forward", "pe_trailing", "peg", "ev_ebitda", "revenue_growth_yoy_pct",
+               "eps_growth_forward_vs_trailing_pct", "gross_margin_ttm_pct", "operating_margin_ttm_pct",
+               "market_cap_usd")
 
 
 PEER_WORKERS = 5
@@ -218,7 +218,7 @@ def fetch_peers(industry_key: str | None, symbol: str, limit: int = 5) -> list[d
             for peer_symbol, found in zip(batch, pool.map(ratios, batch)):
                 if not found or (found.get("pe_forward") is None and found.get("pe_trailing") is None):
                     continue
-                peers.append({"simbol": peer_symbol, **{k: found.get(k) for k in PEER_FIELDS}})
+                peers.append({"symbol": peer_symbol, **{k: found.get(k) for k in PEER_FIELDS}})
                 if len(peers) >= limit:
                     return peers
     return peers

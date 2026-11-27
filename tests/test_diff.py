@@ -18,11 +18,11 @@ def _payload(rating="fair", price=100.0, catalysts=("Contract with OpenAI for 10
         "earnings_release": {"filed": release, "title": "Results", "url": "https://sec.gov/x"},
         "insiders": {"transactions": list(trades)},
         "report": {
-            "verdict": {"evaluare": {"rating": rating}, "momentum": {"rating": "positive"},
-                        "incredere": {"rating": "high"}},
-            "catalizatori": [{"text": c} for c in catalysts],
-            "riscuri": [{"titlu": r} for r in risks],
-            "de_urmarit": [{"indicator": "AI revenue growth", "prag": "below 50%", "cand": "Q4"}],
+            "verdict": {"valuation": {"rating": rating}, "momentum": {"rating": "positive"},
+                        "confidence": {"rating": "high"}},
+            "catalysts": [{"text": c} for c in catalysts],
+            "risks": [{"title": r} for r in risks],
+            "watch": [{"indicator": "AI revenue growth", "threshold": "below 50%", "when": "Q4"}],
         },
     }
 
@@ -38,7 +38,7 @@ def test_compare_lists_what_changed():
                            {"kind": "gift", "filed": "2026-11-21", "date": "2026-11-21"}],  # not a market trade
                    generated="2026-12-06T10:00:00+00:00")
     diff = compare(new, old)
-    assert diff["verdict_changed"] and diff["verdict"][0] == {"axis": "evaluare", "old": "fair", "new": "expensive",
+    assert diff["verdict_changed"] and diff["verdict"][0] == {"axis": "valuation", "old": "fair", "new": "expensive",
                                                               "changed": True}
     labels = {m["label"]: m for m in diff["metrics"]}
     assert labels["Share price"]["change_pct"] == 20.0 and labels["EPS consensus %(period)s"]["period"] == "FY26"
@@ -67,7 +67,7 @@ def test_page_shows_changes(db_session, monkeypatch):
     now = datetime.now(tz=timezone.utc)
     base = {**_fake_payload(), "report": normalize_report(REPORT_JSON)}
     older = json.loads(json.dumps(base))
-    older["report"]["verdict"]["evaluare"]["rating"] = "cheap"
+    older["report"]["verdict"]["valuation"]["rating"] = "cheap"
     older["generated_at"] = (now - timedelta(days=10)).isoformat()
     db_session.add(CompanyAnalysis(symbol="AVGO", created_at=now - timedelta(days=10), status="ok",
                                    payload_json=json.dumps(older)))

@@ -372,11 +372,11 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
             truncated = True
             data = local_llm.repair_partial_json(exc.partial) or {}
             logger.info("web_research_notes_cut_short", extra={"symbol": symbol, "recovered": bool(data)})
-        # the notes keep the app's internal keys (tema / fapt / sursa), used by the report prompt and the page
+        # the notes with the canonical v3 keys (theme / fact / source), used by the report prompt and the page
         for row in data.get("findings") or []:
             if isinstance(row, dict) and row.get("source") in book.items and str(row.get("fact") or "").strip():
-                notes.append({"tema": str(row.get("theme") or OTHER_THEME), "fapt": str(row["fact"]).strip()[:400],
-                              "sursa": row["source"]})
+                notes.append({"theme": str(row.get("theme") or OTHER_THEME), "fact": str(row["fact"]).strip()[:400],
+                              "source": row["source"]})
         gaps = [str(g).strip()[:200] for g in data.get("gaps") or [] if str(g).strip()][:6]
 
     return {"notes": notes, "gaps": gaps, "sources": book.public(), "log": log, "calls": min(calls, max_calls),

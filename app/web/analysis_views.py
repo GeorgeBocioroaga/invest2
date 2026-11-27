@@ -213,18 +213,18 @@ def report_view(payload: dict) -> dict | None:
         return markup
 
     view = {
-        "verdict": {axis: {**v, "motiv": mark(v.get("motiv", ""))} for axis, v in report["verdict"].items()},
-        "rezumat": mark(report.get("rezumat", "")),
-        "fundamentale": [{**f, "text": mark(f["text"])} for f in report.get("fundamentale", [])],
-        "sector": [{**x, "constatare": mark(x["constatare"])} for x in report.get("sector", [])],
-        "puncte_forte": [{**s, "detaliu": mark(s["detaliu"])} for s in report.get("puncte_forte", [])],
-        "riscuri": [{**r, "detaliu": mark(r["detaliu"])} for r in report.get("riscuri", [])],
-        # catalizatorii vin din știri: cifrele lor se numără separat (e normal să nu fie în date)
-        "catalizatori": [{**c, "text": mark(c["text"], news_totals), "efect": mark(c["efect"], news_totals)}
-                         for c in report.get("catalizatori", [])],
-        "de_urmarit": report.get("de_urmarit", []),
-        "discrepante": report.get("discrepante", []),
-        "surse": report.get("surse", []),
+        "verdict": {axis: {**v, "reason": mark(v.get("reason", ""))} for axis, v in report["verdict"].items()},
+        "summary": mark(report.get("summary", "")),
+        "fundamentals": [{**f, "text": mark(f["text"])} for f in report.get("fundamentals", [])],
+        "sector": [{**x, "finding": mark(x["finding"])} for x in report.get("sector", [])],
+        "strengths": [{**s, "detail": mark(s["detail"])} for s in report.get("strengths", [])],
+        "risks": [{**r, "detail": mark(r["detail"])} for r in report.get("risks", [])],
+        # the catalysts come from the news: their figures are counted apart (outside the data, as expected)
+        "catalysts": [{**c, "text": mark(c["text"], news_totals), "effect": mark(c["effect"], news_totals)}
+                      for c in report.get("catalysts", [])],
+        "watch": report.get("watch", []),
+        "discrepancies": report.get("discrepancies", []),
+        "sources": report.get("sources", []),
     }
     view["check"] = totals
     view["check_news"] = news_totals
@@ -238,7 +238,8 @@ def web_view(web: dict | None) -> dict | None:
     by_id = {s["id"]: s for s in web.get("sources") or []}
     themes: dict[str, list] = {}
     for note in web.get("notes") or []:
-        themes.setdefault(note["tema"], []).append({**note, "source": by_id.get(note["sursa"])})
+        themes.setdefault(note["theme"], []).append({**note, "source_id": note["source"],
+                                                    "source": by_id.get(note["source"])})
     usage = web.get("usage") or {}
     return {**web, "themes": themes, "by_id": by_id,
             "searches": [e for e in web.get("log") or [] if not e.get("seed")],

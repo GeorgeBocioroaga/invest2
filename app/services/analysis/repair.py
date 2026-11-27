@@ -57,18 +57,18 @@ REPAIR_SCHEMA: dict[str, Any] = {
 }
 
 # (section, field) of the report texts that are checked against the data (catalysts excluded: they come from news)
-_FIELDS: tuple[tuple[str, str], ...] = (("fundamentale", "text"), ("sector", "constatare"),
-                                        ("puncte_forte", "detaliu"), ("riscuri", "detaliu"))
+_FIELDS: tuple[tuple[str, str], ...] = (("fundamentals", "text"), ("sector", "finding"),
+                                        ("strengths", "detail"), ("risks", "detail"))
 
 
 def _locations(report: dict[str, Any]) -> list[tuple[tuple[Any, ...], str]]:
-    """Every checked text of the report with its path: ("verdict", axis, "motiv"), ("rezumat",), (section, i, field)."""
+    """Every checked text of the report with its path: ("verdict", axis, "reason"), ("summary",), (section, i, field)."""
     found: list[tuple[tuple[Any, ...], str]] = []
     for axis, value in (report.get("verdict") or {}).items():
-        if isinstance(value, dict) and value.get("motiv"):
-            found.append((("verdict", axis, "motiv"), value["motiv"]))
-    if report.get("rezumat"):
-        found.append((("rezumat",), report["rezumat"]))
+        if isinstance(value, dict) and value.get("reason"):
+            found.append((("verdict", axis, "reason"), value["reason"]))
+    if report.get("summary"):
+        found.append((("summary",), report["summary"]))
     for section, field in _FIELDS:
         for i, item in enumerate(report.get(section) or []):
             if isinstance(item, dict) and item.get(field):
@@ -207,7 +207,9 @@ def run_repair(report_data: dict[str, Any] | None, report: dict[str, Any], facts
     saved = progress.saved(stages.REPAIR)
     if saved:
         progress.stage(stages.REPAIR, "reused")
-        return saved.get("report") or report_data, saved.get("summary")
+        from app.services.analysis.schema import upgrade_report  # a stage saved before v3 has the old keys
+
+        return upgrade_report(saved.get("report")) or report_data, saved.get("summary")
     checkers = quality.checkers({"verified_data": verified, "facts": facts, "source_numbers": source_numbers})
     if not red_sentences(report_data, checkers):
         progress.stage(stages.REPAIR, "skipped", "no unverified figures")

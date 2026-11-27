@@ -14,7 +14,7 @@ VERIFIED = {
 
 
 def check(indicator, threshold):
-    return check_watch([{"indicator": indicator, "prag": threshold, "cand": "next report"}], VERIFIED)[0]
+    return check_watch([{"indicator": indicator, "threshold": threshold, "when": "next report"}], VERIFIED)[0]
 
 
 def test_thresholds_on_verified_values_in_english_and_romanian():
@@ -54,4 +54,4 @@ def test_what_the_data_does_not_hold_stays_unknown():
                                  ("Venituri Q3 FY27", "108.0 miliarde USD (punctul median al ghidajului)")):
         assert check(indicator, threshold)["status"] == "unknown", indicator
     assert check_watch([], VERIFIED) == [] and check("Gross margin", "below 70%")["status"] == "not_met"
-    assert check_watch([{"indicator": "Gross margin", "prag": "below 70%"}], None)[0]["status"] == "unknown"
+    assert check_watch([{"indicator": "Gross margin", "threshold": "below 70%"}], None)[0]["status"] == "unknown"

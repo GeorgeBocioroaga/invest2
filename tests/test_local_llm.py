@@ -154,7 +154,7 @@ def test_local_report_end_to_end_without_gemini_key(db_session, monkeypatch):
         "data": REPORT_JSON, "sources": [], "provider": "local", "model": "qwen/qwen3.8-27b"})
     payload = builder.generate_analysis("AVGO", Settings(_env_file=None))  # fără GEMINI_API_KEY
     assert payload["report_provider"] == "local" and payload["report_error"] is None
-    assert payload["report"]["verdict"]["evaluare"]["rating"] == "fair"
+    assert payload["report"]["verdict"]["valuation"]["rating"] == "fair"
     assert "GEMINI_API_KEY" in payload["research_error"]  # cercetarea web are nevoie de Gemini
     _store(db_session, payload, datetime.now(tz=timezone.utc))
     assert "Scris local de qwen/qwen3.8-27b (LM Studio)" in _page(db_session, "/analiza/AVGO")

@@ -1,0 +1,681 @@
+{
+ "symbol": "AVGO",
+ "generated_at": "2026-11-14T15:10:30.131629+00:00",
+ "profile": {
+  "name": "Broadcom Inc.",
+  "short_name": "Broadcom Inc.",
+  "sector": "Technology",
+  "industry": "Semiconductors",
+  "price": 347.01,
+  "market_cap": 1656497373184.0,
+  "forward_pe": 17.827318,
+  "target_mean": 529.2381,
+  "analysts": 47,
+  "recommendation": "strong_buy"
+ },
+ "report": {
+  "verdict": {
+   "evaluare": {
+    "rating": "scumpă",
+    "motiv": "Multiplii P/E forward (17.83) și EV/EBITDA (32.38) sunt semnificativ peste mediana competitorilor (10.27 și 17.24), în ciuda unei creșteri EPS puternice (148.6%).",
+    "level": 2,
+    "inferred": false
+   },
+   "momentum": {
+    "rating": "pozitiv",
+    "motiv": "Compania a depășit constant estimările EPS, a oferit un ghidaj puternic pentru AI, iar reviziile estimărilor sunt predominant pozitive, cu acțiuni recente mixte ale analiștilor.",
+    "level": 0,
+    "inferred": false
+   },
+   "incredere": {
+    "rating": "ridicată",
+    "motiv": "Datele financiare sunt complete și actualizate, iar informațiile calitative din surse multiple susțin analiza.",
+    "level": 0,
+    "inferred": false
+   }
+  },
+  "rezumat": "Broadcom este evaluată ca fiind scumpă pe baza multiplilor săi, dar demonstrează un momentum pozitiv puternic, susținut de creșterea excepțională a veniturilor din AI și de un ghidaj optimist. Încrederea în analiza datelor este ridicată.",
+  "fundamentale": [
+   {
+    "text": "Multiplii de evaluare P/E forward (17.83) și EV/EBITDA (32.38) sunt peste mediana competitorilor (10.27 și 17.24).",
+    "dovada": "pe_forward vs. mediana_competitori.pe_forward, ev_ebitda vs. mediana_competitori.ev_ebitda"
+   },
+   {
+    "text": "Compania are marje de profitabilitate excepționale: brută 75.52%, operațională 48.81% și netă 42.94% TTM.",
+    "dovada": "marja_bruta_ttm_pct, marja_operationala_ttm_pct, marja_neta_ttm_pct"
+   },
+   {
+    "text": "Creșterea veniturilor (85.5% YoY) și a profitului (215.3% YoY) este remarcabilă, cu o creștere estimată a EPS forward de 148.6%.",
+    "dovada": "crestere_venituri_yoy_pct, crestere_profit_yoy_pct, crestere_eps_forward_vs_trailing_pct"
+   },
+   {
+    "text": "Sănătatea financiară este solidă, cu un scor Piotroski F de 7, Altman Z de 12.11 (zona sigură) și Beneish M de -2.1 (fără manipulare).",
+    "dovada": "piotroski_f_score, altman_z_original, beneish_m_score"
+   },
+   {
+    "text": "Datoria netă pe EBITDA este scăzută (0.68), iar lichiditatea este bună (current ratio 2.504), indicând un bilanț robust.",
+    "dovada": "datorie_neta_pe_ebitda, current_ratio"
+   },
+   {
+    "text": "Generarea de cash flow este puternică, cu un cash flow operațional de $40.65 miliarde și free cash flow de $30.60 miliarde TTM.",
+    "dovada": "cashflow_operational_ttm_usd, free_cashflow_ttm_usd"
+   }
+  ],
+  "catalizatori": [
+   {
+    "data": "2026-09-02",
+    "text": "Rezultate Q3 FY26 peste așteptări și ghidaj puternic pentru veniturile din AI, cu proiecții de $115 miliarde în FY27 și $230 miliarde în FY28.",
+    "efect": "Creștere a încrederii investitorilor și a prețului acțiunilor.",
+    "sursa": "1"
+   },
+   {
+    "data": "2026-10-26",
+    "text": "Anunțarea unei structuri de finanțare de $63 miliarde cu bănci majore pentru capacitatea de calcul AI în parteneriat cu Broadcom.",
+    "efect": "Asigurarea resurselor pentru extinderea capacității AI și consolidarea poziției pe piață.",
+    "sursa": "13"
+   },
+   {
+    "data": "2026-10-27",
+    "text": "DA Davidson a majorat ratingul la 'Buy' de la 'Neutral', cu o țintă de preț de $400 de la $350.",
+    "efect": "Sentiment pozitiv al analiștilor și potențial de creștere a prețului.",
+    "sursa": "3"
+   },
+   {
+    "data": "2026-10-22",
+    "text": "Tigress Financial a inițiat acoperirea cu rating 'Buy' și o țintă de preț de $600.",
+    "efect": "Atragerea de noi investitori și consolidarea sentimentului pozitiv.",
+    "sursa": "3"
+   },
+   {
+    "data": "2026-07-29",
+    "text": "Acord strategic cu Samsung de peste $200 miliarde pentru furnizarea de HBM și fabricarea pe 2nm până în 2030.",
+    "efect": "Securizarea lanțului de aprovizionare pentru AI și reducerea riscurilor de dependență.",
+    "sursa": "11"
+   }
+  ],
+  "puncte_forte": [
+   {
+    "titlu": "Lider în AI și infrastructură",
+    "detaliu": "Broadcom domină piața acceleratoarelor AI personalizate și a soluțiilor de rețea, cu o creștere excepțională a veniturilor din AI și un ghidaj robust pe termen lung, susținut de parteneriate cheie.",
+    "dovada": "crestere_venituri_yoy_pct, estimari_consens.venituri_usd.FY27, sursa:1,2,14,15"
+   },
+   {
+    "titlu": "Profitabilitate și generare de cash superioare",
+    "detaliu": "Compania înregistrează marje de profitabilitate (brută, operațională, netă) mult peste media industriei și generează un cash flow operațional și free cash flow substanțial.",
+    "dovada": "marja_bruta_ttm_pct, marja_operationala_ttm_pct, marja_neta_ttm_pct, cashflow_operational_ttm_usd, free_cashflow_ttm_usd"
+   },
+   {
+    "titlu": "Sănătate financiară robustă",
+    "detaliu": "Bilanțul Broadcom este solid, cu o datorie netă gestionabilă, lichiditate excelentă și scoruri favorabile Piotroski F și Altman Z, indicând un risc scăzut de faliment.",
+    "dovada": "datorie_neta_pe_ebitda, current_ratio, piotroski_f_score, altman_z_original"
+   }
+  ],
+  "riscuri": [
+   {
+    "titlu": "Evaluare premium și așteptări ridicate",
+    "detaliu": "Multiplii de evaluare ai AVGO sunt semnificativ mai mari decât cei ai competitorilor, ceea ce implică așteptări de creștere foarte ridicate, iar orice eșec ar putea duce la o corecție.",
+    "dovada": "pe_forward vs. mediana_competitori.pe_forward, ev_ebitda vs. mediana_competitori.ev_ebitda",
+    "semnal": "O încetinire a creșterii veniturilor din AI sub ghidaj sau o scădere a marjelor."
+   },
+   {
+    "titlu": "Concentrația clienților în AI",
+    "detaliu": "O mare parte din veniturile din AI ale Broadcom provin de la un număr mic de clienți mari, ceea ce creează o dependență și un risc în cazul pierderii unui contract major.",
+    "dovada": "sursa:15",
+    "semnal": "Anunțuri privind diversificarea furnizorilor de către clienții cheie sau întârzieri în proiectele acestora."
+   },
+   {
+    "titlu": "Procent ridicat de goodwill",
+    "detaliu": "Goodwill-ul reprezintă 76.03% din activele companiei, în mare parte din achiziții, ceea ce poate duce la deprecieri semnificative dacă valoarea activelor achiziționate scade.",
+    "dovada": "sanatate_financiara.indicatori_ultimul_an.goodwill_pct_assets",
+    "semnal": "O revizuire în jos a valorii activelor achiziționate (ex. VMware) sau o deteriorare a performanței segmentului software."
+   }
+  ],
+  "de_urmarit": [
+   {
+    "indicator": "Venituri Q4 FY26",
+    "prag": "34.91 miliarde USD (mediana consensului)",
+    "cand": "Raportarea Q4 FY26 (9 decembrie 2026)"
+   },
+   {
+    "indicator": "Creștere venituri AI",
+    "prag": "Peste 236% YoY (ghidaj Q4 FY26)",
+    "cand": "Raportările trimestriale viitoare"
+   },
+   {
+    "indicator": "Marja brută consolidată",
+    "prag": "Peste 73% (ghidaj Q4 FY26)",
+    "cand": "Raportarea Q4 FY26"
+   },
+   {
+    "indicator": "Tinte de preț analiști",
+    "prag": "Modificări semnificative în jos",
+    "cand": "Următoarele 30-90 de zile"
+   }
+  ],
+  "discrepante": [
+   "MarketBeat estimează o creștere a EPS de 69.71% pentru anul următor, de la $10.20 la $17.31, în timp ce datele furnizate indică o creștere a EPS forward de 148.6% (de la $7.83 la $19.4651)."
+  ],
+  "surse": [
+   {
+    "n": "1",
+    "titlu": "Broadcom (AVGO) Q3 2026 Earnings Call Transcript | The Motley Fool",
+    "publicatie": "The Motley Fool",
+    "data": "2026-09-09"
+   },
+   {
+    "n": "2",
+    "titlu": "Broadcom (AVGO) Q3 2026 Earnings Call Transcript : r/BroadcomStock - Reddit",
+    "publicatie": "Reddit",
+    "data": "2026-09-10"
+   },
+   {
+    "n": "3",
+    "titlu": "Broadcom Inc. Stock Price: Quote, Forecast, Splits & News (AVGO) - Perplexity",
+    "publicatie": "Perplexity",
+    "data": "2026-11-14"
+   },
+   {
+    "n": "4",
+    "titlu": "Broadcom (AVGO) Stock Price, News & Analysis - MarketBeat",
+    "publicatie": "MarketBeat",
+    "data": "2026-11-14"
+   },
+   {
+    "n": "5",
+    "titlu": "AVGO - Broadcom Inc Earnings Reports, Summaries & Call Transcripts - Morningstar",
+    "publicatie": "Morningstar",
+    "data": "2026-09-02"
+   },
+   {
+    "n": "6",
+    "titlu": "Broadcom (AVGO) Stock Forecast & Analyst Price Targets | TipRanks",
+    "publicatie": "TipRanks",
+    "data": "2026-11-12"
+   },
+   {
+    "n": "7",
+    "titlu": "Broadcom Inc. Announces Third Quarter Fiscal Year 2026 Financial Results and Quarterly Dividend",
+    "publicatie": "Broadcom Inc. (Comunicat de presă)",
+    "data": "2026-09-02"
+   },
+   {
+    "n": "8",
+    "titlu": "Broadcom (AVGO) Stock Price, Chart & News",
+    "publicatie": "Nasdaq",
+    "data": "2026-11-14"
+   },
+   {
+    "n": "9",
+    "titlu": "AVGO - Broadcom Inc. (NASDAQGS) - Share Price and News - Fintel",
+    "publicatie": "Fintel",
+    "data": "2026-11-11"
+   },
+   {
+    "n": "10",
+    "titlu": "Broadcom Q3 FY26 Earnings Call | $AVGO | WATCH LIVE - YouTube",
+    "publicatie": "YouTube (Benzinga)",
+    "data": "2026-09-02"
+   },
+   {
+    "n": "11",
+    "titlu": "Broadcom Just Signed a $200 Billion AI Agreement. It Solves the Company's Biggest Problem. - Barchart.com",
+    "publicatie": "Barchart.com",
+    "data": "2026-07-29"
+   },
+   {
+    "n": "12",
+    "titlu": "Broadcom Acquisition History: Every Deal, Price & Rationale - VectorShift",
+    "publicatie": "VectorShift",
+    "data": "2026-07-20"
+   },
+   {
+    "n": "13",
+    "titlu": "News Releases - Broadcom Inc.",
+    "publicatie": "Broadcom Inc. (Comunicat de presă)",
+    "data": "2026-10-26"
+   },
+   {
+    "n": "14",
+    "titlu": "Broadcom: Buy AI Growth With A Diversified Company Underneath (NASDAQ:AVGO) | Seeking Alpha",
+    "publicatie": "Seeking Alpha",
+    "data": "2026-11-14"
+   },
+   {
+    "n": "15",
+    "titlu": "Broadcom Rips to $363, Eyes $417 Upside Target as Custom AI Chips Win the Rotation Out of Nvidia - Trading News",
+    "publicatie": "Trading News",
+    "data": "2026-11-12"
+   }
+  ]
+ },
+ "verified_data": {
+  "companie": {
+   "simbol": "AVGO",
+   "nume": "Broadcom Inc.",
+   "sector": "Technology",
+   "industrie": "Semiconductors",
+   "moneda": "USD"
+  },
+  "evaluare_si_pret": {
+   "pret_usd": 347.01,
+   "capitalizare_usd": 1656497373184.0,
+   "valoare_intreprindere_usd": 1691941339136.0,
+   "maxim_52_sapt_usd": 495.0,
+   "minim_52_sapt_usd": 289.77,
+   "variatie_52_sapt_pct": 1.27,
+   "variatie_52_sapt_sp500_pct": 13.33,
+   "pe_trailing": 44.318,
+   "pe_forward": 17.8273,
+   "peg": 0.36,
+   "ev_ebitda": 32.375,
+   "eps_trailing_usd": 7.83,
+   "eps_forward_12l_usd": 19.4651,
+   "crestere_eps_forward_vs_trailing_pct": 148.6,
+   "beta": 1.508,
+   "randament_dividend_pct": 0.75
+  },
+  "profitabilitate_si_sanatate": {
+   "marja_bruta_ttm_pct": 75.52,
+   "marja_operationala_ttm_pct": 48.81,
+   "marja_neta_ttm_pct": 42.94,
+   "roe_pct": 44.25,
+   "crestere_venituri_yoy_pct": 85.5,
+   "crestere_profit_yoy_pct": 215.3,
+   "venituri_ttm_usd": 89103998976.0,
+   "ebitda_ttm_usd": 52259999744.0,
+   "cashflow_operational_ttm_usd": 40653000704.0,
+   "free_cashflow_ttm_usd": 30596499456.0,
+   "datorie_totala_usd": 59419000832.0,
+   "numerar_usd": 23975000064.0,
+   "datorie_neta_pe_ebitda": 0.68,
+   "debt_to_equity_pct": 59.604,
+   "current_ratio": 2.504
+  },
+  "tinte_analisti": {
+   "tinta_analisti_minima_usd": 398.4699,
+   "tinta_analisti_mediana_usd": 530.0,
+   "tinta_analisti_medie_usd": 529.2381,
+   "tinta_analisti_maxima_usd": 660.0,
+   "numar_analisti": 47.0,
+   "recomandare_medie_1_5": 1.2745
+  },
+  "istoric_trimestrial": [
+   {
+    "trimestru": "Q4 FY24",
+    "eps_realizat_usd": 1.42,
+    "eps_consens_usd": 1.39,
+    "surpriza_eps_pct": 2.04,
+    "venituri_usd": 14054000000.0,
+    "cashflow_operational_usd": 5604000000.0,
+    "marja_bruta_gaap_pct": 64.05
+   },
+   {
+    "trimestru": "Q1 FY25",
+    "eps_realizat_usd": 1.6,
+    "eps_consens_usd": 1.51,
+    "surpriza_eps_pct": 6.11,
+    "venituri_usd": 14916000000.0,
+    "cashflow_operational_usd": 6113000000.0,
+    "marja_bruta_gaap_pct": 68.01
+   },
+   {
+    "trimestru": "Q2 FY25",
+    "eps_realizat_usd": 1.58,
+    "eps_consens_usd": 1.57,
+    "surpriza_eps_pct": 0.59,
+    "venituri_usd": 15004000000.0,
+    "cashflow_operational_usd": 6555000000.0,
+    "marja_bruta_gaap_pct": 67.96
+   }
+  ],
+  "estimari_consens": {
+   "eps_usd": {
+    "Q4 FY26": {
+     "medie": 3.8377,
+     "minim": 3.69,
+     "maxim": 3.92,
+     "analisti": 40.0,
+     "an_anterior": 1.95
+    },
+    "Q1 FY27": {
+     "medie": 4.0961,
+     "minim": 3.7,
+     "maxim": 4.3,
+     "analisti": 36.0,
+     "an_anterior": 2.05
+    },
+    "FY26": {
+     "medie": 11.6644,
+     "minim": 11.5,
+     "maxim": 12.38,
+     "analisti": 48.0,
+     "an_anterior": 6.82
+    },
+    "FY27": {
+     "medie": 19.414,
+     "minim": 17.4665,
+     "maxim": 22.44,
+     "analisti": 48.0,
+     "an_anterior": 11.6644
+    }
+   },
+   "venituri_usd": {
+    "Q4 FY26": {
+     "medie": 34906205760.0,
+     "minim": 34743200000.0,
+     "maxim": 35591502020.0,
+     "analisti": 38.0,
+     "an_anterior": 18015000000.0
+    },
+    "Q1 FY27": {
+     "medie": 37018503850.0,
+     "minim": 34097000000.0,
+     "maxim": 38796000000.0,
+     "analisti": 34.0,
+     "an_anterior": 19311000000.0
+    },
+    "FY26": {
+     "medie": 105982873730.0,
+     "minim": 105797177130.0,
+     "maxim": 106680502000.0,
+     "analisti": 42.0,
+     "an_anterior": 63887000000.0
+    },
+    "FY27": {
+     "medie": 174984617760.0,
+     "minim": 163082916000.0,
+     "maxim": 199924000000.0,
+     "analisti": 48.0,
+     "an_anterior": 105982873730.0
+    }
+   }
+  },
+  "revizii_estimari_eps": {
+   "Q4 FY26": {
+    "acum": 3.8377,
+    "acum_7_zile": 3.8377,
+    "acum_30_zile": 3.8277,
+    "acum_90_zile": 3.8738,
+    "revizii_in_sus_30_zile": 2.0,
+    "revizii_in_jos_30_zile": 0.0
+   },
+   "Q1 FY27": {
+    "acum": 4.0961,
+    "acum_7_zile": 4.0961,
+    "acum_30_zile": 4.0794,
+    "acum_90_zile": 4.1288,
+    "revizii_in_sus_30_zile": 1.0,
+    "revizii_in_jos_30_zile": 0.0
+   },
+   "FY26": {
+    "acum": 11.6644,
+    "acum_7_zile": 11.6657,
+    "acum_30_zile": 11.6576,
+    "acum_90_zile": 11.6254,
+    "revizii_in_sus_30_zile": 1.0,
+    "revizii_in_jos_30_zile": 0.0
+   },
+   "FY27": {
+    "acum": 19.414,
+    "acum_7_zile": 19.4651,
+    "acum_30_zile": 19.3938,
+    "acum_90_zile": 19.598,
+    "revizii_in_sus_30_zile": 2.0,
+    "revizii_in_jos_30_zile": 0.0
+   }
+  },
+  "repere_evaluare": {
+   "pe_forward_mediu_5_ani_companie": null,
+   "competitori": [
+    {
+     "simbol": "NVDA",
+     "pe_forward": 10.272057,
+     "pe_trailing": 20.587864,
+     "peg": 0.198,
+     "ev_ebitda": 19.383,
+     "crestere_venituri_yoy_pct": 105.9,
+     "crestere_eps_forward_vs_trailing_pct": 100.43,
+     "marja_bruta_ttm_pct": 74.67,
+     "marja_operationala_ttm_pct": 65.21,
+     "capitalizare_usd": 3932339044352.0
+    },
+    {
+     "simbol": "SKHY",
+     "pe_forward": 3.1873012,
+     "pe_trailing": 8.404974,
+     "peg": 0.178,
+     "ev_ebitda": -0.452,
+     "crestere_venituri_yoy_pct": 327.9,
+     "crestere_eps_forward_vs_trailing_pct": 163.7,
+     "marja_bruta_ttm_pct": 77.38,
+     "marja_operationala_ttm_pct": 74.5,
+     "capitalizare_usd": 929347862528.0
+    },
+    {
+     "simbol": "MU",
+     "pe_forward": 3.7461889,
+     "pe_trailing": 10.471007,
+     "peg": 0.16,
+     "ev_ebitda": 7.739,
+     "crestere_venituri_yoy_pct": 379.3,
+     "crestere_eps_forward_vs_trailing_pct": 179.51,
+     "marja_bruta_ttm_pct": 80.72,
+     "marja_operationala_ttm_pct": 74.59,
+     "capitalizare_usd": 880597991424.0
+    }
+   ],
+   "mediana_competitori": {
+    "pe_forward": 10.27,
+    "pe_trailing": 15.53,
+    "peg": 0.2,
+    "ev_ebitda": 17.24,
+    "crestere_venituri_yoy_pct": 105.9,
+    "crestere_eps_forward_vs_trailing_pct": 171.6,
+    "marja_bruta_ttm_pct": 74.67,
+    "marja_operationala_ttm_pct": 65.21,
+    "capitalizare_usd": 880597991424.0
+   }
+  },
+  "sanatate_financiara": {
+   "an_fiscal": "FY25",
+   "sfarsit_an_fiscal": "2025-10-31",
+   "indicatori_ultimul_an": {
+    "current_ratio": 1.71,
+    "quick_ratio": 1.58,
+    "debt_to_equity": 0.8,
+    "net_debt_to_ebitda": 1.41,
+    "interest_coverage": 8.08,
+    "equity_ratio_pct": 47.51,
+    "goodwill_pct_assets": 76.03,
+    "roe_pct": 31.05,
+    "roic_pct": 13.71,
+    "gross_margin_pct": 67.77,
+    "operating_margin_pct": 40.6,
+    "fcf_margin_pct": 42.13,
+    "fcf_conversion_pct": 116.38,
+    "accruals_pct": -2.62,
+    "ccc": 53.41,
+    "sbc_pct_revenue": 11.85,
+    "shares_change_pct": 1.17,
+    "revenue_growth_pct": 23.87
+   },
+   "indicatori_an_anterior": {
+    "current_ratio": 1.17,
+    "quick_ratio": 1.07,
+    "debt_to_equity": 1.0,
+    "net_debt_to_ebitda": 2.44,
+    "interest_coverage": 3.51,
+    "equity_ratio_pct": 40.86,
+    "goodwill_pct_assets": 83.59,
+    "roe_pct": 12.86,
+    "roic_pct": 8.7,
+    "gross_margin_pct": 63.03,
+    "operating_margin_pct": 26.89,
+    "fcf_margin_pct": 37.64,
+    "fcf_conversion_pct": 329.33,
+    "accruals_pct": -11.8,
+    "ccc": 33.13,
+    "sbc_pct_revenue": 11.13,
+    "shares_change_pct": 13.19,
+    "revenue_growth_pct": 43.99
+   },
+   "piotroski_f_score": 7,
+   "piotroski_criterii_evaluate": 9,
+   "piotroski_criterii_neindeplinite": [
+    "Fără emisiune de acțiuni noi",
+    "Rotația activelor în creștere"
+   ],
+   "altman_z_original": 12.11,
+   "altman_z_zona": "sigură",
+   "altman_z2_non_productie": 2.66,
+   "altman_z2_zona": "sigură",
+   "beneish_m_score": -2.1,
+   "beneish_semnal_manipulare": false,
+   "bilant_ultimul_trimestru": {
+    "label": "Q3 FY26",
+    "end": "2026-07-31",
+    "cash": 23975000000.0,
+    "total_debt": 59419000000.0,
+    "net_debt": 35444000000.0,
+    "equity": 99690000000.0,
+    "current_ratio": 2.5,
+    "debt_to_equity": 0.6
+   }
+  },
+  "tinte_pret_analisti": {
+   "consens": {
+    "minima_usd": 398.4699,
+    "medie_usd": 529.2381,
+    "mediana_usd": 530.0,
+    "maxima_usd": 660.0,
+    "numar_analisti": 47
+   },
+   "ultimele_90_zile": {
+    "tinte_majorate": 7,
+    "tinte_reduse": 5,
+    "upgrade": 2,
+    "downgrade": 1,
+    "initieri": 3
+   },
+   "media_ultimei_tinte_per_firma_90_zile_usd": 512.41,
+   "media_ultimei_tinte_per_firma_12_luni_usd": 515.87,
+   "ultimele_actiuni": [
+    {
+     "data": "2026-11-13",
+     "firma": "Rothschild & Co",
+     "actiune": "Downgrade",
+     "rating_anterior": "Buy",
+     "rating_nou": "Neutral",
+     "tinta_anterioara_usd": 595.0,
+     "tinta_noua_usd": 398.0,
+     "modificare_tinta_pct": -33.11
+    },
+    {
+     "data": "2026-10-27",
+     "firma": "Rosenblatt",
+     "actiune": "Menține",
+     "rating_anterior": "Buy",
+     "rating_nou": "Buy",
+     "tinta_anterioara_usd": 600.0,
+     "tinta_noua_usd": 600.0,
+     "modificare_tinta_pct": 0.0
+    },
+    {
+     "data": "2026-10-27",
+     "firma": "DA Davidson",
+     "actiune": "Upgrade",
+     "rating_anterior": "Neutral",
+     "rating_nou": "Buy",
+     "tinta_anterioara_usd": 350.0,
+     "tinta_noua_usd": 400.0,
+     "modificare_tinta_pct": 14.29
+    }
+   ]
+  },
+  "tendinta_recomandari": [
+   {
+    "perioada": "luna curentă",
+    "strong_buy": 8,
+    "buy": 40,
+    "hold": 3,
+    "sell": 0,
+    "strong_sell": 0
+   },
+   {
+    "perioada": "acum 1 lună",
+    "strong_buy": 8,
+    "buy": 41,
+    "hold": 2,
+    "sell": 0,
+    "strong_sell": 0
+   },
+   {
+    "perioada": "acum 2 luni",
+    "strong_buy": 7,
+    "buy": 40,
+    "hold": 3,
+    "sell": 0,
+    "strong_sell": 0
+   }
+  ],
+  "crestere_estimata_vs_sp500": {
+   "Q4 FY26": {
+    "companie_pct": 96.8,
+    "sp500_pct": 29.18
+   },
+   "Q1 FY27": {
+    "companie_pct": 99.81,
+    "sp500_pct": 27.13
+   },
+   "FY26": {
+    "companie_pct": 71.03,
+    "sp500_pct": 33.33
+   },
+   "FY27": {
+    "companie_pct": 66.44,
+    "sp500_pct": 16.67
+   },
+   "LTG": {
+    "companie_pct": null,
+    "sp500_pct": 12.2
+   }
+  }
+ },
+ "strengths": [
+  {
+   "title": "Lider în AI și infrastructură",
+   "detail": "Broadcom domină piața acceleratoarelor AI personalizate și a soluțiilor de rețea, cu o creștere excepțională a veniturilor din AI și un ghidaj robust pe termen lung, susținut de parteneriate cheie.",
+   "evidence": "crestere_venituri_yoy_pct, estimari_consens.venituri_usd.FY27, sursa:1,2,14,15"
+  },
+  {
+   "title": "Profitabilitate și generare de cash superioare",
+   "detail": "Compania înregistrează marje de profitabilitate (brută, operațională, netă) mult peste media industriei și generează un cash flow operațional și free cash flow substanțial.",
+   "evidence": "marja_bruta_ttm_pct, marja_operationala_ttm_pct, marja_neta_ttm_pct, cashflow_operational_ttm_usd, free_cashflow_ttm_usd"
+  },
+  {
+   "title": "Sănătate financiară robustă",
+   "detail": "Bilanțul Broadcom este solid, cu o datorie netă gestionabilă, lichiditate excelentă și scoruri favorabile Piotroski F și Altman Z, indicând un risc scăzut de faliment.",
+   "evidence": "datorie_neta_pe_ebitda, current_ratio, piotroski_f_score, altman_z_original"
+  }
+ ],
+ "risks": [
+  {
+   "title": "Evaluare premium și așteptări ridicate",
+   "detail": "Multiplii de evaluare ai AVGO sunt semnificativ mai mari decât cei ai competitorilor, ceea ce implică așteptări de creștere foarte ridicate, iar orice eșec ar putea duce la o corecție.",
+   "watch": "O încetinire a creșterii veniturilor din AI sub ghidaj sau o scădere a marjelor.",
+   "evidence": "pe_forward vs. mediana_competitori.pe_forward, ev_ebitda vs. mediana_competitori.ev_ebitda"
+  },
+  {
+   "title": "Concentrația clienților în AI",
+   "detail": "O mare parte din veniturile din AI ale Broadcom provin de la un număr mic de clienți mari, ceea ce creează o dependență și un risc în cazul pierderii unui contract major.",
+   "watch": "Anunțuri privind diversificarea furnizorilor de către clienții cheie sau întârzieri în proiectele acestora.",
+   "evidence": "sursa:15"
+  },
+  {
+   "title": "Procent ridicat de goodwill",
+   "detail": "Goodwill-ul reprezintă 76.03% din activele companiei, în mare parte din achiziții, ceea ce poate duce la deprecieri semnificative dacă valoarea activelor achiziționate scade.",
+   "watch": "O revizuire în jos a valorii activelor achiziționate (ex. VMware) sau o deteriorare a performanței segmentului software.",
+   "evidence": "sanatate_financiara.indicatori_ultimul_an.goodwill_pct_assets"
+  }
+ ]
+}

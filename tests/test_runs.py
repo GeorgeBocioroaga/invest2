@@ -146,7 +146,7 @@ def test_web_research_out_of_time_still_writes_notes(monkeypatch):
     result = web_research.run_web_research(
         symbol="AVGO", name="Broadcom", playbook=get_playbook("ai_chips"), release=None, base_url="u", model="m",
         today=date(2026, 11, 15), search=search, news=news, reader=reader, deadline=deadline, stream=True)
-    assert result["truncated"] is True and result["notes"][0]["fapt"] == "Revenue rose 20%"
+    assert result["truncated"] is True and result["notes"][0]["fact"] == "Revenue rose 20%"
     # the search turn ends before the deadline (time is kept for the notes); the notes get the full budget
     assert sent[0]["deadline"] < deadline and sent[-1]["deadline"] == deadline and sent[0]["stream"] is True
 

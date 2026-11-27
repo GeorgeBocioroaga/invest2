@@ -134,3 +134,30 @@ def test_target_chart_skips_days_without_a_price():
     history = {"dates": ["2026-11-18", "2026-11-19", "2026-11-20"], "prices": [100.0, float("nan"), 102.0]}
     html = str(render_target_chart(history, [{"day": "2026-11-19", "target": 120.0, "firm": "X"}], {"mean": 115.0}))
     assert "<svg" in html and "nan" not in html.lower()
+
+
+def test_detail_endpoint_reads_only_the_selected_company(client, monkeypatch):
+    """WP-02 (F-09): an arrow key on the ranking must not rebuild the whole ranking."""
+    from app.web.routes import dashboard
+
+    monkeypatch.setattr(dashboard, "scoreboard", lambda *a, **k: pytest.fail("the whole ranking was rebuilt"))
+    part = client.get("/api/dashboard/detail/NVDA?pos=2").text
+    assert 'data-symbol="NVDA"' in part and "Place 2" in part and "NVIDIA" in part
+
+
+def test_detail_endpoint_ranks_without_a_position(client, monkeypatch):
+    from app.web.routes import dashboard
+
+    monkeypatch.setattr(dashboard, "scoreboard", lambda *a, **k: pytest.fail("the whole ranking was rebuilt"))
+    assert "Place 2" in client.get("/api/dashboard/detail/NVDA").text  # MU (96.3) is above NVDA (94.6)
+    assert "Place 1" in client.get("/api/dashboard/detail/MU").text
+
+
+def test_scoreboard_row_matches_the_ranking_row(client, db_session):
+    from app.web.queries import scoreboard, scoreboard_row
+
+    board = {r["symbol"]: r for r in scoreboard(db_session, days=7, min_mentions=0, source="all")}
+    for symbol in ("NVDA", "MU"):
+        assert scoreboard_row(db_session, symbol, days=7, min_mentions=0, source="all") == board[symbol]
+    assert scoreboard_row(db_session, "ZZZZ", days=7, min_mentions=0, source="all") is None
+    assert scoreboard_row(db_session, "MU", days=7, min_mentions=100, source="all") is None  # filtered out

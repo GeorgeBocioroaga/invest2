@@ -18,7 +18,7 @@ import threading
 import time
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote_plus, urljoin, urlparse
 
 import httpx
 
@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 USER_AGENT = "invest2/1.0 (personal research app)"
 MAX_PAGE_BYTES = 3_000_000
+MAX_REDIRECTS = 5
+REDIRECT_CODES = (301, 302, 303, 307, 308)
 _AD_HOSTS = ("bing.com/aclick", "duckduckgo.com/y.js", "googleadservices.com", "doubleclick.net")
 _MIN_INTERVAL = 1.0  # secunde între căutări (motoarele limitează cererile prea dese)
 # fragmentele de la motor încep des cu data: „Oct 12, 2026 · Data center revenue…"
@@ -147,8 +149,22 @@ class PageError(RuntimeError):
         self.transient = transient
 
 
+def blocked_address(value: str) -> bool:
+    """True for any address that is not public internet: loopback, private, link-local (cloud metadata), reserved,
+    multicast, unspecified; IPv6 forms that embed an IPv4 address (::ffff:127.0.0.1, 6to4, Teredo) are judged by the
+    IPv4 address inside."""
+    address = ipaddress.ip_address(value.split("%", 1)[0])
+    if address.version == 6:
+        embedded = address.ipv4_mapped or address.sixtofour or (address.teredo[1] if address.teredo else None)
+        if embedded is not None:
+            address = embedded
+    return (not address.is_global or address.is_private or address.is_loopback or address.is_link_local
+            or address.is_reserved or address.is_multicast or address.is_unspecified)
+
+
 def _check_public_url(url: str) -> None:
-    """Doar http(s) către adrese publice: modelul nu poate cere pagini din rețeaua locală (ex. localhost:1234)."""
+    """Only http(s) to public addresses: the model cannot ask for pages on the local network (e.g. localhost:1234).
+    Every address the name resolves to is checked."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise PageError("only http(s) addresses")
@@ -156,37 +172,54 @@ def _check_public_url(url: str) -> None:
         infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
     except socket.gaierror as exc:
         raise PageError("the domain does not exist", transient=True) from exc  # also when offline
+    except ValueError as exc:  # a malformed port or host
+        raise PageError("not a valid address") from exc
     for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if not address.is_global:
+        if blocked_address(info[4][0]):
             raise PageError("address on the local network")
 
 
+def _fetch(url: str, timeout: float) -> tuple[str, bytes, str | None]:
+    """Downloads a page, following at most MAX_REDIRECTS redirects one hop at a time: each address is checked
+    before it is requested (httpx's own redirect following would request a local address first and let the app
+    check it only afterwards). Returns (final url, body up to MAX_PAGE_BYTES, encoding)."""
+    headers = {"User-Agent": USER_AGENT, "Accept": "text/html,*/*"}
+    current = url
+    with httpx.Client(headers=headers, timeout=timeout, follow_redirects=False) as client:
+        for _hop in range(MAX_REDIRECTS + 1):
+            _check_public_url(current)
+            with client.stream("GET", current) as response:
+                if response.status_code in REDIRECT_CODES:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise PageError(f"the site answered {response.status_code} without a new address")
+                    current = urljoin(current, location)
+                    continue
+                if response.status_code != 200:
+                    raise PageError(f"the site answered {response.status_code} (it may block automated requests)")
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    chunks.append(chunk)
+                    size += len(chunk)
+                    if size > MAX_PAGE_BYTES:
+                        break
+                return current, b"".join(chunks), response.encoding
+    raise PageError(f"too many redirects (more than {MAX_REDIRECTS})")
+
+
 def read_page(url: str, max_chars: int = 5000, timeout: float = 20.0) -> dict[str, Any]:
-    """{url, title, text, chars} sau ridică PageError (blocat, fără text, adresă nepermisă)."""
+    """{url, title, text, chars} or raises PageError (blocked, no text, address not allowed)."""
     import trafilatura
 
-    _check_public_url(url)
     try:
-        with httpx.stream("GET", url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"},
-                          timeout=timeout, follow_redirects=True) as response:
-            if response.status_code != 200:
-                raise PageError(f"the site answered {response.status_code} (it may block automated requests)")
-            _check_public_url(str(response.url))  # și după redirecționări
-            chunks, size = [], 0
-            for chunk in response.iter_bytes():
-                chunks.append(chunk)
-                size += len(chunk)
-                if size > MAX_PAGE_BYTES:
-                    break
-            raw = b"".join(chunks)
+        final_url, raw, encoding = _fetch(url, timeout)
     except httpx.HTTPError as exc:
         raise PageError(f"the page could not be downloaded: {exc}", transient=True) from exc
-    html = raw.decode(response.encoding or "utf-8", errors="replace")
+    html = raw.decode(encoding or "utf-8", errors="replace")
     text = trafilatura.extract(html, include_comments=False, include_tables=True, favor_precision=True) or ""
     if len(text.strip()) < 200:
         raise PageError("the page has no readable text (probably JavaScript or a paywall)")
     metadata = trafilatura.extract_metadata(html)
     title = (metadata.title if metadata and metadata.title else "") or domain_of(url)
     date = metadata.date if metadata and metadata.date else None
-    return {"url": str(response.url), "title": title, "date": date, "text": text[:max_chars], "chars": len(text)}
+    return {"url": final_url, "title": title, "date": date, "text": text[:max_chars], "chars": len(text)}

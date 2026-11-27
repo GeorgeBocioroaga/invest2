@@ -19,6 +19,8 @@ NOT_LOADED = [{"id": "qwen/qwen3.8-27b", "type": "vlm", "state": "not-loaded"}]
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
     lc._job.update(state="idle", message=None, started=None)
+    if hasattr(lc, "invalidate_status_cache"):
+        lc.invalidate_status_cache()
     monkeypatch.setattr(lc, "lms_path", lambda: "lms")
     monkeypatch.setattr(lc.time, "sleep", lambda s: None)
     yield
@@ -157,3 +159,66 @@ def test_ensure_ready_starts_the_model_and_waits(monkeypatch):
     monkeypatch.setattr(lc, "start", lambda settings: None)  # the start never finishes
     with pytest.raises(RuntimeError):
         lc.ensure_ready(SETTINGS, wait=5, check=cancelled)
+
+
+# ── Status cache (WP-02, F-09): `lms ps` is a subprocess, it must not run on every page ──
+
+def _count_ps(monkeypatch):
+    real = lc._run
+    ps = []
+
+    def counting(args, timeout):
+        if args[1] == "ps":
+            ps.append(1)
+        return real(args, timeout)
+
+    monkeypatch.setattr(lc, "_run", counting)
+    return ps
+
+
+def test_status_asks_lms_once_within_the_cache_window(monkeypatch):
+    fake_lms(monkeypatch, server_on=True, loaded=True)
+    ps = _count_ps(monkeypatch)
+    first, second = lc.status(SETTINGS), lc.status(SETTINGS)
+    assert first == second and len(ps) == 1
+
+
+def test_status_cache_is_dropped_when_the_app_changes_the_state(monkeypatch):
+    fake_lms(monkeypatch, server_on=True, loaded=True)
+    ps = _count_ps(monkeypatch)
+    lc.status(SETTINGS)
+    lc._set("ready")
+    lc.status(SETTINGS)
+    assert len(ps) == 2
+
+
+def test_stopped_server_is_checked_at_most_every_30_seconds(monkeypatch):
+    fake_lms(monkeypatch, server_on=False, loaded=False)
+    ps = _count_ps(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(lc, "_clock", lambda: clock[0])
+    lc.status(SETTINGS)
+    clock[0] += 15  # past the 10-second cache, but the server is off and nothing is starting
+    lc.status(SETTINGS)
+    assert len(ps) == 1
+    clock[0] += 16
+    lc.status(SETTINGS)
+    assert len(ps) == 2
+
+
+def test_ready_always_asks_fresh(monkeypatch):
+    fake_lms(monkeypatch, server_on=True, loaded=True)
+    ps = _count_ps(monkeypatch)
+    lc.status(SETTINGS)
+    lc.ready(SETTINGS)
+    assert len(ps) == 2
+
+
+def test_status_reuses_the_server_probe_too(monkeypatch):
+    fake_lms(monkeypatch, server_on=False, loaded=False)
+    probes = []
+    real = lc.server_models
+    monkeypatch.setattr(lc, "server_models", lambda url, timeout=2.0: probes.append(url) or real(url, timeout))
+    lc.status(SETTINGS)
+    lc.status(SETTINGS)
+    assert len(probes) == 1

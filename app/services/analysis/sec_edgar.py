@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from app.services.analysis.quarters import FiscalQuarter, fiscal_quarter
@@ -161,6 +161,31 @@ def recent_filings(submissions: dict[str, Any], cik: int, limit: int = 8,
     return result
 
 
+# The analysis is asked for on demand, often right after a filing (the earnings 8-K): its filing index is reused
+# for 15 minutes at most (the cache's 6 hours suit the background jobs). The insider thread asks for the same index
+# at the same moment; the cache downloads it once for both.
+ANALYSIS_SUBMISSIONS_MAX_AGE_HOURS = 0.25
+PERIODIC_FORMS = ("10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "40-F")
+
+
+def latest_periodic_acceptance(submissions: dict[str, Any]) -> datetime | None:
+    """When the SEC accepted the company's newest periodic report (10-Q, 10-K, 20-F...): XBRL facts cached before
+    that moment lack its numbers."""
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    newest = None
+    for form, accepted in zip(recent.get("form") or [], recent.get("acceptanceDateTime") or []):
+        if form not in PERIODIC_FORMS or not accepted:
+            continue
+        try:
+            moment = datetime.fromisoformat(str(accepted).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        newest = moment if newest is None or moment > newest else newest
+    return newest
+
+
 def fetch_sec_data(symbol: str, contact_email: str, fy_end_month: int) -> dict[str, Any]:
     """Serii trimestriale + filing-uri. Întoarce {} dacă SEC nu e configurat sau compania lipsește."""
     if not contact_email:
@@ -170,8 +195,8 @@ def fetch_sec_data(symbol: str, contact_email: str, fy_end_month: int) -> dict[s
         cik = client.cik_for(symbol)
         if cik is None:
             return {"error": "The symbol is not in the SEC database (foreign issuer or ETF)."}
-        facts = client.company_facts(cik)
-        submissions = client.submissions(cik)
+        submissions = client.submissions(cik, max_age_hours=ANALYSIS_SUBMISSIONS_MAX_AGE_HOURS)
+        facts = client.company_facts(cik, not_before=latest_periodic_acceptance(submissions))
         filings = recent_filings(submissions, cik)
     except Exception as exc:
         logger.warning("sec_fetch_failed", extra={"symbol": symbol, "error": str(exc)})

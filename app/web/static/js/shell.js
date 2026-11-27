@@ -2,6 +2,9 @@
 // menu on narrow screens.
 (function () {
   const T = window.SHELL_TEXT || {};
+  // every value that comes from the server (model names, LM Studio's error text, dates, counts) is escaped before it
+  // goes into innerHTML; T holds the page's own translated texts
+  const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fill = (text, values) => String(text || "").replace(/%\((\w+)\)s/g, (m, k) => (k in values ? values[k] : m)).replace(/%%/g, "%");
   const day = iso => {
     if (!iso) return "";
@@ -15,10 +18,10 @@
       if (!s) return;
       const ape = s.ape, rd = s.reddit || {};
       box.innerHTML = `
-        <div class="row"><span class="dot ${ape ? "ok" : ""}"></span><span>${T.ape}<br>${ape ? fill(T.apeWhen, { when: day(ape.fetched_at), count: ape.count }) : T.apeNone}</span></div>
-        <div class="row"><span class="dot ${rd.blocked ? "bad" : "ok"}"></span><span>${rd.mode === "arctic" ? T.redditArctic : rd.mode === "rss" ? T.reddit : T.redditApi}<br>${rd.blocked ? fill(T.redditBlocked, { when: day(rd.last_post) }) : fill(T.redditOk, { when: day(rd.last_post) })}</span></div>
-        <div><div class="days" title="${fill(T.covered, { covered: s.covered, days: s.days.length })}">${s.days.map(d => `<i class="${d ? "on" : ""}"></i>`).join("")}</div>
-        <div style="margin-top:6px">${fill(T.covered, { covered: s.covered, days: s.days.length })}</div></div>`;
+        <div class="row"><span class="dot ${ape ? "ok" : ""}"></span><span>${T.ape}<br>${ape ? fill(T.apeWhen, { when: esc(day(ape.fetched_at)), count: esc(ape.count) }) : T.apeNone}</span></div>
+        <div class="row"><span class="dot ${rd.blocked ? "bad" : "ok"}"></span><span>${rd.mode === "arctic" ? T.redditArctic : rd.mode === "rss" ? T.reddit : T.redditApi}<br>${rd.blocked ? fill(T.redditBlocked, { when: esc(day(rd.last_post)) }) : fill(T.redditOk, { when: esc(day(rd.last_post)) })}</span></div>
+        <div><div class="days" title="${esc(fill(T.covered, { covered: s.covered, days: (s.days || []).length }))}">${(s.days || []).map(d => `<i class="${d ? "on" : ""}"></i>`).join("")}</div>
+        <div style="margin-top:6px">${fill(T.covered, { covered: esc(s.covered), days: (s.days || []).length })}</div></div>`;
     });
   }
   // The local model (LM Studio): its state, and the button that starts the server and loads the model
@@ -30,15 +33,15 @@
     let text, button = "";
     if (!s.cli) text = T.llmNoCli;
     else if (job === "server") text = `<span class="pulse"></span>${T.llmServer}`;
-    else if (job === "loading") text = `<span class="pulse"></span>${fill(T.llmLoading, { model: s.target })}`;
+    else if (job === "loading") text = `<span class="pulse"></span>${fill(T.llmLoading, { model: esc(s.target) })}`;
     else if (ready && s.context_ok) {
-      text = `<span class="dot ok"></span>${fill(T.llmReady, { model: s.loaded[0] + (s.context ? ` (${s.context})` : "") })}`;
+      text = `<span class="dot ok"></span>${fill(T.llmReady, { model: esc(s.loaded[0]) + (s.context ? ` (${esc(s.context)})` : "") })}`;
       button = `<button class="btn ghost llm-btn" type="button" data-llm="stop" title="${T.llmStopTitle}">${T.llmStop}</button>`;
     } else if (ready) {  // loaded from the LM Studio window with a context too small for the reports
-      text = `<span class="dot"></span>${fill(T.llmSmall, { ctx: s.context, need: s.context_needed })}`;
-      button = `<button class="btn llm-btn" type="button" data-llm="start">${fill(T.llmReload, { need: s.context_needed })}</button>`;
+      text = `<span class="dot"></span>${fill(T.llmSmall, { ctx: esc(s.context), need: esc(s.context_needed) })}`;
+      button = `<button class="btn llm-btn" type="button" data-llm="start">${fill(T.llmReload, { need: esc(s.context_needed) })}</button>`;
     } else {
-      text = `<span class="dot"></span>${job === "error" ? fill(T.llmError, { error: (s.job || {}).message || "?" }) : T.llmOff}`;
+      text = `<span class="dot"></span>${job === "error" ? fill(T.llmError, { error: esc((s.job || {}).message || "?") }) : T.llmOff}`;
       button = `<button class="btn llm-btn" type="button" data-llm="start">${T.llmStart}</button>`;
     }
     llm.innerHTML = `<div class="row">${text}</div>${button}`;

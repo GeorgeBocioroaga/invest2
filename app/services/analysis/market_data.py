@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any
 
@@ -186,6 +187,9 @@ PEER_FIELDS = ("pe_forward", "pe_trailing", "peg", "ev_ebitda", "crestere_venitu
                "capitalizare_usd")
 
 
+PEER_WORKERS = 5
+
+
 def fetch_peers(industry_key: str | None, symbol: str, limit: int = 5) -> list[dict[str, Any]]:
     """Cei mai mari competitori din aceeași industrie Yahoo, cu indicatorii lor (verificați, din yfinance)."""
     if not industry_key:
@@ -199,17 +203,24 @@ def fetch_peers(industry_key: str | None, symbol: str, limit: int = 5) -> list[d
         return []
     if top is None or getattr(top, "empty", True):
         return []
-    peers = []
-    for peer_symbol in [str(s) for s in top.index if str(s).upper() != symbol.upper()]:
+    def ratios(peer_symbol: str) -> dict[str, Any] | None:
         try:
-            ratios = ratios_from_info(fetch_info(peer_symbol))
+            return ratios_from_info(fetch_info(peer_symbol))
         except Exception:
-            continue
-        if ratios.get("pe_forward") is None and ratios.get("pe_trailing") is None:
-            continue
-        peers.append({"simbol": peer_symbol, **{k: ratios.get(k) for k in PEER_FIELDS}})
-        if len(peers) >= limit:
-            break
+            return None
+
+    candidates = [str(s) for s in top.index if str(s).upper() != symbol.upper()]
+    peers: list[dict[str, Any]] = []
+    # WP-02 (F-14): `limit` lookups at a time in parallel, in Yahoo's order, until `limit` peers have a P/E
+    with ThreadPoolExecutor(max_workers=PEER_WORKERS) as pool:
+        for start in range(0, len(candidates), limit):
+            batch = candidates[start:start + limit]
+            for peer_symbol, found in zip(batch, pool.map(ratios, batch)):
+                if not found or (found.get("pe_forward") is None and found.get("pe_trailing") is None):
+                    continue
+                peers.append({"simbol": peer_symbol, **{k: found.get(k) for k in PEER_FIELDS}})
+                if len(peers) >= limit:
+                    return peers
     return peers
 
 
@@ -256,13 +267,17 @@ def fetch_market_data(symbol: str) -> dict[str, Any]:
         },
     }
     data["eps_history"] = _eps_history(ticker, fy_end_month)
+    tables: dict[str, Any] = {}
 
     def _safe(attr: str) -> Any:
-        try:
-            return getattr(ticker, attr)
-        except Exception as exc:
-            logger.info("yfinance_attr_failed", extra={"attr": attr, "error": str(exc)})
-            return None
+        """A yfinance table, read once per analysis (WP-02, F-14: the statements were read up to 3 times)."""
+        if attr not in tables:
+            try:
+                tables[attr] = getattr(ticker, attr)
+            except Exception as exc:
+                logger.info("yfinance_attr_failed", extra={"attr": attr, "error": str(exc)})
+                tables[attr] = None
+        return tables[attr]
 
     data["eps_estimates"] = _estimate_table(_safe("earnings_estimate"))
     data["revenue_estimates"] = _estimate_table(_safe("revenue_estimate"))

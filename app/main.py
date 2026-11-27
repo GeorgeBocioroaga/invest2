@@ -15,6 +15,7 @@ from app.tasks.scheduler import shutdown_scheduler, start_scheduler
 from app.web.language import LanguageMiddleware
 from app.web.language import router as language_router
 from app.web.routes import router as web_router
+from app.web.security import LOCAL_NAMES, SameOriginMiddleware
 from app.web.templating import STATIC_DIR
 
 settings = get_settings()
@@ -36,6 +37,8 @@ app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 # limba fiecărei cereri (cookie „lang", implicit DEFAULT_LANGUAGE = engleza)
 app.add_middleware(LanguageMiddleware, default=settings.DEFAULT_LANGUAGE)
+# a POST from another site open in the same browser is refused (no login: this is the app's CSRF protection)
+app.add_middleware(SameOriginMiddleware, local_names=LOCAL_NAMES + tuple(settings.extra_local_hosts))
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(web_router)
 app.include_router(language_router)

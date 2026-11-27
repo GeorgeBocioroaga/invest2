@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import logging
+import threading
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import func, select
@@ -15,10 +18,43 @@ from app.services import gemini_quota
 from app.services.coverage import daily_coverage
 from app.services.runtime_settings import get_reddit_mode
 from app.services.analysis import quality, runs
-from app.tasks.jobs import JOBS, JobBusyError, last_run, run_job
+from app.tasks.jobs import JOBS, JobBusyError, group_busy, last_run, run_job
 from app.web.templating import templates
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+# jobs started from /admin/status, each in a daemon thread (WP-02, F-13): the click answers at once instead of
+# holding the request for minutes; a daemon thread never delays the app's exit
+_background: set[str] = set()
+_background_lock = threading.Lock()
+
+
+def job_running(name: str) -> bool:
+    with _background_lock:
+        started_here = name in _background
+    return started_here or group_busy(JOBS[name].lock_group)
+
+
+def _start_in_background(name: str) -> bool:
+    with _background_lock:
+        if name in _background:
+            return False
+        _background.add(name)
+
+    def runner() -> None:
+        try:
+            run_job(name, raise_if_busy=True)
+        except JobBusyError:
+            logger.info("admin_job_busy", extra={"job": name})
+        except Exception:  # run_job records the job's own errors; this is anything around it
+            logger.exception("admin_job_failed", extra={"job": name})
+        finally:
+            with _background_lock:
+                _background.discard(name)
+
+    threading.Thread(target=runner, name=f"admin-job-{name}", daemon=True).start()
+    return True
 
 # Nume vechi ale endpoint-urilor, păstrate pentru scripturile existente
 JOB_ALIASES = {"rank": "ranking"}
@@ -75,6 +111,7 @@ def admin_status(request: Request, db: Session = Depends(get_db)):
         "errors_403": kv.get_json(db, "reddit_errors:403") or {"count": 0},
         "counts": counts,
         "jobs": jobs,
+        "running": [name for name in JOBS if job_running(name)],
         "gemini": gemini_quota.status(db, settings),
         "analysis_runs": [runs.run_view(db, r) for r in db.execute(
             select(AnalysisRun).order_by(AnalysisRun.created_at.desc()).limit(10)).scalars().all()],
@@ -89,12 +126,26 @@ def quality_view(db: Session) -> dict:
     return {"rows": table, "summary": quality.summary(table), "target": quality.RED_TARGET}
 
 
+@router.get("/api/admin/jobs")
+def admin_jobs(db: Session = Depends(get_db)):
+    """Every job: whether it runs now, and its last result (/admin/status asks while a job started there runs)."""
+    return JSONResponse({name: {"running": job_running(name), "last": last_run(db, name)} for name in JOBS})
+
+
 @router.post("/admin/{job}/now")
-def run_now(job: str, request: Request):
+def run_now(job: str, request: Request, sync: bool = Query(False), run_async: bool = Query(False, alias="async")):
+    """From the page (Accept: text/html) the job starts in the background and the page reloads at once; API callers
+    get the result when it finishes, as before, unless they ask ?async=1 (202). ?sync=1 waits in both cases."""
     name = JOB_ALIASES.get(job, job)
     if name not in JOBS:
         raise HTTPException(status_code=404, detail=_("Unknown job. Available: %(jobs)s", jobs=", ".join(JOBS)))
     from_browser = "text/html" in request.headers.get("accept", "")
+    if run_async or (from_browser and not sync):
+        started = not job_running(name) and _start_in_background(name)
+        if from_browser:
+            return RedirectResponse(url="/admin/status", status_code=303)
+        return JSONResponse({"status": "started" if started else "busy", "job": name},
+                            status_code=202 if started else 409)
     try:
         result = run_job(name, raise_if_busy=True)
     except JobBusyError:

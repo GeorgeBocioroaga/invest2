@@ -6,7 +6,7 @@ services:
     environment:
       SCHEDULER_ENABLED: "0"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # this PC only: the app has no login
     volumes:
       - ./data:/app/data
 

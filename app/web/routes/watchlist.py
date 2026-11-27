@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,15 +17,19 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _warm_ticker(db: Session, symbol: str) -> None:
-    """La adăugarea în watchlist: validare + fundamentale + earnings, ca paginile să aibă date."""
-    try:
-        valid, _ = verify_ticker(db, symbol)
-        if valid:
-            get_ratios_and_financials(db, symbol)
-            refresh_earnings(db, symbol)
-    except Exception as exc:  # rețeaua nu trebuie să blocheze adăugarea
-        logger.warning("watchlist_warm_failed", extra={"symbol": symbol, "error": str(exc)})
+def _warm_ticker(bind, symbol: str) -> None:
+    """After a symbol is added: validation + fundamentals + earnings (yfinance), so its pages have data. Runs after
+    the answer (FastAPI BackgroundTasks, WP-02: the star answers at once) with a session of its own."""
+    with Session(bind=bind, autoflush=False, expire_on_commit=False) as db:
+        try:
+            valid, _ = verify_ticker(db, symbol)
+            if valid:
+                get_ratios_and_financials(db, symbol)
+                refresh_earnings(db, symbol)
+            db.commit()
+        except Exception as exc:  # the network must not undo the adding
+            db.rollback()
+            logger.warning("watchlist_warm_failed", extra={"symbol": symbol, "error": str(exc)})
 
 
 def _ensure_ticker(db: Session, symbol: str) -> None:
@@ -36,7 +40,8 @@ def _ensure_ticker(db: Session, symbol: str) -> None:
         db.flush()
 
 
-def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None) -> WatchlistItem:
+def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None,
+                background: BackgroundTasks | None = None) -> WatchlistItem:
     item = db.get(WatchlistItem, symbol)
     if item is None:
         _ensure_ticker(db, symbol)
@@ -46,17 +51,18 @@ def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None
         item.active = active
         if notes:
             item.notes = notes
-    if active:
-        _warm_ticker(db, symbol)
     db.commit()
+    if active and background is not None:
+        background.add_task(_warm_ticker, db.get_bind(), symbol)
     return item
 
 
 @router.post("/watchlist/toggle", response_class=HTMLResponse)
-def watchlist_toggle(request: Request, symbol: str = Form(...), db: Session = Depends(get_db)):
+def watchlist_toggle(request: Request, symbol: str = Form(...), background: BackgroundTasks = None,
+                     db: Session = Depends(get_db)):
     symbol = symbol.strip().upper()
     current = db.get(WatchlistItem, symbol)
-    item = _set_active(db, symbol, active=not (current and current.active))
+    item = _set_active(db, symbol, active=not (current and current.active), background=background)
     return templates.TemplateResponse(
         request, "partials/watchlist_button.html", {"symbol": symbol, "in_watchlist": item.active}
     )
@@ -75,7 +81,8 @@ def watchlist_post(
     symbol: str = Form(...),
     notes: str | None = Form(None),
     action: str = Form("add"),
+    background: BackgroundTasks = None,
     db: Session = Depends(get_db),
 ):
-    _set_active(db, symbol.strip().upper(), active=(action != "remove"), notes=notes)
+    _set_active(db, symbol.strip().upper(), active=(action != "remove"), notes=notes, background=background)
     return RedirectResponse(url="/watchlist", status_code=303)

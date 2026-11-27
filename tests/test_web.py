@@ -36,7 +36,7 @@ def client(db_session: Session, monkeypatch):
 
     app.dependency_overrides[get_db] = _override
     monkeypatch.setattr("app.web.routes.ticker.fetch_price_history", lambda s: {"dates": [], "prices": []})
-    monkeypatch.setattr("app.web.routes.watchlist._warm_ticker", lambda db, s: None)
+    monkeypatch.setattr("app.web.routes.watchlist._warm_ticker", lambda bind, s: None)
     yield TestClient(app)
     app.dependency_overrides.clear()
 

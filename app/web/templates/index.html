@@ -112,7 +112,8 @@
     if (el) { const top = el.offsetTop - rowsEl.offsetTop; if (top < rowsEl.scrollTop || top > rowsEl.scrollTop + rowsEl.clientHeight - 40) rowsEl.scrollTop = top - 80; }
     history.replaceState(null, "", "/?" + QUERY + "&s=" + symbol);
     if (open) board.classList.add("open");
-    return fetch(`/api/dashboard/detail/${symbol}?${QUERY}`).then(r => r.text()).then(html => {
+    const pos = items().indexOf(el) + 1;  // the place in this list: the server then reads this symbol only
+    return fetch(`/api/dashboard/detail/${encodeURIComponent(symbol)}?${QUERY}${pos > 0 ? "&pos=" + pos : ""}`).then(r => r.text()).then(html => {
       detail.innerHTML = html; detail.scrollTop = 0; bindDetail();
       if (P[symbol] === undefined) loadPrices([symbol]); else drawDetail();
     });

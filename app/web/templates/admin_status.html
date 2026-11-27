@@ -3,6 +3,15 @@
 {% block content %}
 <script>
   const ADMIN_STATUS_TEXT = {{ {"running": _("Running…")}|tojson }};
+  // a job started here runs in the background: the page asks every 3 s and reloads when it has finished
+  const ADMIN_RUNNING = {{ running|tojson }};
+  if (ADMIN_RUNNING.length) {
+    const poll = () => fetch("/api/admin/jobs").then(r => (r.ok ? r.json() : null)).catch(() => null).then(jobs => {
+      if (jobs && !ADMIN_RUNNING.some(name => (jobs[name] || {}).running)) location.reload();
+      else setTimeout(poll, 3000);
+    });
+    setTimeout(poll, 3000);
+  }
 </script>
 <section class="section">
   <div class="section-header">
@@ -92,9 +101,13 @@
       {% else %}
         <p class="muted">{{ _("Has not run yet.") }}</p>
       {% endif %}
+      {% if job.name in running %}
+        <p><span class="pulse"></span>{{ _("Running in the background; this page reloads when it finishes.") }}</p>
+      {% else %}
       <form method="post" action="/admin/{{ job.name }}/now" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent=ADMIN_STATUS_TEXT.running">
         <button class="btn ghost" type="submit">{{ _("Run now") }}</button>
       </form>
+      {% endif %}
     </div>
     {% endfor %}
   </div>

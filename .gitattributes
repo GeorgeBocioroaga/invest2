@@ -1,0 +1,2 @@
+# Vendored front-end files are kept byte for byte (their SHA-256 is recorded in app/web/static/vendor/README.md)
+app/web/static/vendor/** -text

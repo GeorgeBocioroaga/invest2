@@ -5,13 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ title or "invest2" }}</title>
     <link rel="icon" href="{{ url_for('static', path='img/invest2.ico') }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/geist.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v={{ static_version }}">
     <link rel="stylesheet" href="{{ url_for('static', path='css/console.css') }}?v={{ static_version }}">
-    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
-    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script src="{{ url_for('static', path='vendor/htmx-1.9.12.min.js') }}"></script>
+    <script src="{{ url_for('static', path='vendor/alpine-3.14.9.min.js') }}" defer></script>
   </head>
   <body>
     {% set path = request.url.path %}

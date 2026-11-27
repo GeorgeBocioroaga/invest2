@@ -54,13 +54,12 @@ def active_watchlist_symbols(db: Session) -> set[str]:
     return set(db.execute(select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))).scalars().all())
 
 
-def _latest_snapshots(db: Session, since: datetime) -> list[ScoreSnapshot]:
-    latest = (
-        select(ScoreSnapshot.symbol, func.max(ScoreSnapshot.as_of_ts).label("max_ts"))
-        .where(ScoreSnapshot.as_of_ts >= since)
-        .group_by(ScoreSnapshot.symbol)
-        .subquery()
-    )
+def _latest_snapshots(db: Session, since: datetime, symbol: str | None = None) -> list[ScoreSnapshot]:
+    latest = select(ScoreSnapshot.symbol, func.max(ScoreSnapshot.as_of_ts).label("max_ts")).where(
+        ScoreSnapshot.as_of_ts >= since)
+    if symbol is not None:
+        latest = latest.where(ScoreSnapshot.symbol == symbol)
+    latest = latest.group_by(ScoreSnapshot.symbol).subquery()
     return list(db.execute(
         select(ScoreSnapshot)
         .join(latest, and_(ScoreSnapshot.symbol == latest.c.symbol, ScoreSnapshot.as_of_ts == latest.c.max_ts))
@@ -82,12 +81,16 @@ def _latest_fundamentals(db: Session, symbols: list[str]) -> dict[str, Fundament
     return {f.symbol: f for f in rows}
 
 
-def latest_apewisdom_rows(db: Session, fresh_days: int = 2) -> dict[str, tuple[int, int | None]]:
+def latest_apewisdom_rows(db: Session, fresh_days: int = 2,
+                          symbol: str | None = None) -> dict[str, tuple[int, int | None]]:
     """symbol → (mentions in the past 24 hours, mentions in the 24 hours before), from the newest ApeWisdom snapshot
     of the last `fresh_days` days."""
     since = datetime.now(tz=timezone.utc).date() - timedelta(days=fresh_days)
-    rows = db.execute(select(RedditAttention.symbol, RedditAttention.mentions, RedditAttention.mentions_24h_ago)
-                      .where(RedditAttention.date >= since).order_by(RedditAttention.date)).all()
+    query = select(RedditAttention.symbol, RedditAttention.mentions, RedditAttention.mentions_24h_ago).where(
+        RedditAttention.date >= since)
+    if symbol is not None:
+        query = query.where(RedditAttention.symbol == symbol)
+    rows = db.execute(query.order_by(RedditAttention.date)).all()
     return {symbol: (int(m or 0), ago) for symbol, m, ago in rows}  # later dates overwrite earlier ones
 
 
@@ -100,32 +103,77 @@ def _change_pct(now: int, before: int | None) -> float | None:
     return round((now / before - 1) * 100, 1) if before else None
 
 
+def _mention_counts(db: Session, since: datetime, symbol: str | None = None) -> dict[str, int]:
+    query = select(TickerDailyAgg.symbol, func.sum(TickerDailyAgg.mentions_count)).where(
+        TickerDailyAgg.date >= since.date())
+    if symbol is not None:
+        query = query.where(TickerDailyAgg.symbol == symbol)
+    return dict(db.execute(query.group_by(TickerDailyAgg.symbol)).all())
+
+
+def _source_symbols(db: Session, source: str, since: datetime, ape_map: dict[str, int],
+                    symbol: str | None = None) -> set[str] | None:
+    """The symbols the chosen source mentioned in the period; None = every source."""
+    if source == "apewisdom":
+        return set(ape_map)
+    if not source or source == "all":
+        return None
+    query = select(TickerMention.symbol).where(TickerMention.source == source, TickerMention.created_utc >= since)
+    if symbol is not None:
+        query = query.where(TickerMention.symbol == symbol)
+    return set(db.execute(query.distinct()).scalars().all())
+
+
+def _board_row(snapshot: ScoreSnapshot, mentions: int, ape_rows: dict[str, tuple[int, int | None]],
+               in_watchlist: bool, ticker: Ticker | None, fund: FundamentalsSnapshot | None) -> dict[str, Any]:
+    symbol = snapshot.symbol
+    ape = ape_rows[symbol][0] if symbol in ape_rows else None
+    expl = parse_explanation(snapshot)
+    fe = expl.get("future_explanation") or {}
+    return {
+        "symbol": symbol,
+        "company_name": ticker.company_name if ticker else None,
+        "total_score": snapshot.total_score,
+        "trend_score": snapshot.reddit_trend_score,
+        "sentiment_score": snapshot.reddit_sentiment_score,
+        "fundamental_score": snapshot.fundamental_score,
+        "momentum_score": snapshot.momentum_score,
+        "mentions": mentions,
+        "ape_mentions": ape,
+        "ape_change_pct": _change_pct(*ape_rows[symbol]) if symbol in ape_rows else None,
+        "total_mentions_7d": expl.get("total_mentions_7d", mentions),
+        "as_of_ts": snapshot.as_of_ts,
+        "in_watchlist": in_watchlist,
+        "current_price": (fund.current_price if fund and fund.current_price is not None
+                          else (ticker.current_price if ticker else None)),
+        "sector": ticker.sector if ticker else None,
+        "market_cap": ticker.market_cap if ticker else None,
+        "price_change_pct": fund.price_change_pct if fund else None,
+        "upside_pct": (fe.get("analyst_upside") or {}).get("upside_pct"),
+        "earnings_growth_pct": (fe.get("earnings_growth") or {}).get("value_pct"),
+        "revenue_growth_pct": (fe.get("revenue_growth") or {}).get("value_pct"),
+        "analyst_label": (fe.get("analyst_consensus") or {}).get("label"),
+        "analyst_count": (fe.get("analyst_consensus") or {}).get("analyst_count"),
+        "peg": (fe.get("peg") or {}).get("value"),
+        "data_coverage": expl.get("future_data_coverage"),
+        "hype_risk": expl.get("hype_risk") or {},
+    }
+
+
+def _kept(symbol: str, mentions: int, ape: int | None, min_mentions: int, source_symbols: set[str] | None) -> bool:
+    return (source_symbols is None or symbol in source_symbols) and max(mentions, ape or 0) >= min_mentions
+
+
 def scoreboard(db: Session, days: int, min_mentions: int, source: str) -> list[dict[str, Any]]:
-    """Ultimul scor al fiecărui ticker valid din perioadă, cu mențiunile din perioadă."""
+    """The latest score of each valid ticker in the period, with its mentions in the period."""
     since_dt = datetime.now(tz=timezone.utc) - timedelta(days=days)
     snapshots = _latest_snapshots(db, since_dt)
     symbols = [s.symbol for s in snapshots]
-
-    mentions_map = dict(db.execute(
-        select(TickerDailyAgg.symbol, func.sum(TickerDailyAgg.mentions_count))
-        .where(TickerDailyAgg.date >= since_dt.date())
-        .group_by(TickerDailyAgg.symbol)
-    ).all())
-
+    mentions_map = _mention_counts(db, since_dt)
     # ApeWisdom (D2): the latest 24-hour mention count of each symbol, from a snapshot of the last 2 days
     ape_rows = latest_apewisdom_rows(db)
     ape_map = {symbol: m for symbol, (m, _ago) in ape_rows.items()}
-
-    source_symbols: set[str] | None = None
-    if source == "apewisdom":
-        source_symbols = set(ape_map)
-    elif source and source != "all":
-        source_symbols = set(db.execute(
-            select(TickerMention.symbol)
-            .where(TickerMention.source == source, TickerMention.created_utc >= since_dt)
-            .distinct()
-        ).scalars().all())
-
+    source_symbols = _source_symbols(db, source, since_dt, ape_map)
     watchlist = active_watchlist_symbols(db)
     tickers = {t.symbol: t for t in db.execute(select(Ticker).where(Ticker.symbol.in_(symbols))).scalars()} if symbols else {}
     fundamentals = _latest_fundamentals(db, symbols)
@@ -133,47 +181,48 @@ def scoreboard(db: Session, days: int, min_mentions: int, source: str) -> list[d
     rows: list[dict[str, Any]] = []
     for snapshot in snapshots:
         symbol = snapshot.symbol
-        if source_symbols is not None and symbol not in source_symbols:
-            continue
         mentions = int(mentions_map.get(symbol) or 0)
-        ape = ape_map.get(symbol)
-        if max(mentions, ape or 0) < min_mentions:
+        if not _kept(symbol, mentions, ape_map.get(symbol), min_mentions, source_symbols):
             continue
-        ticker = tickers.get(symbol)
-        fund = fundamentals.get(symbol)
-        expl = parse_explanation(snapshot)
-        fe = expl.get("future_explanation") or {}
-        rows.append({
-            "symbol": symbol,
-            "company_name": ticker.company_name if ticker else None,
-            "total_score": snapshot.total_score,
-            "trend_score": snapshot.reddit_trend_score,
-            "sentiment_score": snapshot.reddit_sentiment_score,
-            "fundamental_score": snapshot.fundamental_score,
-            "momentum_score": snapshot.momentum_score,
-            "mentions": mentions,
-            "ape_mentions": ape,
-            "ape_change_pct": _change_pct(*ape_rows[symbol]) if symbol in ape_rows else None,
-            "total_mentions_7d": expl.get("total_mentions_7d", mentions),
-            "as_of_ts": snapshot.as_of_ts,
-            "in_watchlist": symbol in watchlist,
-            "current_price": (fund.current_price if fund and fund.current_price is not None
-                              else (ticker.current_price if ticker else None)),
-            "sector": ticker.sector if ticker else None,
-            "market_cap": ticker.market_cap if ticker else None,
-            "price_change_pct": fund.price_change_pct if fund else None,
-            "upside_pct": (fe.get("analyst_upside") or {}).get("upside_pct"),
-            "earnings_growth_pct": (fe.get("earnings_growth") or {}).get("value_pct"),
-            "revenue_growth_pct": (fe.get("revenue_growth") or {}).get("value_pct"),
-            "analyst_label": (fe.get("analyst_consensus") or {}).get("label"),
-            "analyst_count": (fe.get("analyst_consensus") or {}).get("analyst_count"),
-            "peg": (fe.get("peg") or {}).get("value"),
-            "data_coverage": expl.get("future_data_coverage"),
-            "hype_risk": expl.get("hype_risk") or {},
-        })
-
+        rows.append(_board_row(snapshot, mentions, ape_rows, symbol in watchlist, tickers.get(symbol),
+                               fundamentals.get(symbol)))
     rows.sort(key=lambda r: r.get("total_score") or 0.0, reverse=True)
     return rows
+
+
+def scoreboard_row(db: Session, symbol: str, days: int, min_mentions: int, source: str) -> dict[str, Any] | None:
+    """The ranking row of one symbol, read for that symbol only (the detail panel on every arrow key, WP-02):
+    the same dict as its row in scoreboard(), or None when the symbol is not in the ranking with these filters."""
+    since_dt = datetime.now(tz=timezone.utc) - timedelta(days=days)
+    snapshots = _latest_snapshots(db, since_dt, symbol=symbol)
+    if not snapshots:
+        return None
+    snapshot = snapshots[0]
+    mentions = int(_mention_counts(db, since_dt, symbol).get(symbol) or 0)
+    ape_rows = latest_apewisdom_rows(db, symbol=symbol)
+    ape_map = {s: m for s, (m, _ago) in ape_rows.items()}
+    if not _kept(symbol, mentions, ape_map.get(symbol), min_mentions,
+                 _source_symbols(db, source, since_dt, ape_map, symbol)):
+        return None
+    watched = db.get(WatchlistItem, symbol)
+    return _board_row(snapshot, mentions, ape_rows, bool(watched and watched.active), db.get(Ticker, symbol),
+                      _latest_fundamentals(db, [symbol]).get(symbol))
+
+
+def scoreboard_position(db: Session, days: int, score: float | None) -> int | None:
+    """1 + the number of valid tickers whose latest score in the period is higher (one COUNT, no JSON): the place in
+    the ranking when the page did not send it. The mention / source filters are not applied here."""
+    if score is None:
+        return None
+    since_dt = datetime.now(tz=timezone.utc) - timedelta(days=days)
+    latest = (select(ScoreSnapshot.symbol, func.max(ScoreSnapshot.as_of_ts).label("max_ts"))
+              .where(ScoreSnapshot.as_of_ts >= since_dt).group_by(ScoreSnapshot.symbol).subquery())
+    higher = db.scalar(
+        select(func.count()).select_from(ScoreSnapshot)
+        .join(latest, and_(ScoreSnapshot.symbol == latest.c.symbol, ScoreSnapshot.as_of_ts == latest.c.max_ts))
+        .join(Ticker, Ticker.symbol == ScoreSnapshot.symbol)
+        .where(Ticker.is_valid.is_(True), ScoreSnapshot.total_score > score))
+    return int(higher or 0) + 1
 
 
 def overview(db: Session, limit: int = 12) -> dict[str, Any]:

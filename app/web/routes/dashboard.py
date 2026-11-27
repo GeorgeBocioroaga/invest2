@@ -14,7 +14,7 @@ from app.services import runtime_settings as rs
 from app.services.finance_provider import fetch_price_histories
 from app.services.coverage import STALE_HOURS, latest_post_age_hours
 from app.services.movers import compute_movers
-from app.web.queries import DEFAULT_PERIOD, PERIODS, period_days, scoreboard
+from app.web.queries import DEFAULT_PERIOD, PERIODS, period_days, scoreboard, scoreboard_position, scoreboard_row
 from app.web.dashboard_views import detail_context
 from app.web.routes.ticker import SYMBOL_RE, normalize_symbol
 from app.web.templating import templates
@@ -84,11 +84,16 @@ def dashboard_detail(
     period: str = Query(DEFAULT_PERIOD),
     min_mentions: int = Query(1, ge=0),
     source: str = Query("all"),
+    pos: int | None = Query(None, ge=1),
 ):
-    """The selected company's panel (HTML), when another row is chosen."""
+    """The selected company's panel (HTML), when another row is chosen: the data of that symbol only (WP-02, F-09;
+    the arrow keys ask for it on every row). `pos`: its place in the list the page shows."""
     symbol = normalize_symbol(symbol)
-    _period, rows = _board(db, period, min_mentions, source)
-    _symbol, row, position = _selected(rows, symbol)
+    days = period_days(period if period in PERIODS else DEFAULT_PERIOD)
+    row = scoreboard_row(db, symbol, days=days, min_mentions=min_mentions, source=source)
+    if row is not None:
+        row["short_name"] = short_name(row.get("company_name")) or symbol
+    position = (pos or scoreboard_position(db, days, row.get("total_score"))) if row is not None else None
     return templates.TemplateResponse(request, "partials/dashboard/detail.html",
                                       {"d": detail_context(db, symbol, row, position)})
 

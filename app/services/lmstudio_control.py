@@ -36,8 +36,16 @@ from app.services.local_llm import CHAT_TYPES
 logger = logging.getLogger(__name__)
 
 LOAD_TIMEOUT = 900
+# The sidebar asks for the status on every page (WP-02, F-09), and the probe is slow: `lms ps` is a subprocess
+# (~0.5-1 s on Windows) and a closed port takes up to 0.3 s to refuse. The probe (server models + `lms ps`) is reused
+# for STATUS_CACHE_TTL seconds, and for IDLE_CLI_INTERVAL while the server is off and nothing is starting. Any change
+# the app makes itself (start, stop, a new job state) drops it; the job state itself is always read live.
+STATUS_CACHE_TTL = 10.0
+IDLE_CLI_INTERVAL = 30.0
 _lock = threading.Lock()
 _job: dict[str, Any] = {"state": "idle", "message": None, "started": None}
+_cli_cache: dict[str, Any] = {"at": None, "lms": None, "url": None, "models": None, "rows": []}
+_clock = time.monotonic
 
 
 def lms_path() -> str | None:
@@ -96,11 +104,33 @@ def loaded_by_cli(lms: str | None) -> list[dict[str, Any]]:
             for r in rows if isinstance(r, dict) and r.get("type") in CHAT_TYPES]
 
 
-def status(settings: Settings) -> dict[str, Any]:
-    models = server_models(settings.LOCAL_LLM_URL)
+def invalidate_status_cache() -> None:
+    with _lock:
+        _cli_cache.update(at=None, lms=None, url=None, models=None, rows=[])
+
+
+def _probe(url: str, lms: str | None, fresh: bool) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]]]:
+    """(the models the server lists or None when it is off, the chat models `lms ps` reports), cached."""
+    now = _clock()
+    with _lock:
+        cached = dict(_cli_cache)
+        idle = _job["state"] == "idle"
+    if not fresh and cached["at"] is not None and (cached["lms"], cached["url"]) == (lms, url):
+        ttl = IDLE_CLI_INTERVAL if (cached["models"] is None and idle) else STATUS_CACHE_TTL
+        if now - cached["at"] < ttl:
+            return cached["models"], cached["rows"]
+    models = server_models(url)
+    rows = loaded_by_cli(lms)
+    with _lock:
+        _cli_cache.update(at=now, lms=lms, url=url, models=models, rows=rows)
+    return models, rows
+
+
+def status(settings: Settings, fresh: bool = False) -> dict[str, Any]:
+    """The server, the loaded models and the start job. `fresh`: ask `lms` now instead of reusing its last answer."""
+    models, cli_models = _probe(settings.LOCAL_LLM_URL, lms_path(), fresh)
     with _lock:
         job = dict(_job)
-    cli_models = loaded_by_cli(lms_path())
     context = cli_models[0]["context"] if cli_models else None
     return {
         "cli": lms_path() is not None,
@@ -117,6 +147,7 @@ def status(settings: Settings) -> dict[str, Any]:
 def _set(state: str, message: str | None = None) -> None:
     with _lock:
         _job.update(state=state, message=message)
+        _cli_cache.update(at=None, lms=None, url=None, models=None, rows=[])
 
 
 def _start(settings: Settings) -> None:
@@ -171,12 +202,13 @@ def start(settings: Settings) -> dict[str, Any]:
         if not busy:
             _job.update(state="server", message=None, started=time.time())
     if not busy:
+        invalidate_status_cache()
         threading.Thread(target=_start, args=(settings,), name="lmstudio-start", daemon=True).start()
     return status(settings)
 
 
 def ready(settings: Settings) -> bool:
-    current = status(settings)
+    current = status(settings, fresh=True)
     return bool(current["server"] and current["loaded"] and current["context_ok"])
 
 

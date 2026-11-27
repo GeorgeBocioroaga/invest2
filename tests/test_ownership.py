@@ -163,7 +163,7 @@ def test_fetch_insider_transactions_with_fake_sec(monkeypatch):
         def cik_for(self, symbol):
             return 1730168
 
-        def submissions(self, cik):
+        def submissions(self, cik, max_age_hours=None):
             return {"filings": {"recent": {
                 "form": ["4", "4"], "filingDate": ["2026-09-25", "2026-03-16"],
                 "accessionNumber": ["TEST-PLAN-0001", "TEST-MIXED-0001"],

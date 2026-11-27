@@ -38,6 +38,8 @@ from app.services.analysis.form4 import (  # noqa: F401 - re-exported (builder, 
     is_executive,
     parse_form4,
 )
+from app.services import sec_cache
+from app.services.analysis.sec_edgar import ANALYSIS_SUBMISSIONS_MAX_AGE_HOURS
 from app.services.sec_client import SecClient
 
 logger = logging.getLogger(__name__)
@@ -77,19 +79,26 @@ def count_label(n: Any, one: str, many: str) -> str:
 
 
 def _load_document(client: SecClient, filing: dict[str, Any]) -> dict[str, Any] | None:
+    """The parsed form: from memory, else from the disk cache (kept forever: data/cache/sec/form4), else downloaded,
+    parsed and stored on disk, so a regeneration or a restart reads it again without asking the SEC."""
+    accession = filing["accession"]
     with _cache_lock:
-        cached = _doc_cache.get(filing["accession"])
+        cached = _doc_cache.get(accession)
     if cached is not None:
         return cached
-    try:
-        doc = parse_form4(client.get_text(filing["xml_url"]))
-    except Exception as exc:
-        logger.info("form4_unavailable", extra={"url": filing["xml_url"], "error": str(exc)[:200]})
-        return None
+    disk = sec_cache.default_cache()
+    doc = disk.read("form4", accession)
+    if doc is None:
+        try:
+            doc = parse_form4(client.get_text(filing["xml_url"]))
+        except Exception as exc:
+            logger.info("form4_unavailable", extra={"url": filing["xml_url"], "error": str(exc)[:200]})
+            return None
+        disk.write("form4", accession, doc)
     with _cache_lock:
         if len(_doc_cache) >= _CACHE_MAX:
             _doc_cache.clear()
-        _doc_cache[filing["accession"]] = doc
+        _doc_cache[accession] = doc
     return doc
 
 
@@ -104,7 +113,8 @@ def fetch_insider_transactions(symbol: str, contact_email: str, now: datetime | 
         cik = client.cik_for(symbol)
         if cik is None:
             return {"error": "Symbol not found in the SEC database (foreign issuer or ETF)."}
-        filings, total = form4_filings(client.submissions(cik), cik, today - timedelta(days=WINDOW_DAYS), limit)
+        filings, total = form4_filings(client.submissions(cik, max_age_hours=ANALYSIS_SUBMISSIONS_MAX_AGE_HOURS), cik,
+                                       today - timedelta(days=WINDOW_DAYS), limit)
     except Exception as exc:
         logger.warning("form4_list_failed", extra={"symbol": symbol, "error": str(exc)})
         return {"error": f"SEC unavailable: {str(exc)[:150]}"}

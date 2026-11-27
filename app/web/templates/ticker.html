@@ -368,6 +368,9 @@ const T = {{ {
   "no_data": _("No data"),
 }|tojson }};
 
+// the summary is model text about Reddit posts (untrusted): escaped first, then only **bold** becomes markup
+const escHtml = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 async function summarizePost(postId) {
   const btn = document.querySelector(`#post-${postId} .btn-summarize`);
   const box = document.getElementById(`summary-${postId}`);
@@ -382,21 +385,21 @@ async function summarizePost(postId) {
     const resp = await fetch(`/api/post/${postId}/summarize`, { method: 'POST' });
     const data = await resp.json();
     if (data.error) {
-      box.innerHTML = `<div class="summary-error">⚠ ${data.error}</div>`;
+      box.innerHTML = `<div class="summary-error">⚠ ${escHtml(data.error)}</div>`;
     } else {
       const lines = data.summary.split('\n').filter(l => l.trim());
       const html = lines.map(l => {
-        let s = l.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        let s = escHtml(l).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
         s = s.replace(/^[-*•]\s+/, '• ');
         s = s.replace(/^#+\s*/, '');
         return `<div class="summary-line">${s}</div>`;
       }).join('');
-      const src = data.source ? ` · ${data.source}` : '';
+      const src = data.source ? ` · ${escHtml(data.source)}` : '';
       box.innerHTML = `<div class="summary-header">${T.summary_header}${src}</div>${html}`;
       btn.textContent = '✓ ' + T.summary_done;
     }
   } catch (e) {
-    box.innerHTML = `<div class="summary-error">⚠ ${T.network_error}: ${e.message}</div>`;
+    box.innerHTML = `<div class="summary-error">⚠ ${T.network_error}: ${escHtml(e.message)}</div>`;
     btn.disabled = false;
     btn.textContent = '✦ ' + T.summarize;
   }

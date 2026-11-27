@@ -148,6 +148,12 @@ class JobBusyError(RuntimeError):
     pass
 
 
+def group_busy(group: str) -> bool:
+    """A job of this lock group runs in this process now (the scheduler's, the CLI's or one started from a page)."""
+    lock = _process_locks.get(group)
+    return bool(lock and lock.locked())
+
+
 def last_run(db: Session, name: str) -> dict | None:
     return kv.get_json(db, f"job_last:{name}")
 

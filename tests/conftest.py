@@ -76,6 +76,14 @@ def _vader_only_sentiment(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _sec_cache_in_tmp(tmp_path, monkeypatch):
+    """The SEC disk cache of a test lives in its own temporary folder, never in data/cache/sec."""
+    from app.services import sec_cache
+
+    monkeypatch.setattr(sec_cache, "_default", sec_cache.SecDiskCache(tmp_path / "sec-cache"))
+
+
+@pytest.fixture(autouse=True)
 def _clear_network_caches():
     finance_provider.clear_caches()
     ticker_validator._failed_lookups.clear()

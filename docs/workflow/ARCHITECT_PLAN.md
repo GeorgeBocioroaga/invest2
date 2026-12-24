@@ -1,116 +1,182 @@
 # Evaluare Arhitecturală & Plan Master de Execuție (`Invest2`)
 
 > **Arhitect:** Gemini 4 Carbon (High)  
-> **Data evaluării:** 2026-12-23  
-> **Baseline Git SHA:** `bfb5ee3` (`WP-07: emitenții străini...`)  
-> **Ciclu Activ Curent:** **CICLUL 1 (`WP-07B` — Hardening Post-v6, Securitate, Concurență & Aliniere Alembic)**  
+> **Ultima actualizare:** 2026-12-24  
+> **Baseline Git SHA (`main`):** *(vezi commit-ul de deschidere Ciclu 2 de deasupra lui `0271942`)*  
+> **Ciclu Activ Curent:** **CICLUL 2 (`WP-08` — Multi-Factor Quant Scoring Engine v2 & Refactor `runtime_settings`)**  
 > **Stare Ciclu Activ:** `READY_FOR_DEV`
 
 ---
 
-## 1. Evaluarea Arhitecturală a Stadiului Actual (`bfb5ee3`)
+## 1. Evaluarea Arhitecturală & Istoricul Ciclurilor Închise
 
-### 1.1 Ce a fost deja îmbunătățit și verificat în cod (Sprinturile 1–2 / `WP-01`..`WP-07`)
+### 1.1 Fundația existentă (Sprinturile 1–2 / `WP-01`..`WP-07` + Ciclul 1 / `WP-07B`)
 
-Auditul tehnic direct pe codul sursă și rularea suitei (`689 passed` în 52.6s, `0` apeluri de rețea, `99.9%` precizie tickere) confirmă că fundația din Sprinturile 1 și 2 ale planului `OPUS_5_5_IMPLEMENTATION_PLAN.md` este implementată solid:
+Toate pachetele de mai jos sunt implementate, auditate adversarial de QA și integrate pe `main` (`769 passed in 49.5s, 0 warnings`, `99.9%` precizie tickere, `0` încălcări FK în `data/app.db`):
 
-- **Persistență & Lock-uri (`WP-01`):** SQLite rulează cu `WAL`, `foreign_keys=ON` (cu `defer_foreign_keys=ON` pe flush ORM), `busy_timeout=30000`, `cache_size=-64000`; lock-urile cross-proces din `app/tasks/job_locks.py` folosesc `BEGIN IMMEDIATE` și detectează PID-uri moarte pe Windows prin `OpenProcess`; retenția scorurilor orare (`retention.py`) și ponderile subredditurilor (`SubredditConfig.weight`) funcționează.
-- **Securitate, Cache SEC & Latență UI (`WP-02`):** SSRF verificat hop-cu-hop în `web_search._fetch` (inclusiv IPv6 mapped/6to4/Teredo); `SameOriginMiddleware` anti-CSRF; HTMX, Alpine și fonturile Geist sunt vendored local (`zero CDN`); `SecClient` are connection pooling, retry și `SecDiskCache` cu singleflight; `lmstudio_control.status()` are cache TTL; joburile din `/admin` și steaua Watchlist nu mai blochează request-ul HTTP.
-- **NLP Incremental & Backtest Riguros (`WP-03`):** `processed_at` + `sentiment.score_batch()` elimină rescanarea de 7 zile; `backtest.py` folosește închiderile ajustate din `daily_prices` și orizonturi în zile de tranzacționare pe calendarul SPY; `evaluation.py` calculează Newey-West HAC `t`, Block Bootstrap 95% CI, Sector-Neutral IC și matricea de corelație a componentelor.
-- **Payload Canonic v3 & Verificator v2 (`WP-04`, `WP-05`):** Chei englezești canonice peste tot + adaptor pur/idempotent `schema.upgrade_payload()`; `facts.py` + `facts_extra.py` (~120 ID-uri `{F…}`); `verify.py` verifică tipul și semnul (`sign_error` eliminatoriu, fără `×100` global, numere `< 32` verificate lângă etichete financiare); `repair.py` primește tokeni structurați; `quality.py` impune Dealbreaker Gate.
-- **Raport Local în 3 Pase & Emitenți Străini (`WP-06`, `WP-07`):** Protocolul `LLMProvider`, generare locală în 3 pase cu prefix identic pentru KV-cache și checkpoint per pasă (`report_sectioned.py`), compactarea paginilor vechi în `web_research.py`, predicate structurate în `watch.py`, suport `6-K` + `ifrs-full` cu monedă marcată + extracție deterministă `[S2]` din `10-Q/10-K/20-F` (`sec_filings_text.py`).
-- **Modularitate Python (`Q-10`):** Toate modulele Python din `app/` sunt sub 400 de linii (cel mai mare este `runtime_settings.py` cu 388 linii).
+- **Persistență, Lock-uri & Migrații (`WP-01`, `WP-07B`):** SQLite `WAL` + `foreign_keys=ON` + `busy_timeout=30000`, lock-uri cross-proces `BEGIN IMMEDIATE` cu detecție PID mort pe Windows (`job_locks.py`), retenție scoruri orare (`retention.py`), și comanda sigură `python -m app.cli db-upgrade` (backup dedicat `app_before_upgrade_*.db` + `alembic upgrade head` testat de la `0006` → `0012`).
+- **Securitate, Docker & Performanță Web (`WP-02`, `WP-07B`):** `.dockerignore` complet (context `3.83 MB`, 0 secrete/DB/fișiere străine), `docker-compose.yml` fără Postgres (`D5` închisă), `ProxyHeadersMiddleware` restrâns la `TRUSTED_PROXY_HOSTS` (`127.0.0.1,::1`), `GET /settings` 100% read-only (0 scrieri/commit-uri SQLite), SSRF verificat la fiecare redirect, `SameOriginMiddleware` anti-CSRF, frontend vendored local (zero CDN), `SecDiskCache` sigur pe Windows NTFS (lock separat `fetch` vs `file`, retry `PermissionError`, cleanup garantat `.tmp-*`).
+- **Pipeline AI & Concurență (`WP-04`..`WP-07`, `WP-07B`):** `RunQueue` complet thread-safe sub `_guard` + `resume_run` atomic în `begin_immediate(db)` (`409` la conflict), `local_llm.answer_open_tool_calls()` conform protocolului OpenAI/Qwen/llama.cpp la expirarea bugetului mid-turn, payload canonic englez `v3` (`schema.py`), verificator v2 cu semn și tipuri (`verify.py`), raport local în 3 pase cu prefix KV-cache (`report_sectioned.py`), emitenți străini `6-K` / `ifrs-full` + text `[S2]` din `10-Q/10-K/20-F` (`sec_filings_text.py`), fallback `trailingPegRatio` în `finance_provider.py`.
 
 ---
 
-### 1.2 Defecte, Riscuri și Datorie Tehnică Descoperite la Auditul Curent (Noi / Nerezolvate)
+### 1.2 Decizii de Arbitraj Arhitect la Închiderea Ciclului 1 (`0271942`)
 
-Inspecția arhitecturală a codului actual și a bazei reale `data/app.db` (`119 MB` + `10.5 MB` WAL) a scos la iveală **8 probleme concrete** care trebuie tratate organizat înainte sau în timpul construirii noilor funcționalități:
-
-| ID | Severitate | Locație exactă | Constatare tehnică | Ciclu rezolvare |
-|---|---|---|---|---|
-| **D-01** | **Critică (Securitate / Build)** | `Dockerfile:18` & rădăcina repo-ului | **Lipsă `.dockerignore` cu `COPY . /app`:** În rădăcină există `.env` (cu chei API), `data/app.db` (119 MB), `.git/` și fișiere străine mari (`PIMS_TR_PESTICIDE_RESIDUES_MRL_LANGUAGE.json` — **368 MB**). Orice `docker compose build` copiază secretele `.env` și ~500 MB de date locale în imaginea Docker. În plus, `docker-compose.yml` încă păstrează serviciul Postgres nefolosit (decizia `D5`). | **Ciclul 1** |
-| **D-02** | **Mare (Concurență)** | `app/services/analysis/runs.py:72-145, 254-261` & `app/web/routes/analysis.py:240-245` | **Race conditions în `RunQueue` și `resume_run()`:** (1) Dicționarele `self._contexts` și `self._cancel` sunt modificate din firul worker (`_execute`, `_finish`) și citite/iterate din firele HTTP (`live`, `is_executing`, `cancel`, `shutdown`) **fără lock-ul `self._guard`**. (2) Spre deosebire de `start_run()`, `resume_run()` nu folosește `begin_immediate(db)`, iar verificarea `active_run()` din rută este în afara tranzacției de scriere — două cereri concurente pot porni rulări paralele pe același simbol. | **Ciclul 1** |
-| **D-03** | **Mare (Protocol LLM)** | `app/services/analysis/web_research.py:375-377` | **Mesaj OpenAI Tool-Call invalid la întrerupere:** Linia `if messages[-1].get("tool_calls"): messages.append({"role": "assistant", "content": "DONE"})` adaugă un al doilea mesaj `assistant` consecutiv fără mesaje `role: "tool"` pentru `tool_call_id`-urile deschise. Template-urile chat stricte (Qwen3 / llama.cpp / OpenAI) resping conversația cu HTTP 400 la pasul `NOTES_PROMPT`. | **Ciclul 1** |
-| **D-04** | **Mare (Fiabilitate Windows)** | `app/services/sec_cache.py:55-89` | **Leak `.tmp-*` și conflict NTFS la `os.replace`:** (1) Dacă `json.dump()` sau `os.replace()` aruncă excepție în `SecDiskCache.write()`, fișierul temporar creat de `tempfile.mkstemp` rămâne orfan pe disc. (2) Pe Windows NTFS, dacă un fir citește `path.read_text()` în timp ce alt fir execută `os.replace(tmp, path)` pe aceeași cheie, Windows poate arunca `PermissionError` (`WinError 5 / 32`) deoarece `read()` nu folosește lock-ul per-cheie și `os.replace` nu are retry scurt. | **Ciclul 1** |
-| **D-05** | **Medie-Mare (HTTP / Securitate / Docs)** | `app/main.py:36`, `app/web/routes/settings.py:57-61`, `app/services/runtime_settings.py:296` | **3 abateri de graniță web & securitate:** (1) `ProxyHeadersMiddleware(trusted_hosts="*")` acceptă headere `X-Forwarded-*` falsificate de la orice apelant; implicit trebuie restrâns la `127.0.0.1` / `::1` (configurabil). (2) `GET /settings` face seed în DB și apelează `db.commit()`, încălcând idempotența `GET` și luând write-lock SQLite la simpla deschidere a paginii. (3) `ARHITECTURA.md` §6.1/§7 afirmă că secretele stau *doar* în `.env`, dar `ai.gemini_keys` salvează chei Gemini în clar în `settings_kv` (și implicit în backup-urile DB). | **Ciclul 1** |
-| **D-06** | **Mare (Bază de date / Alembic)** | `data/app.db` (`alembic_version`) | **Drift Alembic pe baza reală:** În `data/app.db`, `alembic_version` este încă `0006_add_company_analyses` (deși `init_db()` a adăugat tabelele/coloanele până la echivalentul `0012`, cu `0` încălcări FK). Înainte de migrările `0013`–`0015` (inclusiv tabele virtuale `FTS5`), trebuie o comandă CLI sigură (`db-upgrade`) care face backup automat și rulează `alembic upgrade head` idempotent, aducând `alembic_version` la zi. | **Ciclul 1** |
-| **D-07** | **Mare (Calitate Semnal Quant — `F-06`)** | `app/services/future_scoring.py:72` & `app/services/finance_provider.py:52` | **Future Score (50% din scorul total) folosește încă date backward-looking și pierde PEG:** `future_scoring.py` folosește `earningsGrowth` (creștere trimestrială GAAP YoY *trecută*) în loc de creșterea EPS forward de consens, iar `finance_provider.py` citește doar `pegRatio` (adesea `None` în Yahoo) fără fallback la `trailingPegRatio` (spre deosebire de `market_data.py:143`). În plus, lipsesc factorii de Revizii EPS, Calitate Bilanț și Convingere Insideri. | **Ciclul 1** *(fix PEG)* + **Ciclul 2** *(Quant v2)* |
-| **D-08** | **Medie (Capabilități & DX lipsă)** | Subsistemele A & B, `styles.css` (1017 linii), `tests/test_web.py:459` | Lipsesc încă Sprinturile 3 și 4 din viziunea v5: Jurnal de Teză & Alerte Automate (`WP-09`), Matrice Comparativă Competitori & AI Stack (`WP-10`), Simulator Interactiv DCF/Burry (`WP-11`), Căutare Globală `FTS5` + `Ctrl+K` (`WP-12`), Export Markdown & Diff Istoric (`WP-13`), Auto-diagnostic `cli doctor` & `pyproject.toml`/`ruff` (`WP-14`). Există și un `DeprecationWarning` Starlette pe cookies în `tests/test_web.py`. | **Ciclul 1** *(warning)* + **Ciclurile 3–5** |
+| ID QA | Constatare QA (`Gemini 4 Neon High`) | Decizia Arhitectului |
+|---|---|---|
+| **`QA-1.1`** | `app/services/runtime_settings.py` are **466 linii** (pre-existent peste plafonul Q-10 de 400); `web_research.py` are **399 linii**. | **Rezolvat în Ciclul 2 (`Task 2.1`) pentru `runtime_settings.py`**: extragem secțiunea Gemini în `app/services/gemini_settings.py` (cu re-export în `runtime_settings.py`), astfel încât după adăugarea ponderilor Quant v2 ambele fișiere să fie `< 320` linii. Regula pentru `web_research.py` (399 linii): orice ciclu viitor care îl atinge va extrage întâi prompturile/schemele. |
+| **`QA-1.2`** | Modificările Ciclului 1 erau necomise pe `sprint2-ai-integrity`, iar `main` era la `e14acf4`. | **Rezolvat de Arhitect:** comis pe `cycle-1-hardening` (`0271942`) și integrat prin fast-forward pe `main` (fără `OPUS_5_5_IMPLEMENTATION_PLAN.md`, `.env` sau `data/`). |
+| **`QA-1.3` & `QA-1.4`** | Note minore `P3`: `Makefile` (`8000:8000`, `alembic` fără backup), `.env.example` (`TRUSTED_PROXY_HOSTS`), `RunQueue._binds` cleanup, `design-demos/` în `.dockerignore`. | **Planificate explicit în Ciclul 5 (`WP-14 — Doctor, Quality Gate & Igienă Repo`)**, pentru a păstra Ciclul 2 focalizat 100% pe motorul cantitativ `WP-08`. |
 
 ---
 
 ## 2. Roadmap-ul Master pe Cicluri (Arhitect → DEV → QA → Arhitect)
 
-Am împărțit munca rămasă în **5 cicluri echilibrate**, astfel încât fiecare ciclu să aibă o rază de impact controlată, să poată fi implementat curat de DEV într-o singură sesiune și verificat adversarial de QA fără pierdere de context:
-
 | Ciclu | Pachete incluse | Obiectiv principal | Stare |
 |---|---|---|---|
-| **Ciclul 1** | **`WP-07B` (Hardening Post-v6)** | Eliminarea tuturor celor 8 defecte/riscuri din codul existent (`D-01`..`D-08` parțial): `.dockerignore` + `D5`, thread-safety & `begin_immediate` în `runs.py`, fix protocol tool-calls în `web_research.py`, Windows-safe `SecDiskCache`, `GET /settings` read-only + `ProxyHeadersMiddleware` sigur + aliniere docs secrete, fallback `trailingPegRatio`, fix warning Starlette, comandă sigură `cli db-upgrade` (backup + `alembic upgrade head`). | 🟢 **`READY_FOR_DEV` (ACTIV)** |
-| **Ciclul 2** | **`WP-08` (Quant Engine v2)** | Repararea `future_scoring.py` (Forward EPS Growth + dispersie/acoperire), module noi `revision_scoring.py`, `quality_scoring.py`, `insider_scoring.py`, Volatility-Adjusted & Sector-Relative Momentum, migrarea `0013_multifactor_v2.py`, integrare în `/settings` și `/performance`. | ⏳ `PLANNED` |
+| **Ciclul 1** | **`WP-07B` (Hardening Post-v6)** | `.dockerignore` + `D5`, thread-safety & `begin_immediate` în `runs.py`, protocol tool-calls în `web_research.py`, Windows-safe `SecDiskCache`, `GET /settings` read-only + `TRUSTED_PROXY_HOSTS`, fallback `trailingPegRatio`, 0 warnings, `cli db-upgrade`. | ✅ **ÎNCHIS (`0271942`)** |
+| **Ciclul 2** | **`WP-08` (Quant Engine v2 + Split `runtime_settings`)** | Spargerea `runtime_settings.py` (< 400 linii), repararea `future_scoring.py` (Forward EPS Growth + dispersie/acoperire), modulele noi `revision_scoring.py`, `quality_scoring.py`, `insider_scoring.py`, Volatility-Adjusted & Sector-Relative Momentum, migrarea `0013_multifactor_v2.py`, integrare în `ranking.py`, `backtest.py`, `evaluation.py`, `/`, `/settings`, `/performance` și `/export.csv`. | 🟢 **`READY_FOR_DEV` (ACTIV)** |
 | **Ciclul 3** | **`WP-09` (Thesis Desk & Alerts)** | Migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii), pagina `/alerts` + badge în sidebar + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L de la data notei. | ⏳ `PLANNED` |
 | **Ciclul 4** | **`WP-10` + `WP-11` (Compare & Lab)** | Pagina `/compare` (matrice 2–6 simboluri pe 7 blocuri + preseturi AI Value-Chain + sinteză comparativă AI verificată) și `valuation_lab.js` (simulator interactiv client-side Reverse/Forward DCF & Burry Capex/SBC Stress-Test cu paritate matematică față de Python). | ⏳ `PLANNED` |
-| **Ciclul 5** | **`WP-12` + `WP-13` + `WP-14` (Search, Export & Ops)** | Migrarea `0015_fts5_search_index.py` + căutare globală `FTS5` sanitizată + Command Palette `Ctrl+K`, export dosar Markdown (`/analiza/{symbol}/export.md`) + selector versiuni istorice & diff arbitrar + `@media print`, comanda `python -m app.cli doctor` + `pyproject.toml` (`ruff`/`pytest`) + `scripts/verify.ps1` + sincronizare finală documentație. | ⏳ `PLANNED` |
+| **Ciclul 5** | **`WP-12` + `WP-13` + `WP-14` (Search, Export & Ops)** | Migrarea `0015_fts5_search_index.py` + căutare globală `FTS5` sanitizată + Command Palette `Ctrl+K`, export dosar Markdown (`/analiza/{symbol}/export.md`) + selector versiuni istorice & diff arbitrar + `@media print`, comanda `python -m app.cli doctor` + `pyproject.toml` (`ruff`/`pytest`) + `scripts/verify.ps1` + notele `P3` (`QA-1.3`, `QA-1.4`) + sincronizare finală documentație. | ⏳ `PLANNED` |
 
 ---
 
-## 3. Specificație Detaliată pentru CICLUL 1 (ACTIV) — `WP-07B: Hardening Post-v6`
+## 3. Specificație Detaliată pentru CICLUL 2 (ACTIV) — `WP-08: Multi-Factor Quant Scoring Engine v2`
 
-### 3.1 Scop
-Închiderea tuturor defectelor de concurență, securitate, fiabilitate pe Windows, igienă Docker și aliniere Alembic descoperite la auditul codului `v6` (`bfb5ee3`), fără a schimba încă schema de business și păstrând 100% compatibilitatea cu cele 689 de teste existente.
+### 3.1 Scop & Principii Cantitative
+Clasamentul actual se bazează doar pe `Future Score` (unde componenta `earningsGrowth` de 25% din `yfinance` `info` este de fapt *trailing quarterly YoY*, nu forward!) și `Momentum`. În Ciclul 2 transformăm subsistemul A într-un motor cantitativ multi-factor ortogonal cu **cost \$0/lună** și **zero apeluri de rețea suplimentare la rularea orară `ranking`**, adăugând factorii cu cea mai solidă susținere empirică din literatura cantitativă:
+1. **Forward Consensus Score (`future_scoring.py` reparat)** — creștere EPS *forward* de consens + dispersia estimărilor + acoperirea analiștilor;
+2. **EPS Estimate Revisions (`revision_scoring.py`)** — impulsul reviziilor consensului EPS la 30z/90z și breadth-ul `up vs down`;
+3. **Quality & Balance-Sheet Integrity (`quality_scoring.py`)** — FCF Yield, profitabilitate/ROIC-proxy (Operating Margin + ROE), siguranța bilanțului (Net Debt/EBITDA) și conversia profitului în cash (cu regim dedicat pentru bănci/asigurători);
+4. **Risk-Adjusted & Sector-Relative Momentum (`momentum.py` + `price_factors.py`)** — adăugarea `mom_12_1_vol` (verificat pe 10 ani de `daily_prices`) și a percentilei intra-sector;
+5. **Insider Conviction (`insider_scoring.py`)** — semnal SEC Form 4 din cache-ul pe disc (`cluster buy`, cumpărări CEO/CFO vs vânzări discreționare masive fără plan `10b5-1`), cu pondere implicită prudentă `0.0` până la acumularea perioadelor independente pe `/performance` (conform `P1`, `SCR-06`, `SCR-09`).
+
+---
 
 ### 3.2 Sarcini Exacte de Implementare pentru DEV
 
-#### Task 1.1 — Igienă Docker & Închidere Decizie `D5` (`D-01`)
-1. Creează **`.dockerignore`** în rădăcina repo-ului (`C:\Users\George\Python\invest2\.dockerignore`) care exclude explicit:
-   - `.git`, `.venv`, `venv`, `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
-   - `.env`, `.env.*` (dar **păstrează** `.env.example` dacă e util sau nu-l bloca inutil — `.env` real nu are voie să intre niciodată în imagine!)
-   - `data/`, `*.db`, `*.sqlite3`, `*.db-wal`, `*.db-shm`, `*.log`
-   - `PIMS_TR_PESTICIDE_RESIDUES_MRL_LANGUAGE.json`, `*.pdf`, `*.zip`, `Screenshot*.png`, `design-demos/**/*.png`
-2. În **`docker-compose.yml`**: elimină serviciul `db` (`postgres:16`) și volumul `pgdata` nefolosite (închide decizia `D5`), păstrând serviciul `web` legat strict pe `127.0.0.1:8000:8000` (elimină și cheia depreciată `version: "3.9"` dacă Docker Compose v2 o consideră obsoletă, sau păstrează fișierul curat și valid).
+#### Task 2.1 — Refactor `runtime_settings.py` (`< 320` linii, rezolvă `QA-1.1`) & Configurare Ponderi Multi-Factor v2
+1. Extrage toată secțiunea de profiluri chei/modele Gemini din `app/services/runtime_settings.py` în **`app/services/gemini_settings.py`** (`< 220` linii) și **re-exportă** toate simbolurile publice în `runtime_settings.py` (`KEY_GEMINI_*`, `ENV_KEY_ID`, `GEMINI_MODEL_CHOICES`, `GeminiConfig`, `mask_api_key`, `validate_model_id`, `list_gemini_keys`, `add_gemini_key`, `delete_gemini_key`, `save_gemini_settings`, `gemini_model_choices`, `resolve_gemini_config`, `apply_gemini_override`), astfel încât niciun import existent (inclusiv `tests/test_gemini_settings.py`) să nu se rupă.
+2. Adaugă noile chei și ponderi implicite în **`app/core/config.py`** și **`app/services/runtime_settings.py`**:
+   - În `Settings` (`config.py`):
+     - `SCORE_WEIGHT_FUNDAMENTAL: float = 0.30`
+     - `SCORE_WEIGHT_REVISIONS: float = 0.25`
+     - `SCORE_WEIGHT_QUALITY: float = 0.20`
+     - `SCORE_WEIGHT_MOMENTUM: float = 0.25`
+     - `SCORE_WEIGHT_INSIDER: float = 0.0`
+     - `SCORE_WEIGHT_TREND: float = 0.0`
+     - `SCORE_WEIGHT_SENTIMENT: float = 0.0`
+     - `INSIDER_REFRESH_TOP: int = 30` *(câte simboluri de top din clasament, pe lângă watchlist, își împrospătează Form 4 în jobul zilnic `fundamentals`)*
+   - În `runtime_settings.py`:
+     - Chei noi `settings_kv`: `KEY_WEIGHT_REVISIONS = "score.weight.revisions"`, `KEY_WEIGHT_QUALITY = "score.weight.quality"`, `KEY_WEIGHT_INSIDER = "score.weight.insider"`.
+     - Extinde `ScoringConfig` cu `weight_revisions: float = 0.0`, `weight_quality: float = 0.0`, `weight_insider: float = 0.0`; proprietatea `ScoringConfig.weights` întoarce dicționarul complet cu cele 7 chei: `{"trend", "sentiment", "future", "revisions", "quality", "momentum", "insider"}`.
+     - Extinde `save_scoring_weights(db, trend, sentiment, future, momentum=0.0, revisions=0.0, quality=0.0, insider=0.0)` păstrând compatibilitatea pozițională cu cele 4 argumente existente și validând că nicio pondere nu este negativă.
 
-#### Task 1.2 — Thread-Safety & Tranzacții Atomice în `RunQueue` (`D-02`)
-1. În **`app/services/analysis/runs.py`**:
-   - Protejează **toate** citirile, scrierile și ștergerile din `self._contexts`, `self._cancel` și `self._binds` cu `with self._guard:` (în `submit`, `live`, `is_executing`, `cancel`, `shutdown`, `_execute`, `_finish`). Nu ține `self._guard` blocat peste operații DB sau I/O — copiază referința (`context` / `event` / `list(self._contexts.items())`) sub lock și eliberează lock-ul imediat!
-   - În **`resume_run(db: Session, run_id_or_run)`** (păstrând semnătura compatibilă cu apelurile și testele existente `resume_run(db, run)`!): folosește `with begin_immediate(db):` pentru a verifica atomic că **nu** există deja un `active_run(db, run.symbol)` și că rândul `AnalysisRun` este încă în `RESUMABLE` înainte de `UPDATE ... SET status='queued'`. Dacă între timp a pornit deja o altă rulare activă pe același simbol, nu o suprascrie (aruncă `builder.AnalysisBusyError(run.symbol)` sau întoarce rularea activă / tratează cu `409` în `app/web/routes/analysis.py`).
-   - În **`app/web/routes/analysis.py`** (`analysis_run_resume`): prinde `AnalysisBusyError` și întoarce `409` JSON identic cu verificarea existentă.
+#### Task 2.2 — Îmbogățirea Snapshot-ului `FundamentalsSnapshot` & Repararea `future_scoring.py`
+1. Pentru a păstra **`app/services/finance_provider.py` sub 400 de linii** (acum are 378), creează un modul helper curat **`app/services/fundamentals_extra.py`** (`< 180` linii) în stratul de clienți:
+   - Extinde datele salvate în `FundamentalsSnapshot.notes_json` la colectarea din `yfinance` (`get_ratios_and_financials` când face fetch):
+     - În `extra` (din `info`, fără niciun request suplimentar!): `trailing_eps` (`trailingEps`), `market_cap` (`marketCap`), `total_debt` (`totalDebt`), `total_cash` (`totalCash`), `ebitda` (`ebitda`), `operating_cashflow` (`operatingCashflow`), `total_revenue` (`totalRevenue`), `current_ratio` (`currentRatio`), `shares_outstanding` (`sharesOutstanding`).
+     - Într-un helper protejat `fetch_revision_tables(symbol_or_ticker) -> dict` (cu `try/except` pe fiecare atribut, astfel încât lipsa datelor sau un mock simplu `fetch_info` în teste să nu eșueze niciodată!): extrage compact din `yf.Ticker(symbol)` doar perioadele `0q`, `+1q`, `0y`, `+1y` pentru `earnings_estimate` (`avg`, `low`, `high`, `yearAgoEps`, `numberOfAnalysts`), `eps_trend` (`current`, `7daysAgo`, `30daysAgo`, `60daysAgo`, `90daysAgo`) și `eps_revisions` (`upLast7days`, `upLast30days`, `downLast7days`, `downLast30days`).
+     - **Important pentru izolare în teste:** dacă `fetch_info` este monkeypatched în teste (sau printr-un flag/funcție ușor de înlocuit în `conftest.py`), asigură-te că `get_ratios_and_financials` **nu** deschide conexiuni reale spre Yahoo în `pytest`! (Adaugă stub-ul necesar în `tests/conftest.py` dacă `conftest.py` blochează `fetch_info`, ca niciun test existent sau nou să nu atingă rețeaua!).
+     - `snapshot_to_dict()` expune `data["estimates"]` și `data["revisions"]` din `notes_json` (dicționare goale `{}` pe snapshot-urile vechi).
+2. În **`app/services/future_scoring.py`** (`< 200` linii):
+   - **Forward EPS Growth (pondere nominală `W_EPS_GROWTH = 0.25`):**
+     - Prioritatea 1 (`basis = "consensus_1y"`): din `metrics.get("estimates")` → dacă `0y.avg` și `+1y.avg` există și `0y.avg > 0.05`, creșterea este `(+1y.avg / 0y.avg - 1)`.
+     - Prioritatea 2 (`basis = "forward_vs_trailing"`): dacă `forward_eps` și `trailing_eps` (din `metrics` sau `metrics["extra"]`) există și `trailing_eps > 0.05`, creșterea este `(forward_eps / trailing_eps - 1)`.
+     - Prioritatea 3 (`basis = "trailing_yoy"`): fallback la `metrics.get("earnings_growth")` — **păstrează compatibilitatea 100% cu `FULL_METRICS` din `tests/test_scoring.py`!**
+   - **Dispersia estimărilor & Numărul de analiști:**
+     - Dacă pentru `+1y` (sau `0y`) există `high`, `low`, `avg` cu `abs(avg) > 0.10`, calculează `dispersion = (high - low) / abs(avg)`. Când `dispersion > 0.50`, aplică o penalizare lină de dispersie pe scorul Future de până la `10.0` puncte (`min(10.0, (dispersion - 0.50) * 10.0)`), înregistrată în `explanation["dispersion"]`.
+     - Când `analyst_count` este prezent și `< 3` (`1` sau `2` analiști; **nu** când `analyst_count is None`!), înmulțește `weight_coverage` cu `0.60` (1 analist) sau `0.80` (2 analiști) și notează `explanation["thin_analyst_coverage"] = True`. (Când `analyst_count is None` sau `>= 3`, multiplicatorul rămâne `1.0`.)
 
-#### Task 1.3 — Repararea Protocolului Tool-Call la Timeout/Întrerupere în `web_research.py` (`D-03`)
-1. În **`app/services/analysis/web_research.py`** (zona liniilor 374–378):
-   - Dacă ultimul mesaj din `messages` este un mesaj `assistant` care conține `tool_calls` fără răspunsuri `role: "tool"` corespunzătoare (sau dacă bucla s-a oprit cu `tool_calls` deschise), **NU** adăuga un al doilea mesaj `{"role": "assistant", "content": "DONE"}`!
-   - În schimb, pentru fiecare `call` din `messages[-1]["tool_calls"]` căruia îi lipsește răspunsul `tool`, adaugă un mesaj valid `{"role": "tool", "tool_call_id": call.get("id") or (call.get("function") or {}).get("name") or "call", "content": "Stopped: time budget reached before running this tool."}`. Astfel istoricul conversației respectă 100% protocolul OpenAI / Qwen / llama.cpp înainte de `NOTES_PROMPT`.
+#### Task 2.3 — Cei Trei Factori Noi: `revision_scoring.py`, `quality_scoring.py`, `insider_scoring.py`
+Toate cele 3 module folosesc un dataclass comun sau compatibil (`score: float`, `explanation: dict[str, Any]`, `components_used: int`, `weight_coverage: float`), sunt pure/deterministe și au sub 200 de linii fiecare:
 
-#### Task 1.4 — `SecDiskCache` Sigur pe Windows NTFS și Fără Fișiere `.tmp-*` Orfane (`D-04`)
-1. În **`app/services/sec_cache.py`**:
-   - În `write(self, kind: str, key: str, value: Any)`: dacă apare orice excepție după `tempfile.mkstemp(...)` și înainte ca `os.replace(tmp, path)` să reușească, șterge fișierul temporar `tmp` în siguranță (`try: os.unlink(tmp) except OSError: pass`).
-   - Pe Windows, `os.replace(tmp, path)` poate eșua tranzitoriu cu `PermissionError` dacă un alt fir citește fișierul exact în acea milisecundă: protejează `read()` și `write()` cu `self._lock(kind, key)` (atenție la re-entranță în `get_or_fetch()` — nu lua același `threading.Lock` non-reentrant de două ori în același fir! Folosește fie helper intern `_read_unlocked` / `_write_unlocked` apelat din `get_or_fetch` sub lock, fie `threading.RLock()`).
+1. **`app/services/revision_scoring.py`** (`compute_revision_score(metrics: dict[str, Any])`):
+   - Citește `metrics.get("revisions") or {}` (`trend` și `revisions` pe `0y` / `+1y`):
+     - **Componenta 1 (`W_REV_30D = 0.45`):** schimbarea % a consensului EPS față de `30daysAgo` (`(current / days_ago_30 - 1) * 100` când `abs(days_ago_30) > 0.05`; media dintre `0y` și `+1y` când ambele există, altfel cea disponibilă). Scalare liniară `[-10%, +10%] → [0, 100]` (`0% → 50`).
+     - **Componenta 2 (`W_REV_90D = 0.25`):** schimbarea % a consensului EPS față de `90daysAgo` (`[-15%, +15%] → [0, 100]`, `0% → 50`).
+     - **Componenta 3 (`W_BREADTH = 0.30`):** din `upLast30days` și `downLast30days` (însumate pe `0y` + `+1y` sau `0y`): când `n = up + down > 0`, `raw = (up - down) / n` (în `[-1, +1]`), micșorat spre `0` pentru eșantioane mici `shrunk = raw * n / (n + 2)`, mapat la `50 + 50 * shrunk` (`[0, 100]`).
+   - Dacă nu există nicio componentă: `score = 0.0, components_used = 0, weight_coverage = 0.0`. Altfel renormalizează ponderile disponibile și întoarce `weight_coverage` în `[0, 1]`.
 
-#### Task 1.5 — Granițe Web Curate (`ProxyHeadersMiddleware`, `GET /settings` Read-Only, Clarificare Secrete) (`D-05`)
-1. În **`app/core/config.py`** și **`app/main.py`**:
-   - Adaugă setarea `TRUSTED_PROXY_HOSTS: str = "127.0.0.1,::1"` (listă separată prin virgulă; `"*"` doar dacă utilizatorul o cere explicit în `.env`). Pasează lista parsată către `ProxyHeadersMiddleware(trusted_hosts=...)` în `app/main.py`.
-2. În **`app/web/routes/settings.py`** și **`app/db/session.py`** (sau `runtime_settings.py`):
-   - Elimină `db.commit()` și scrierea din ruta **`GET /settings`**!
-   - Cum păstrăm comportamentul ca subreddit-urile implicite din `.env` să apară la prima deschidere pe o bază proaspătă? Fă seed-ul la `init_db()` (sau în `_current_values(db)`, dacă lipsesc din DB, construiește lista afișată în memorie combinând `list_subreddits(db)` cu `settings.subreddits_list` fără a face `db.add` + `db.commit()` pe `GET`, lăsând scrierea efectivă pentru `POST /settings` și joburile de ingestie!). Verifică toate testele din `tests/test_web.py` și `tests/test_security.py` să treacă fără efecte secundare pe `GET`.
-3. În **`app/web/templates/settings.html`** (+ traducerea RO în `app/locales/ro/pages.json` sau fișierul corespunzător) și în **`docs/ARHITECTURA.md` (§6.1, §7)** + **`docs/CERINTE.md` (D5)**:
-   - Actualizează documentația astfel încât să reflecte exact realitatea: cheia principală stă în `.env`, iar profilurile suplimentare de chei Gemini adăugate opțional din `/settings` se salvează local în `settings_kv` (`data/app.db` și copiile din `data/backups/`), afișate mereu mascat în UI; adaugă o notă discretă de informare în `/settings` lângă formularul de adăugare a cheii Gemini. Marchează și decizia `D5` (eliminarea PostgreSQL) ca închisă în `docs/CERINTE.md` și `docs/ARHITECTURA.md`.
+2. **`app/services/quality_scoring.py`** (`compute_quality_score(metrics: dict[str, Any], market_cap: float | None = None)`):
+   - Extrage valorile din `metrics` și `metrics.get("extra") or {}` (`market_cap = market_cap or extra.get("market_cap")`).
+   - **Regim Sector Financiar** (`sector` în `{"Financial Services", "Financials"}`):
+     - FCF și Net Debt/EBITDA nu sunt aplicabile băncilor/asigurătorilor → evaluează doar:
+       - `ROE` (`0.55`, scalat `[0%, 22%] → [0, 100]`)
+       - `Net Margin` (`0.45`, scalat `[5%, 35%] → [0, 100]`)
+     - `weight_coverage` se raportează față de suma `1.0` a regimului financiar (`explanation["financial_sector"] = True`).
+   - **Regim Standard (Non-Financiar):**
+     - **FCF Yield (`0.30`):** `(fcf / market_cap) * 100` când `fcf is not None` și `market_cap > 0`, scalat `[-2%, +8%] → [0, 100]`.
+     - **Profitabilitate & Eficiență (`0.30`):** media dintre `operating_margin` (`[-5%, +30%] → [0, 100]`) și `roe` (`[0%, +30%] → [0, 100]`, sărit dacă lipsește sau capitalul propriu e distorsionat/negativ cu `debt_to_equity < 0`).
+     - **Siguranța Bilanțului (`0.20`):** dacă `total_debt`, `total_cash` și `ebitda` (`> 0`) există, `net_debt_ebitda = (total_debt - total_cash) / ebitda` (inversat: `<= -0.5x → 100`, `4.0x → 0`); fallback pe `current_ratio` (`[0.7, 2.5] → [0, 100]`) sau `debt_to_equity` (`[250, 0] → [0, 100]`, atenție: yfinance dă `debtToEquity` în procente, ex. `85.0` = `0.85x`).
+     - **Conversia în Cash / Calitatea Profitului (`0.20`):** dacă `fcf` și `operating_cashflow` (`> 0`) există, sau `operating_cashflow` și `total_revenue` (`> 0`) există: evaluează marja OCF minus marja netă / conversia `fcf / operating_cashflow` (`[0.0, 0.85] → [20, 100]`, sau `< 0` când `fcf < 0` → `[0, 20]`).
 
-#### Task 1.6 — Fallback `trailingPegRatio`, Fix DeprecationWarning TestClient & Comandă CLI `db-upgrade` (`D-06`, `D-07`, `D-08`)
-1. În **`app/services/finance_provider.py`**:
-   - În `metrics_from_info(info)`: dacă `info.get("pegRatio")` este `None` (caz frecvent în `yfinance`), folosește fallback la `_to_float(info.get("trailingPegRatio"))` — aliniind comportamentul cu `app/services/analysis/market_data.py:143`.
-2. În **`tests/test_web.py`**:
-   - Rezolvă `DeprecationWarning: Setting per-request cookies=<...> is being deprecated` din `test_settings_save_and_validation` (setează cookie-ul pe instanța `client.cookies.set(...)` și curăță-l după, sau folosește header-ul `Cookie`), astfel încât `python -m pytest -q` să ruleze cu **0 warnings**!
-3. În **`app/cli.py`** (și un modul mic dedicat sau funcție testabilă, ex. în `app/services/backup.py` sau `app/db/migrations.py` < 100 linii):
-   - Adaugă subcomanda `python -m app.cli db-upgrade` (cu opțiune `--no-backup` doar pentru cazuri speciale; implicit face **întâi backup** prin `backup_database()`, apoi rulează programatic `alembic upgrade head` pe `DATABASE_URL` și afișează versiunea Alembic înainte și după).
-   - **IMPORTANT:** DEV **NU** va rula `db-upgrade` pe `data/app.db` de producție în timpul testelor automate; va scrie însă un test dedicat în `tests/test_migrations.py` pe un fișier SQLite temporar care simulează starea reală a bazei (`alembic_version = '0006_add_company_analyses'` + `init_db()` rulat peste ea) și demonstrează că `db-upgrade` creează backup-ul și urcă `alembic_version` curat la `0012_integrity_indexes_watermark` cu `0` erori!
+3. **`app/services/insider_scoring.py`** (`compute_insider_score(symbol: str, contact_email: str = "", *, cached_only: bool = True, insider_view: dict[str, Any] | None = None)`):
+   - **Regulă critică de performanță:**
+     - Cu `cached_only=True` (folosit la `ranking`!), **nu** face niciun apel HTTP către SEC EDGAR: citește exclusiv din `sec_cache.default_cache()` (`company_tickers`, `submissions` fără `max_age` strict sau cu `max_age=None` ca să folosească indexul deja pe disc, și `form4/<accession>.json` existente pe disc) și construiește sumarul prin funcțiile existente din `form4.py` / `insiders.py`. Dacă simbolul nu are date SEC în cache pe disc, întoarce scorul neutru `50.0` cu `weight_coverage = 0.0` (`explanation["status"] = "no_cached_filings"`).
+     - Cu `cached_only=False` (sau printr-o funcție `warm_insider_cache(symbols, contact_email)` apelată din jobul zilnic `_fundamentals` din `app/tasks/jobs.py` când `settings.SEC_CONTACT_EMAIL` este setat): împrospătează Form 4 doar pentru **watchlist-ul activ + primele `settings.INSIDER_REFRESH_TOP` (30) simboluri** (cu `try/except` per simbol, fără a bloca jobul dacă SEC nu răspunde).
+   - **Formula de scor (`0..100`, baza neutră = `50.0`):**
+     - Pleacă de la `50.0` când compania este acoperită de SEC (`weight_coverage = 1.0` când are `submissions` evaluate, chiar dacă are 0 tranzacții open-market — lipsa tranzacțiilor înseamnă neutru `50.0`!).
+     - **Cluster Buy** (`>= 3` cumpărători open-market distincți în 30 de zile): `+35..+45` (până la `95.0`).
+     - **Cumpărare Open-Market Conducere Executivă** (CEO / CFO / COO / President în ultimele 90 de zile): `+20..+30` în funcție de valoarea cumpărării (`>= $100k` → `+20`, `>= $1M` → `+30`), cumulabil cu cluster buy până la plafonul `100.0`.
+     - Alte cumpărări nete open-market în 90 de zile (`buy_value > sell_value`): `+10..+15`.
+     - **Vânzări Discreționare Masive** (în ultimele 90 de zile, `open_market_buys == 0` și vânzări **fără plan `10b5-1`** > `$5M` sau o vânzare individuală fără plan `> 20%` din deținere): `-15..-25` (scor `25.0..35.0`).
+     - Vânzările sub plan `10b5-1`, reținerile pentru taxe (`F`), acordările (`A`) și exercitările (`M`) **nu** penalizează scorul.
+
+#### Task 2.4 — Volatility-Adjusted & Sector-Relative Momentum (`price_factors.py` + `momentum.py`)
+1. În **`app/services/price_factors.py`**:
+   - Adaugă `"mom_12_1_vol"` în `FACTORS` și `"mom_12_1_vol": 1` în `EXPECTED`.
+   - În `factors_at(closes, i)`: când atât `out["mom_12_1"]` cât și `out["vol_3m"]` sunt disponibile, calculează `out["mom_12_1_vol"] = out["mom_12_1"] / max(out["vol_3m"], 0.15)` (plafonul inferior `0.15` previne explozia raportului pe acțiuni cu volatilitate artificial mică), altfel `None`.
+2. În **`app/services/momentum.py`**:
+   - Include `"mom_12_1_vol"` în calculul percentilelor din `compute(db, symbols, today=...)`: pentru acțiunile cu `>= 1` an de prețuri, scorul `momentum` devine media percentilelor disponibile dintre `("mom_12_1", "mom_12_1_vol", "high_52w")` (fallback pe `"mom_6_1"` între 6 și 12 luni, ca înainte).
+   - Calculează și **`sector_pct`**: citește `Ticker.sector` din DB pentru `symbols`; pentru fiecare sector care are **`>= 3` simboluri cu scor de momentum calculat** în rularea curentă, calculează percentila intra-sector `0..100` a scorului brut de momentum și o salvează în `row["sector_pct"]` (altfel `None`).
+
+#### Task 2.5 — Migrarea `0013_multifactor_v2.py`, Integrare `ranking.py`, `backtest.py` și `evaluation.py`
+1. **Modele ORM (`app/db/models.py`) & Migrarea Alembic `alembic/versions/0013_multifactor_v2.py`:**
+   - Adaugă coloanele nulabile `revision_score: Mapped[float | None]`, `quality_score: Mapped[float | None]`, `insider_score: Mapped[float | None]` atât pe **`ScoreSnapshot`**, cât și pe **`SignalOutcome`**.
+   - Scrie migrarea idempotentă `0013_multifactor_v2.py` (`revision = "0013_multifactor_v2"`, `down_revision = "0012_integrity_indexes_watermark"`): verifică prin `sa.inspect(bind)` dacă fiecare coloană există deja înainte de `op.add_column(...)` (compatibilitate totală cu `init_db()` și `cli db-upgrade`!) și implementează `downgrade()` cu `op.batch_alter_table`.
+2. **`app/services/ranking.py`:**
+   - **Ponderi adaptive `_effective_weights(weights, coverage, has_momentum=True)` — Atenție la retrocompatibilitatea testelor existente (`tests/test_scoring.py:102`, `tests/test_momentum.py:72`)!**
+     - Dacă `coverage` este un `int | float` (semnătura veche cu 2 argumente din testele unitare existente) și `weights` nu conține noile chei (`revisions`, `quality`, `insider`), păstrează exact cheile `{"trend", "sentiment", "future", "momentum"}` ca înainte!
+     - Dacă `coverage` este un `Mapping[str, float]` (ex. `{"future": future.weight_coverage, "revisions": rev.weight_coverage, "quality": qual.weight_coverage}` — modul folosit de `compute_total_score()`):
+       - Fiecare pilon fundamental dependent de date (`future`, `revisions`, `quality`) își înmulțește ponderea nominală cu propria acoperire `0..1`;
+       - `momentum` și `insider` își păstrează ponderea nominală (iar când scorul lor individual este `None` / fără istoric / fără SEC cache, în formula `base_score` intră valoarea neutră **`50.0`**, la fel ca `MOMENTUM_NEUTRAL`, ca să nu umfle artificial IPO-urile sau emitenții fără Form 4!);
+       - Renormalizează la suma `1.0` (sau totul `0.0` dacă suma e `<= 0`).
+   - **Penalizarea `low_data`:** se aplică pe acoperirea medie ponderată a pilonilor fundamentali cu pondere configurată `> 0` dintre `("future", "revisions", "quality")` (dacă toți 3 au pondere `0`, acoperirea pentru penalizare rămâne `future.weight_coverage`).
+   - **Atenție la `tests/test_momentum.py:124-126` (`test_a_stock_without_price_history_gets_the_neutral_middle`):** acel test construiește `Settings(_env_file=None)` cu `fundamentals = {}` și mock pe `compute_future_score` (`weight_coverage=1.0`). Cu noile ponderi implicite (`future=0.30, revisions=0.25, quality=0.20, momentum=0.25`), când `revisions` și `quality` au `coverage=0.0` pe `fundamentals={}`, ponderile efective devin `future = 0.30 / 0.55` și `momentum = 0.25 / 0.55` (nu `0.5 / 0.5`). Actualizează acel test în mod explicit (fie pasând un `ScoringConfig` cu `future=0.5, momentum=0.5`, fie verificând formula generală din `eff_weights["future"] * 100 + eff_weights["momentum"] * 50`) astfel încât intenția testului („ponderea momentumului rămâne pe `50.0` neutru, nu urcă scorul la `100`”) să fie verificată curat!
+   - Salvează în `ScoreSnapshot` noile coloane `revision_score`, `quality_score`, `insider_score` și detaliile lor în `explanation_json` (`revisions_explanation`, `quality_explanation`, `insider_explanation`, `momentum.mom_12_1_vol`, `momentum.sector_pct`).
+3. **`app/services/backtest.py` & `app/services/evaluation.py`:**
+   - În `backtest.capture_signals()`: selectează și copiază `ScoreSnapshot.revision_score`, `quality_score`, `insider_score` în `SignalOutcome`.
+   - În `backtest.COMPONENTS` (folosit și de `evaluation.py`): adaugă `("revisions", "revision_score")`, `("quality", "quality_score")`, `("insider", "insider_score")`. Toate statisticile din `evaluate_by_date()`, `ic_decay()`, `compute_performance()` și matricea `factor_correlations` vor calcula automat noile componente (pentru zilele vechi unde coloanele sunt `NULL`, `evaluate_by_date` sare grațios componentele cu `< min_per_date` perechi, fără a strica evaluarea `total` / `fundamental` / `momentum`!).
+
+#### Task 2.6 — Interfață UI (`/`, `/settings`, `/performance`, `/export.csv`), Traduceri RO & Documentație
+1. **`app/web/routes/settings.py` & `app/web/templates/settings.html`:**
+   - Expune în `weights_json` toate cele 7 ponderi (`fundamental`, `revisions`, `quality`, `momentum`, `insider`, `sentiment`, `trend`) și acceptă salvarea lor în `POST /settings` (cu fallback `0.0` dacă utilizatorul trimite un JSON cu un subset de chei, atâta timp cât suma este `> 0` și niciuna nu e `< 0` — astfel testele existente pe `POST /settings` care trimit doar 3–4 chei în `weights_json` continuă să treacă!).
+2. **`app/web/queries.py`, `app/web/routes/dashboard.py`, `app/web/templates/index.html` & `app/web/templates/partials/dashboard/detail.html`:**
+   - În `_board_row()` (`queries.py`): include `revision_score`, `quality_score`, `insider_score`.
+   - În `CSV_COLUMNS` (`routes/dashboard.py`): adaugă `"revision_score"`, `"quality_score"`, `"insider_score"`.
+   - În antetul clasamentului (`index.html:8`): repară afișarea ponderilor (care acum arăta doar `fundamental, sentiment, trend`, omițând `momentum`!) astfel încât să afișeze curat toate componentele cu pondere `> 0` (sau rezumatul complet v2).
+   - În panoul lateral al companiei selectate (`partials/dashboard/detail.html`): afișează scorurile și barele pentru `Fundamental`, `Revisions`, `Quality`, `Momentum` (inclusiv `sector_pct` când există) și `Insiders` (plus `Sentiment` / `Trend`).
+3. **`app/web/templates/performance.html`:**
+   - Actualizează tabelele de evaluare (`ev.components`, `ev.factor_correlations`, `decay`, `perf.correlations`) să itereze dinamic sau pe lista completă de 8 chei `['total', 'fundamental', 'revisions', 'quality', 'momentum', 'insider', 'sentiment', 'trend']`, și adaugă eticheta pentru `"mom_12_1_vol"` în `fnames` la secțiunea `Price factors`.
+4. **Traduceri RO & Documentație:**
+   - Adaugă toate string-urile noi `_("...")` în `app/locales/ro/*.json` (`test_i18n_coverage.py` trebuie să treacă 100%).
+   - Actualizează `docs/ARHITECTURA.md` și `docs/CERINTE.md` cu noul motor Multi-Factor Quant v2 și migrarea `0013`.
 
 ---
 
-### 3.3 Criterii de Acceptare (`AC`) pentru Ciclul 1 (Verificate de QA)
+### 3.3 Criterii de Acceptare (`AC`) pentru Ciclul 2 (Verificate de QA)
 
-- **`AC-1.1` (Docker & D5):** `.dockerignore` există și exclude `.env`, `data/`, `*.db*`, `.git`, cache-urile și fișierul JSON de 368 MB; `docker-compose.yml` nu mai conține serviciul `postgres`, expune doar `127.0.0.1:8000:8000`, iar `D5` este marcat închis în `docs/CERINTE.md` și `docs/ARHITECTURA.md`.
-- **`AC-1.2` (`RunQueue` Concurrency):** Toate accesările `_contexts`, `_cancel`, `_binds` din `RunQueue` sunt thread-safe sub `_guard` (fără deadlock); un test multi-thread de `resume_run` concurent pe același simbol garantează că o singură cerere câștigă, iar a doua este respinsă/nu creează dublură.
-- **`AC-1.3` (`web_research` Tool Protocol):** Un test unitar în `tests/test_web_research.py` verifică explicit cazul în care conversația rămâne cu `tool_calls` deschise înainte de `NOTES_PROMPT`: mesajele trimise la `local_llm.chat` conțin câte un mesaj `role: "tool"` cu `tool_call_id` valid pentru fiecare `tool_call`, niciodată două mesaje `assistant` consecutive.
-- **`AC-1.4` (`SecDiskCache` Windows Safety):** Un test în `tests/test_sec_cache.py` demonstrează că (a) o eroare la serializare/replace în `write()` nu lasă fișiere `.tmp-*.json` în directorul de cache și (b) citiri și scrieri concurente multi-thread pe aceeași cheie nu aruncă `PermissionError` sau JSON parțial.
-- **`AC-1.5` (Web Security & Idempotency):** (a) `GET /settings` pe o bază goală afișează subreddit-urile implicite fără a scrie rânduri în DB și fără a mări contorul de commit-uri/scrieri; (b) `ProxyHeadersMiddleware` nu mai are `trusted_hosts="*"` implicit; (c) orice text nou din `settings.html` are traducere în `app/locales/ro/*.json` și `ARHITECTURA.md` documentează corect stocarea cheilor runtime.
-- **`AC-1.6` (`trailingPegRatio`, Zero Warnings & `cli db-upgrade`):** (a) `metrics_from_info({"trailingPegRatio": 1.45})` populează `peg = 1.45` când `pegRatio` lipsește; (b) `python -m pytest -q` trece 100% cu **0 warnings**; (c) `tests/test_migrations.py` validează `db-upgrade` (backup + upgrade de la `0006` + `init_db()` la `head`).
-- **`AC-1.7` (Invarianți Globali & Git):** 0 apeluri de rețea în teste, toate modulele Python modificate/noi `< 400` linii, `ticker-precision` și `quality` fără regresii, `data/app.db` neatinsă de teste, commit curat pe branch-ul `cycle-1-hardening` (fără `.env`, `data/` sau fișiere temporare) și raport complet în `docs/workflow/DEV_REPORT.md`.
+- **`AC-2.1` (Modularitate Q-10 & Split `runtime_settings`):** `app/services/gemini_settings.py` există, re-exporturile din `runtime_settings.py` păstrează compatibilitatea 100%, iar **absolut toate** fișierele `.py` din `app/` (inclusiv `runtime_settings.py`, `finance_provider.py`, `web_research.py` și modulele noi) au **`< 400` de linii** (`0` excepții rămase în tot `app/`!).
+- **`AC-2.2` (`future_scoring` v2):** `compute_future_score` preferă creșterea EPS forward (`0y → +1y` sau `forward_eps / trailing_eps`), cade grațios pe `earnings_growth` când lipsesc datele forward (toate testele existente din `test_scoring.py` trec), penalizează dispersia extremă (`> 50%`) și reduce `weight_coverage` la `< 3` analiști expliciți.
+- **`AC-2.3` (Factori Noi — `revisions`, `quality`, `insider`):** Teste unitare dedicate acoperă:
+  - `revision_scoring.py`: revizii 30z/90z pozitive/negative, breadth shrunk spre neutru la puține revizii, date parțiale/lipsă;
+  - `quality_scoring.py`: regim standard (FCF yield, marjă/ROE, net debt/EBITDA, cash conversion) vs. regim sector financiar (`Financial Services` fără penalizare pe lipsă FCF/datorie);
+  - `insider_scoring.py`: `cached_only=True` face **0 apeluri HTTP** (citește doar `SecDiskCache` / `insider_view`), boost pe Cluster Buy (`>= 3` în 30z) și Executive Open-Market Buy, penalizare pe vânzări discreționare fără `10b5-1`, și scor neutru `50.0` pe vânzări `10b5-1` sau fără tranzacții.
+- **`AC-2.4` (Momentum Risk-Adjusted & Intra-Sector):** `price_factors.py` include și testează `mom_12_1_vol`; `momentum.compute()` include `mom_12_1_vol` și calculează `sector_pct` pentru sectoarele cu `>= 3` candidați.
+- **`AC-2.5` (Migrarea `0013`, `ranking`, `backtest` & `evaluation`):**
+  - Migrarea `0013_multifactor_v2.py` (upgrade + downgrade + compatibilitate `cli db-upgrade` de la `0006` → `0013`) trece în `tests/test_migrations.py`;
+  - `ranking.py` calculează ponderile adaptive pe acoperirea fiecărui pilon fundamental, folosește `50.0` neutru la `momentum`/`insider` lipsă, salvează noile coloane pe `ScoreSnapshot`, iar `backtest.capture_signals()` + `evaluation.evaluate_by_date()` evaluează toate cele 8 serii fără a strica datele istorice cu `NULL`.
+- **`AC-2.6` (UI, `/settings`, `/performance`, CSV & i18n RO):** Toate paginile (`/`, `/api/dashboard/detail/{symbol}`, `/settings`, `/performance`, `/export.csv`) randează corect noii factori (0 apeluri de rețea și 0 scrieri DB pe `GET`), `POST /settings` acceptă atât JSON-ul complet cu 7 ponderi cât și payload-uri legacy cu 3–4 chei, iar `test_i18n_coverage.py` trece 100%.
+- **`AC-2.7` (Invarianți Globali & Git):** `python -m pytest -q` trece 100% cu **0 warnings** și **0 apeluri de rețea**, `ticker-precision` și `quality` fără regresii, `data/app.db*` complet neatinsă (SHA-256 identic), lucru pe branch-ul `cycle-2-quant-v2` pornit din `main`, și raport complet în `docs/workflow/DEV_REPORT.md`.

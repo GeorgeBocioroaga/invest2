@@ -211,6 +211,76 @@ def test_run_web_research_respects_call_limit(monkeypatch):
     assert result["calls"] == 3 and sent[-1].get("schema")
 
 
+def _assert_tool_protocol(messages):
+    """What a strict chat template (Qwen, llama.cpp, OpenAI) requires: right after an assistant message with tool
+    calls, one `tool` message for each of them, and never two assistant messages in a row."""
+    for i, message in enumerate(messages):
+        following = messages[i + 1:]
+        if message["role"] == "assistant" and following:
+            assert following[0]["role"] != "assistant"
+        calls = message.get("tool_calls") or []
+        answers = following[:len(calls)]
+        assert [m["role"] for m in answers] == ["tool"] * len(calls)
+        assert sorted(m["tool_call_id"] for m in answers) == sorted(c["id"] for c in calls)
+
+
+def test_tool_calls_left_open_by_the_time_budget_are_answered_before_the_notes(monkeypatch):
+    """D-03: the search time ends after the first of three tools; the other two must still get a `tool` answer."""
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(web_research.time, "monotonic", lambda: clock["now"])
+    call = lambda n: {"id": f"c{n}", "type": "function",  # noqa: E731
+                      "function": {"name": "search_web", "arguments": json.dumps({"query": f"query {n}"})}}
+    sent = []
+
+    def fake_chat(base_url, model, messages, **kwargs):
+        sent.append({"messages": [dict(m) for m in messages], **kwargs})
+        if kwargs.get("schema"):
+            return {"message": {"content": '{"findings": [], "gaps": []}'}, "usage": {}}
+        return {"message": {"content": "", "tool_calls": [call(1), call(2), call(3)]}, "usage": {}}
+
+    monkeypatch.setattr(local_llm, "chat", fake_chat)
+    engine_calls = []
+    search, news, reader = _fake_engines(engine_calls)
+
+    def slow_search(query, limit, preferred):
+        if query.startswith("query"):
+            clock["now"] += 3500  # one slow search uses up the search time (3600 s minus the notes' reserve)
+        return search(query, limit, preferred)
+
+    result = web_research.run_web_research(
+        symbol="AVGO", name="Broadcom", playbook=get_playbook("ai_chips"), release=None, base_url="u", model="m",
+        max_calls=6, search=slow_search, news=news, reader=reader, deadline=clock["now"] + 3600)
+    assert result["truncated"] is True and result["calls"] == 1
+    assert [q for kind, q, *_ in engine_calls if q.startswith("query")] == ["query 1"]
+    assert len(sent) == 2 and sent[-1]["schema"]
+    notes_messages = sent[-1]["messages"]
+    _assert_tool_protocol(notes_messages)
+    assert [m["content"] for m in notes_messages[-3:-1]] == [web_research.TOOL_NOT_RUN] * 2
+    assert notes_messages[-1]["role"] == "user"
+
+
+@pytest.mark.parametrize("answered", [0, 1, 2])
+def test_answer_open_tool_calls(answered):
+    calls = [{"id": "a", "function": {"name": "search_web"}}, {"id": "b", "function": {"name": "read_page"}}]
+    messages = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": calls},
+                *({"role": "tool", "tool_call_id": c["id"], "content": "result"} for c in calls[:answered])]
+    closed = local_llm.answer_open_tool_calls(messages, "Stopped")
+    assert closed[:len(messages)] == messages and len(messages) == 2 + answered  # the input list is not modified
+    _assert_tool_protocol([*closed, {"role": "user", "content": "notes"}])
+    assert [m["content"] for m in closed[2:]] == ["result"] * answered + ["Stopped"] * (2 - answered)
+
+
+def test_answer_open_tool_calls_without_ids_or_with_repeated_ids():
+    twice = {"id": "c", "function": {"name": "search_web"}}
+    messages = [{"role": "assistant", "content": "", "tool_calls": [twice, twice]},
+                {"role": "tool", "tool_call_id": "c", "content": "result"}]
+    assert len(local_llm.answer_open_tool_calls(messages, "Stopped")) == 3  # one answer is still missing
+    no_ids = [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "read_page"}}, {}]}]
+    assert [m["tool_call_id"] for m in local_llm.answer_open_tool_calls(no_ids, "Stopped")[1:]] == ["read_page", "call"]
+    for untouched in ([], [{"role": "user", "content": "x"}], [{"role": "assistant", "content": "DONE"}]):
+        assert local_llm.answer_open_tool_calls(untouched, "Stopped") == untouched
+
+
 # ── Raportul cu sursele noi ──────────────────────────────────────────────────
 
 WEB = {"notes": [{"theme": "Cererea AI", "fact": "Venituri AI 16,7 mld. USD", "source": "S1"},

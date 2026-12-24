@@ -115,6 +115,7 @@
       <label class="settings-key-chk"><input type="checkbox" name="activate" value="1" checked> {{ _("Set as active") }}</label>
       <button class="btn" type="submit">{{ _("Add key") }}</button>
     </form>
+    <p class="muted">{{ _("The key from .env stays there. Keys added here are saved unencrypted in the local database (data/app.db) and in its backup copies (data/backups); on this page they always appear masked.") }}</p>
   </div>
 </section>
 

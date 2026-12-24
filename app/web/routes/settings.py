@@ -28,17 +28,22 @@ def mode_options(settings) -> list[dict]:
     ]
 
 
+def _subreddit_rows(db: Session, settings) -> list[dict]:
+    """The saved subreddits plus the ones of SUBREDDITS (.env) not saved yet, as the next ingestion or save will store
+    them (rs.ensure_subreddits_seeded). Read only: opening the page must not take the database's write lock."""
+    saved = [{"subreddit": s.subreddit, "enabled": s.enabled, "weight": s.weight} for s in rs.list_subreddits(db)]
+    known = {row["subreddit"].lower() for row in saved}
+    defaults = {name.lower(): name for name in reversed(settings.subreddits_list) if name.lower() not in known}
+    return sorted([*saved, *({"subreddit": name, "enabled": True, "weight": 1.0} for name in defaults.values())],
+                  key=lambda row: row["subreddit"])
+
+
 def _current_values(db: Session) -> dict:
     settings = get_settings()
-    rs.ensure_subreddits_seeded(db, settings)
-    db.flush()
     config = rs.load_scoring_config(db, settings)
     gemini = rs.resolve_gemini_config(db, settings)
     return {
-        "subreddits_json": json.dumps(
-            [{"subreddit": s.subreddit, "enabled": s.enabled, "weight": s.weight} for s in rs.list_subreddits(db)],
-            indent=2,
-        ),
+        "subreddits_json": json.dumps(_subreddit_rows(db, settings), indent=2),
         "weights_json": json.dumps(
             {"trend": config.weight_trend, "sentiment": config.weight_sentiment, "fundamental": config.weight_future,
              "momentum": config.weight_momentum},
@@ -58,9 +63,7 @@ def _current_values(db: Session) -> dict:
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_view(request: Request, db: Session = Depends(get_db)):
-    values = _current_values(db)
-    db.commit()
-    return templates.TemplateResponse(request, "settings.html", {**values, "message": None, "error": None})
+    return templates.TemplateResponse(request, "settings.html", {**_current_values(db), "message": None, "error": None})
 
 
 def _apply(
@@ -84,6 +87,10 @@ def _apply(
         raise ValueError(_("The subreddits JSON is not valid")) from exc
     if not isinstance(subreddits, list):
         raise ValueError(_("Subreddits must be a JSON list"))
+    # the defaults shown on the page but not stored yet: one left out of the list is saved as disabled, otherwise the
+    # next ingestion would add it back
+    rs.ensure_subreddits_seeded(db, get_settings())
+    db.flush()
     rs.save_subreddits(db, subreddits)
 
     try:

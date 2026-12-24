@@ -97,6 +97,19 @@ def test_earnings_upsert_no_duplicates(monkeypatch, db_session):
     assert rows[0].eps_estimate == 1.2 and rows[0].eps_reported is None
 
 
+@pytest.mark.parametrize("info, peg", [
+    ({"trailingPegRatio": 1.45}, 1.45),
+    ({"pegRatio": None, "trailingPegRatio": "1.45"}, 1.45),
+    ({"pegRatio": float("nan"), "trailingPegRatio": 1.45}, 1.45),
+    ({"pegRatio": 0.9, "trailingPegRatio": 1.45}, 0.9),
+    ({"pegRatio": 0.0, "trailingPegRatio": 1.45}, 0.0),
+    ({}, None),
+])
+def test_peg_falls_back_to_the_trailing_ratio(info, peg):
+    """D-07: Yahoo often leaves pegRatio out and fills only trailingPegRatio."""
+    assert fp.metrics_from_info(info)["peg"] == peg
+
+
 def test_runtime_settings_roundtrip(db_session):
     settings = Settings(_env_file=None, SUBREDDITS="stocks,wallstreetbets,Stocks")
     config = rs.load_scoring_config(db_session, settings)

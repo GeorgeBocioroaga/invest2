@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # Other host names this app is opened under (comma-separated), besides 127.0.0.1 / localhost / ::1: a POST whose
     # Origin is not one of them is refused (app/web/security.py)
     LOCAL_HOSTS: str = ""
+    # Who may set the client address and scheme through X-Forwarded-For / X-Forwarded-Proto (comma-separated IPs or
+    # networks): a reverse proxy on this PC. Behind a proxy elsewhere (Docker's gateway, another host) add its
+    # address; "*" believes anyone, so only when nothing but the proxy can reach the app
+    TRUSTED_PROXY_HOSTS: str = "127.0.0.1,::1"
     # Disk cache of SEC answers (app/services/sec_cache.py): company list 7 days, filing index 6 h, XBRL facts 24 h,
     # parsed Form 4 forever (filed forms never change)
     SEC_CACHE_DIR: str = "data/cache/sec"
@@ -196,6 +200,10 @@ class Settings(BaseSettings):
     @property
     def extra_local_hosts(self) -> list[str]:
         return [s.strip().lower() for s in self.LOCAL_HOSTS.split(",") if s.strip()]
+
+    @property
+    def trusted_proxy_hosts(self) -> list[str]:
+        return [s.strip() for s in self.TRUSTED_PROXY_HOSTS.split(",") if s.strip()]
 
     @property
     def ticker_exclusions_set(self) -> set[str]:

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 
 import pytest
 from alembic import command
@@ -11,7 +12,9 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 from app.core.config import BASE_DIR, get_settings
+from app.db import session as db_session_mod
 from app.db.base import Base
+from app.services import db_upgrade
 
 NEW_INDEXES = {"ix_social_posts_created", "ix_social_comments_created", "ix_score_snapshots_ts", "ix_daily_prices_date"}
 
@@ -94,3 +97,152 @@ def test_0012_cleans_orphans_on_a_database_built_by_init_db(alembic_db):
     assert raw.execute("SELECT analysis_id FROM analysis_runs").fetchone() == (None,)
     raw.close()
     assert NEW_INDEXES <= _indexes(path)
+
+
+# ── python -m app.cli db-upgrade (WP-07B, defect D-06) ───────────────────────
+
+HEAD = "0012_integrity_indexes_watermark"
+
+
+def _version(path) -> str | None:
+    raw = sqlite3.connect(path)
+    try:
+        return raw.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    finally:
+        raw.close()
+
+
+def _init_db_on(path, monkeypatch) -> None:
+    """The app's own init_db(), pointed at the throwaway file."""
+    engine = db_session_mod.make_engine(f"sqlite:///{path}")
+    monkeypatch.setattr(db_session_mod, "engine", engine)
+    monkeypatch.setattr(db_session_mod, "settings", get_settings())
+    db_session_mod.init_db()
+    engine.dispose()
+
+
+@pytest.fixture()
+def real_state_db(alembic_db, tmp_path, monkeypatch):
+    """The state data/app.db was found in: alembic_version = 0006, the rest of the schema added by init_db()."""
+    path, config = alembic_db
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))  # never data/backups
+    get_settings.cache_clear()
+    command.upgrade(config, "0006_add_company_analyses")
+    _init_db_on(path, monkeypatch)
+    raw = sqlite3.connect(path)
+    raw.execute("INSERT INTO tickers (symbol, first_seen, is_valid) VALUES ('MU', '2026-11-01', 1)")
+    raw.execute("INSERT INTO company_analyses (symbol, created_at, status, payload_json) "
+                "VALUES ('MU', '2026-11-01', 'ok', '{\"symbol\": \"MU\"}')")
+    raw.commit()
+    raw.close()
+    assert _version(path) == "0006_add_company_analyses"
+    return path, tmp_path / "backups"
+
+
+def _run_cli(monkeypatch, *args: str) -> None:
+    from app import cli
+
+    def refuse(*a, **k):
+        raise AssertionError("db-upgrade must back up before anything else touches the database")
+
+    monkeypatch.setattr(cli, "init_db", refuse)
+    monkeypatch.setattr("sys.argv", ["app.cli", *args])
+    cli.main()
+
+
+def test_db_upgrade_backs_up_then_reaches_head(real_state_db, monkeypatch, capsys):
+    path, backups = real_state_db
+    _run_cli(monkeypatch, "db-upgrade")
+    out = capsys.readouterr().out
+    assert "0006_add_company_analyses" in out and HEAD in out
+    assert _version(path) == HEAD and NEW_INDEXES <= _indexes(path) and _has_watermark(path)
+    [copy] = backups.glob("*.db")
+    assert copy.name in out
+    assert _version(copy) == "0006_add_company_analyses"  # taken before the migrations
+    for database in (path, copy):
+        raw = sqlite3.connect(database)
+        assert raw.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert raw.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert raw.execute("SELECT symbol, payload_json FROM company_analyses").fetchall() == [
+            ("MU", '{"symbol": "MU"}')]
+        raw.close()
+
+
+def test_db_upgrade_again_changes_nothing_and_still_backs_up(real_state_db):
+    path, backups = real_state_db
+    first, second = db_upgrade.upgrade_database(), db_upgrade.upgrade_database()
+    assert (first.before, first.after) == ("0006_add_company_analyses", HEAD)
+    assert (second.before, second.after) == (HEAD, HEAD) and second.foreign_key_violations == 0
+    assert first.backup != second.backup and len(list(backups.glob("*.db"))) == 2
+
+
+def test_db_upgrade_ignores_todays_automatic_copy(real_state_db):
+    path, backups = real_state_db
+    backups.mkdir()
+    stale = backups / f"app_auto_{date.today().isoformat()}.db"
+    stale.write_bytes(b"this morning's copy")
+    result = db_upgrade.upgrade_database()
+    assert result.backup != stale and _version(result.backup) == "0006_add_company_analyses"
+    assert stale.read_bytes() == b"this morning's copy"
+
+
+def test_db_upgrade_without_a_backup_when_asked(real_state_db, monkeypatch):
+    path, backups = real_state_db
+    _run_cli(monkeypatch, "db-upgrade", "--no-backup")
+    assert _version(path) == HEAD and not backups.exists()
+
+
+def test_db_upgrade_stops_when_the_backup_fails(real_state_db, monkeypatch):
+    path, _backups = real_state_db
+
+    def full_disk(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(db_upgrade, "backup_database", full_disk)
+    with pytest.raises(OSError):
+        db_upgrade.upgrade_database()
+    assert _version(path) == "0006_add_company_analyses"
+
+
+def test_db_upgrade_on_a_database_made_only_by_init_db(alembic_db, tmp_path, monkeypatch):
+    """A fresh installation: the app created every table at its first start and never wrote alembic_version."""
+    path, _config = alembic_db
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))
+    get_settings.cache_clear()
+    _init_db_on(path, monkeypatch)
+    result = db_upgrade.upgrade_database()
+    assert (result.before, result.after) == (None, HEAD) and _version(path) == HEAD
+
+
+def test_db_upgrade_creates_a_missing_database(alembic_db, tmp_path, monkeypatch):
+    path, _config = alembic_db
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))
+    get_settings.cache_clear()
+    result = db_upgrade.upgrade_database()
+    assert (result.before, result.after, result.backup) == (None, HEAD, None) and path.exists()
+
+
+def test_db_upgrade_refuses_an_old_database_without_a_version(alembic_db, tmp_path, monkeypatch):
+    path, _config = alembic_db
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "backups"))
+    get_settings.cache_clear()
+    raw = sqlite3.connect(path)
+    raw.execute("CREATE TABLE social_posts (source_id TEXT PRIMARY KEY)")
+    raw.commit()
+    with pytest.raises(db_upgrade.UpgradeError, match="start the app once"):
+        db_upgrade.upgrade_database()
+    assert raw.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("social_posts",)]
+    raw.close()
+
+
+def test_db_upgrade_refuses_a_relative_url_from_another_folder(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir()
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///./data/app.db")
+    monkeypatch.chdir(tmp_path)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(db_upgrade.UpgradeError, match="run the command from"):
+            db_upgrade.upgrade_database()
+    finally:
+        get_settings.cache_clear()
+    assert list((tmp_path / "data").iterdir()) == []

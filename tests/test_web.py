@@ -1,15 +1,28 @@
 """Smoke test pentru toate paginile, pe o bază SQLite în memorie, fără rețea."""
 
+import html as html_lib
 import json
+import re
 from datetime import date, datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import FundamentalsSnapshot, ScoreSnapshot, SocialPost, Ticker, TickerDailyAgg, TickerMention
+from app.core.config import Settings
+from app.db.models import (
+    FundamentalsSnapshot,
+    ScoreSnapshot,
+    SocialPost,
+    SubredditConfig,
+    Ticker,
+    TickerDailyAgg,
+    TickerMention,
+)
 from app.db.session import get_db
 from app.main import app
+from app.services import runtime_settings as rs
 
 
 @pytest.fixture()
@@ -74,10 +87,80 @@ def test_settings_save_and_validation(client):
     }
     ok = client.post("/settings", data=form)
     assert ok.status_code == 200 and "Settings saved" in ok.text
-    ok_ro = client.post("/settings", data=form, cookies={"lang": "ro"})
+    client.cookies.set("lang", "ro")
+    ok_ro = client.post("/settings", data=form)
+    client.cookies.delete("lang")
     assert ok_ro.status_code == 200 and "Setări salvate" in ok_ro.text
     bad = client.post("/settings", data={**form, "weights_json": "{broken"})
     assert bad.status_code == 400
+
+
+@pytest.fixture()
+def default_subreddits(monkeypatch):
+    """A fresh installation: nothing in subreddit_configs, three subreddits in .env."""
+    settings = Settings(_env_file=None, SUBREDDITS="wallstreetbets,stocks,Investing")
+    monkeypatch.setattr("app.web.routes.settings.get_settings", lambda: settings)
+    return settings
+
+
+def _shown_subreddits(page: str) -> list[dict]:
+    textarea = re.search(r'<textarea name="subreddits_json"[^>]*>(.*?)</textarea>', page, re.DOTALL).group(1)
+    return json.loads(html_lib.unescape(textarea))
+
+
+def test_get_settings_shows_the_default_subreddits_without_writing(client, db_session, default_subreddits):
+    """D-05: opening the page takes no write lock: no INSERT / UPDATE / DELETE and no commit."""
+    statements, commits = [], []
+    engine = db_session.get_bind()
+
+    def on_execute(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    def on_commit(session):
+        commits.append(1)
+
+    event.listen(engine, "before_cursor_execute", on_execute)
+    event.listen(db_session, "before_commit", on_commit)
+    try:
+        page = client.get("/settings")
+    finally:
+        event.remove(engine, "before_cursor_execute", on_execute)
+        event.remove(db_session, "before_commit", on_commit)
+    assert page.status_code == 200
+    assert _shown_subreddits(page.text) == [{"subreddit": name, "enabled": True, "weight": 1.0}
+                                            for name in ("Investing", "stocks", "wallstreetbets")]
+    assert statements and all(s.lstrip().upper().startswith("SELECT") for s in statements), statements
+    assert commits == [] and not db_session.new and not db_session.dirty
+    assert db_session.scalar(select(func.count()).select_from(SubredditConfig)) == 0
+
+
+def test_get_settings_keeps_the_saved_subreddits(client, db_session, default_subreddits):
+    db_session.add_all([SubredditConfig(subreddit="Stocks", enabled=False, weight=0.5),
+                        SubredditConfig(subreddit="Options"), SubredditConfig(subreddit="options", enabled=False)])
+    db_session.commit()
+    shown = {row["subreddit"]: row for row in _shown_subreddits(client.get("/settings").text)}
+    # "stocks" from .env is the saved "Stocks"; old rows that differ only in case are all shown
+    assert set(shown) == {"Stocks", "wallstreetbets", "Investing", "Options", "options"}
+    assert shown["Stocks"] == {"subreddit": "Stocks", "enabled": False, "weight": 0.5}
+
+
+def test_a_default_subreddit_removed_on_the_first_save_stays_off(client, db_session, default_subreddits):
+    """The page no longer stores the defaults when it opens, so the save must: otherwise the next ingestion would add
+    the removed one back, enabled."""
+    kept = [row for row in _shown_subreddits(client.get("/settings").text) if row["subreddit"] != "wallstreetbets"]
+    saved = client.post("/settings", data={
+        "subreddits_json": json.dumps(kept), "weights_json": json.dumps({"fundamental": 1}),
+        "min_market_cap": "1000000000", "ingest_sorts": "hot"})
+    assert saved.status_code == 200
+    assert db_session.get(SubredditConfig, "wallstreetbets").enabled is False
+    assert rs.get_active_subreddits(db_session, default_subreddits) == ["Investing", "stocks"]
+
+
+@pytest.mark.parametrize("lang, text", [("en", "saved unencrypted in the local database"),
+                                        ("ro", "se salvează necriptate în baza de date locală")])
+def test_settings_says_where_the_added_keys_are_stored(client, lang, text):
+    client.cookies.set("lang", lang)
+    assert text in client.get("/settings").text
 
 
 def test_watchlist_toggle(client):

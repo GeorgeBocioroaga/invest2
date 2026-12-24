@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
-app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.trusted_proxy_hosts)
 # limba fiecărei cereri (cookie „lang", implicit DEFAULT_LANGUAGE = engleza)
 app.add_middleware(LanguageMiddleware, default=settings.DEFAULT_LANGUAGE)
 # a POST from another site open in the same browser is refused (no login: this is the app's CSRF protection)

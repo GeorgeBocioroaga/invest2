@@ -161,7 +161,10 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0012); la pornire, `init_db` creează
 tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`) și *(v5)* indexurile lipsă (`add_missing_indexes`), deci o bază veche merge și fără
 `alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0012 sunt
-idempotente, deci `alembic upgrade head` merge pe ea (verificat pe o copie).
+idempotente, deci `alembic upgrade head` merge pe ea (verificat pe o copie). Comanda sigură este `python -m app.cli db-upgrade`
+(`services/db_upgrade.py`, WP-07B): face întâi o copie nouă în `data/backups/app_before_upgrade_<data>_<ora>.db` (în afara rotației
+zilnice), apoi migrările până la ultima, și afișează versiunea dinainte și de după. Dacă nu se poate face copia, nu migrează nimic.
+Oprește aplicația înainte.
 
 | Tabel | Subsistem | Rânduri (27.11) | Rol |
 |---|---|---|---|
@@ -214,9 +217,17 @@ local), `sec_filing` ([S2]), `earnings_release.form` (8-K / 6-K); `indicators.cu
 Configurarea are două niveluri:
 1. `.env`, citit de `core/config.Settings` (pydantic);
 2. pentru valorile editabile din `/settings`: `services/runtime_settings`, care citește întâi din `settings_kv`, apoi din `.env`.
-   Valorile editabile sunt ponderile, pragurile, sortările Reddit și subreddit-urile.
+   Valorile editabile sunt ponderile, pragurile, sortările și sursa Reddit, subreddit-urile, modelele și cheia Gemini activă.
 
-Cheile secrete (`GEMINI_API_KEY`, credențialele Reddit) stau doar în `.env`.
+Cheile secrete:
+- cheia Gemini principală (`GEMINI_API_KEY`) și credențialele Reddit stau în `.env`;
+- profilurile suplimentare de chei Gemini, adăugate opțional din `/settings`, se salvează **necriptate** în `settings_kv`
+  (`ai.gemini_keys`), deci sunt și în `data/app.db`, și în copiile din `data/backups/`. Pagina o spune lângă formular. Cine
+  primește o copie a bazei primește și cheile;
+- în interfață, orice cheie apare doar mascată; opțiunile unei generări rețin id-ul profilului, nu cheia.
+
+`GET /settings` doar citește: subreddit-urile din `SUBREDDITS` care nu sunt încă în bază se adaugă la afișare, în memorie,
+și se scriu la prima salvare sau la prima ingestie.
 
 ### 6.2 Cache-uri
 
@@ -346,12 +357,12 @@ Rulare: `python -m pytest -q`.
 |---|---|---|
 | Acces | Fără autentificare (un singur utilizator local) | Autentificare și HTTPS |
 | Formulare POST | *(v5)* `web/security.py`: un POST/PUT/PATCH/DELETE cu `Origin` străin (alt site, `null`, un nume DNS care trimite la 127.0.0.1) sau `Sec-Fetch-Site: cross-site` primește 403; cererile fără `Origin` (curl, CLI) trec | Token CSRF și autentificare |
-| Proxy | `ProxyHeadersMiddleware(trusted_hosts="*")`, pus pentru Docker | Doar IP-ul proxy-ului |
-| Docker | *(v5)* `docker-compose.yml` publică doar `127.0.0.1:8000:8000` | — |
+| Proxy | `X-Forwarded-For` / `X-Forwarded-Proto` sunt crezute doar de la `TRUSTED_PROXY_HOSTS` (implicit `127.0.0.1,::1`). Separat, `uvicorn` pornit din linia de comandă are propriul filtru, tot cu `127.0.0.1` implicit (`FORWARDED_ALLOW_IPS`, `--no-proxy-headers`) | Adresa proxy-ului în `TRUSTED_PROXY_HOSTS`; `*` doar dacă nimeni altcineva nu ajunge la aplicație |
+| Docker | *(v5)* `docker-compose.yml` publică doar `127.0.0.1:8000:8000` și are un singur serviciu, `web` (fără PostgreSQL, D5). `.dockerignore` ține în afara imaginii `.env`, `data/`, `.git` și fișierele mari străine | — |
 | Redirect după schimbarea limbii | `/lang?next=` acceptă doar căi interne | — |
 | Citirea paginilor web | *(v5)* Redirecturile se urmează pas cu pas (cel mult 5) și fiecare adresă se verifică înainte de cerere; adresele IPv6 care conțin un IPv4 (`::ffff:127.0.0.1`, 6to4, Teredo) sunt judecate după IPv4. Rămâne: numele se rezolvă o dată la verificare și încă o dată la conectare (DNS rebinding) | Conectarea la adresa IP verificată |
 | Scripturi și fonturi | *(v5)* servite din `static/vendor` (htmx 1.9.12, Alpine 3.14.9, Geist), fără CDN; datele de la server intră în pagină escapate (`shell.js`, rezumatul Reddit) | — |
-| Secrete | Doar în `.env`; nu apar în loguri și nici în pagini | — |
+| Secrete | În `.env`; cheile Gemini adăugate din `/settings`, necriptate în `data/app.db` și în copiile ei (§6.1). Nu apar în loguri, iar în pagini doar mascate | Chei doar în `.env` sau într-un depozit de secrete |
 
 ## 8. Decizii de arhitectură
 

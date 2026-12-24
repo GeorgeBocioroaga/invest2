@@ -46,6 +46,7 @@ CONTEXT_TOKEN_LIMIT = 20000  # above this no more tools are offered (the model i
 # share of the research budget kept for writing the notes, bounded in seconds
 NOTES_RESERVE_SHARE, NOTES_RESERVE_MIN, NOTES_RESERVE_MAX = 0.25, 180.0, 600.0
 OTHER_THEME = "Other"
+TOOL_NOT_RUN = "Stopped: time budget reached before running this tool."
 
 # tool names (English); older analyses logged the Romanian names, kept as aliases
 SEARCH_WEB, SEARCH_NEWS, READ_PAGE = "search_web", "search_news", "read_page"
@@ -360,20 +361,21 @@ def run_web_research(*, symbol: str, name: str, playbook: Playbook, release: dic
         compact_old_pages(messages, pages, len(messages))  # the pages of earlier turns are already used
         messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": tool_calls})
         for call in tool_calls:
+            if search_deadline is not None and time.monotonic() >= search_deadline:
+                break  # the next turn stops too; the tools not run get their answer before the notes
             calls += 1
             name_ = (call.get("function") or {}).get("name") or ""
             output = (tools.run(name_, _arguments(call)) if calls <= max_calls
                       else "The call limit has been reached; stop searching.")
             if _TOOL_ALIASES.get(name_, name_) == READ_PAGE and output.startswith("[") and len(output) > COMPACT_CHARS:
                 pages.append(len(messages))
-            messages.append({"role": "tool", "tool_call_id": call.get("id") or name_, "content": output})
+            messages.append({"role": "tool", "tool_call_id": local_llm.tool_call_id(call), "content": output})
 
     # 3. The research notes, with the source restricted to the list of real ids
     notes: list[dict[str, str]] = []
     gaps: list[str] = []
     if book.ids():
-        if messages[-1].get("tool_calls"):  # cut off mid-turn: the protocol needs an answer to every tool call
-            messages.append({"role": "assistant", "content": "DONE"})
+        messages = local_llm.answer_open_tool_calls(messages, TOOL_NOT_RUN)  # when cut off mid-turn
         messages.append({"role": "user", "content": NOTES_PROMPT.format(language=language_name(lang))})
         try:
             result = local_llm.chat(base_url, model, messages, schema=notes_schema(playbook.themes, book.ids()),

@@ -105,6 +105,7 @@
   "Load models available for this key": "Încarcă modelele disponibile pentru această cheie",
   "Saved Gemini API keys": "Chei API Gemini salvate",
   "Keys are stored locally in SQLite and never shown in full. Add multiple keys (e.g. free tier vs. paid) and switch between them here or on /analiza.": "Cheile sunt salvate local în SQLite și nu sunt afișate niciodată integral. Poți adăuga mai multe chei (ex. gratuit vs. plătit) și să comuți între ele de aici sau din /analiza.",
+  "The key from .env stays there. Keys added here are saved unencrypted in the local database (data/app.db) and in its backup copies (data/backups); on this page they always appear masked.": "Cheia din .env rămâne acolo. Cheile adăugate aici se salvează necriptate în baza de date locală (data/app.db) și în copiile ei de rezervă (data/backups); în această pagină apar mereu mascate.",
   "active": "activă",
   "Remove": "Șterge",
   "Key label, e.g. Paid Pro": "Etichetă cheie, ex. Cont Pro",

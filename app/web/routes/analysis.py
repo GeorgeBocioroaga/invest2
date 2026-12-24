@@ -17,6 +17,7 @@ from app.services import runtime_settings as rs
 from app.services.analysis import diff as report_diff
 from app.services.analysis import runs
 from app.services.analysis.builder import (
+    AnalysisBusyError,
     ReportOptions,
     is_fresh,
     latest_analysis,
@@ -232,15 +233,22 @@ def analysis_run_cancel(symbol: str, run_id: int | None = Query(None, alias="id"
     return JSONResponse(runs.run_view(db, db.get(AnalysisRun, run.id)))
 
 
+def _busy_response() -> JSONResponse:
+    return JSONResponse({"status": "busy", "error": _("An analysis for this symbol is already running.")},
+                        status_code=409)
+
+
 @router.post("/api/analiza/{symbol}/run/resume")
 def analysis_run_resume(symbol: str, run_id: int | None = Query(None, alias="id"), db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
     if runs.active_run(db, symbol) is not None:
-        return JSONResponse({"status": "busy", "error": _("An analysis for this symbol is already running.")},
-                            status_code=409)
+        return _busy_response()
     run = _run_for(db, symbol, run_id)
     if run is None or run.status not in runs.RESUMABLE:
         return JSONResponse({"status": "none", "error": _("There is no interrupted generation to resume.")},
                             status_code=404)
-    run = runs.resume_run(db, run)
+    try:
+        run = runs.resume_run(db, run)
+    except AnalysisBusyError:  # another request started one since the look above
+        return _busy_response()
     return JSONResponse(runs.run_view(db, run), status_code=200 if run.status in runs.FINAL else 202)

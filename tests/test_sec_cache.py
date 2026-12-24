@@ -161,6 +161,103 @@ def test_a_corrupt_cache_file_is_downloaded_again(cache):
     assert json.loads(path.read_text(encoding="utf-8")) == SUBMISSIONS
 
 
+# ── Safe writes on Windows (WP-07B, defect D-04) ─────────────────────────────
+
+def _temporary_files(cache) -> list[str]:
+    return [p.name for p in cache.root.rglob(".tmp-*")]
+
+
+def test_a_value_that_cannot_be_serialised_leaves_no_temporary_file(cache):
+    cache.write("submissions", "K", {"ok": 1})
+    circular: dict = {}
+    circular["self"] = circular
+    with pytest.raises(ValueError):
+        cache.write("submissions", "K", circular)
+    assert _temporary_files(cache) == []
+    assert cache.read("submissions", "K") == {"ok": 1}  # the previous copy is untouched
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "in use"), OSError(28, "No space left on device")])
+def test_a_failed_replace_leaves_no_temporary_file(cache, monkeypatch, error):
+    def replace(src, dst):
+        raise error
+
+    monkeypatch.setattr(sec_cache.os, "replace", replace)
+    monkeypatch.setattr(sec_cache.time, "sleep", lambda s: None)
+    cache.write("submissions", "K", {"ok": 1})  # logged, not raised: the analysis goes on
+    assert _temporary_files(cache) == [] and cache.read("submissions", "K") is None
+
+
+def test_a_replace_refused_for_a_moment_is_retried(cache, monkeypatch):
+    """Windows refuses to replace a file another process (the CLI, an antivirus) holds open for a moment."""
+    real_replace, attempts = os.replace, []
+
+    def replace(src, dst):
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise PermissionError(13, "in use")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(sec_cache.os, "replace", replace)
+    monkeypatch.setattr(sec_cache.time, "sleep", lambda s: None)
+    cache.write("submissions", "K", {"ok": 1})
+    assert len(attempts) == 3 and cache.read("submissions", "K") == {"ok": 1} and _temporary_files(cache) == []
+
+
+def test_concurrent_reads_and_writes_of_one_key(cache, caplog):
+    """Threads on the same key: no PermissionError (it would be logged as a failed write / unreadable file), no lost
+    write, no half-read JSON."""
+    caplog.set_level("INFO", logger=sec_cache.logger.name)
+    filler = list(range(2000))
+    cache.write("submissions", "K", {"n": 0, "filler": filler})
+    problems: list = []
+    barrier = threading.Barrier(8)
+
+    def work(index):
+        try:
+            barrier.wait()
+            for n in range(60):
+                if index % 2:
+                    cache.write("submissions", "K", {"n": n, "filler": filler})
+                else:
+                    value = cache.read("submissions", "K")
+                    if value is None or value["filler"] != filler:
+                        problems.append(value)
+        except Exception as exc:
+            problems.append(exc)
+
+    threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert not any(t.is_alive() for t in threads), "deadlock"
+    assert problems == [] and [r.message for r in caplog.records] == [] and _temporary_files(cache) == []
+
+
+def test_a_stored_value_is_read_while_another_thread_downloads_the_key(cache):
+    """The file lock is held only for the file: a reader never waits for someone else's download."""
+    cache.write("submissions", "K", {"n": 1})
+    downloading, release = threading.Event(), threading.Event()
+
+    def fetch():
+        downloading.set()
+        release.wait(10)
+        return {"n": 2}
+
+    refresher = threading.Thread(target=lambda: cache.get_or_fetch("submissions", "K", fetch, max_age=-1), daemon=True)
+    refresher.start()
+    assert downloading.wait(10)
+    seen: list = []
+    reader = threading.Thread(target=lambda: seen.append(cache.read("submissions", "K")), daemon=True)
+    reader.start()
+    reader.join(5)
+    assert seen == [{"n": 1}]
+    release.set()
+    refresher.join(10)
+    assert cache.read("submissions", "K") == {"n": 2}
+
+
 # ── Form 4: parsed once, then from disk (filed forms never change) ───────────
 
 FORM4 = """<?xml version="1.0"?>

@@ -10,8 +10,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from app.core.config import Settings
 from app.main import app
 from app.services import web_search
 from app.services.web_search import PageError
@@ -20,8 +23,9 @@ PUBLIC_IP = "93.184.216.34"
 ARTICLE = ("<html><head><title>Results</title></head><body><article>" + "".join(
     f"<p>Revenue rose {n}% to ${n + 1}.{n} billion in quarter {n}, the company said in its statement number {n}.</p>"
     for n in range(1, 13)) + "</article></body></html>")
-TEMPLATES = Path(__file__).resolve().parents[1] / "app" / "web" / "templates"
-STATIC = Path(__file__).resolve().parents[1] / "app" / "web" / "static"
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "app" / "web" / "templates"
+STATIC = ROOT / "app" / "web" / "static"
 
 
 @pytest.fixture()
@@ -122,6 +126,43 @@ def test_get_requests_are_not_checked(client):
     assert client.get("/disclaimer", headers={"Origin": "https://evil.example"}).status_code == 200
 
 
+# ── Proxy headers (WP-07B, defect D-05) ──────────────────────────────────────
+
+def _client_seen_through(trusted_hosts, peer: str) -> dict:
+    """The client address and scheme an app sees when `peer` sends X-Forwarded-* headers."""
+    async def echo(scope, receive, send):
+        await JSONResponse({"client": scope["client"][0], "scheme": scope["scheme"]})(scope, receive, send)
+
+    browser = TestClient(ProxyHeadersMiddleware(echo, trusted_hosts=trusted_hosts), client=(peer, 50000))
+    return browser.get("/", headers={"X-Forwarded-For": "198.51.100.7", "X-Forwarded-Proto": "https"}).json()
+
+
+def test_forwarded_headers_are_believed_only_from_this_pc_by_default():
+    trusted = Settings(_env_file=None).trusted_proxy_hosts
+    assert trusted == ["127.0.0.1", "::1"]
+    assert _client_seen_through(trusted, "203.0.113.9") == {"client": "203.0.113.9", "scheme": "http"}
+    for proxy in ("127.0.0.1", "::1"):
+        assert _client_seen_through(trusted, proxy) == {"client": "198.51.100.7", "scheme": "https"}
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("10.0.0.2, 172.17.0.0/16 ,", ["10.0.0.2", "172.17.0.0/16"]), ("", []), ("*", ["*"])])
+def test_trusted_proxy_hosts_setting(value, expected):
+    assert Settings(_env_file=None, TRUSTED_PROXY_HOSTS=value).trusted_proxy_hosts == expected
+
+
+def test_every_peer_is_trusted_only_when_asked_for():
+    assert _client_seen_through(["*"], "203.0.113.9")["client"] == "198.51.100.7"
+    assert _client_seen_through([], "127.0.0.1")["client"] == "127.0.0.1"
+
+
+def test_the_app_uses_the_trusted_proxy_setting():
+    from app.main import settings as app_settings
+
+    [proxy] = [m for m in app.user_middleware if m.cls is ProxyHeadersMiddleware]
+    assert proxy.kwargs == {"trusted_hosts": app_settings.trusted_proxy_hosts}
+
+
 # ── No CDN, escaped sidebar data ─────────────────────────────────────────────
 
 def test_pages_load_no_script_style_or_font_from_a_cdn():
@@ -149,6 +190,48 @@ def test_shell_script_escapes_server_data():
 def test_docker_publishes_on_localhost_only():
     compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
     assert '"127.0.0.1:8000:8000"' in compose and '"8000:8000"' not in compose
+
+
+def test_compose_runs_only_the_web_service():
+    """D5: PostgreSQL is out."""
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert re.findall(r"^  (\w+):", compose.split("services:")[1], re.MULTILINE) == ["web"]
+    assert "postgres" not in compose.lower() and "pgdata" not in compose
+
+
+def _docker_ignores(path: str) -> bool:
+    """Docker's rules, enough for this file: patterns start at the root, `**` spans folders, a matched folder takes
+    its contents along, the last matching line wins, `!` brings a path back."""
+    ignored = False
+    for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
+        pattern = line.strip()
+        if not pattern or pattern.startswith("#"):
+            continue
+        keep, pattern = pattern.startswith("!"), pattern.lstrip("!").strip("/")
+        regex = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*", "[^/]*")
+        if re.fullmatch(f"{regex}(?:/.*)?", path):
+            ignored = not keep
+    return ignored
+
+
+@pytest.mark.parametrize("path", [
+    ".env", ".env.local", "app/.env", ".git/config", "data/app.db", "data/app.db-wal", "data/backups/app_auto.db",
+    "copy.db", "x/copy.db-shm", "x/copy.sqlite3", "server.log", "app/core/__pycache__/config.cpython-313.pyc",
+    ".venv/Lib/x.py", "venv/x.py", ".pytest_cache/v", ".mypy_cache/x", ".ruff_cache/x",
+    "PIMS_TR_PESTICIDE_RESIDUES_MRL_LANGUAGE.json", "79000787036.pdf", "invest2_imbunatatiri.zip",
+    "Screenshot 2026-06-01 222018.png", "design-demos/a/b/shot.png",
+])
+def test_the_docker_image_leaves_out_secrets_and_local_data(path):
+    assert _docker_ignores(path)
+
+
+@pytest.mark.parametrize("path", [
+    ".env.example", "requirements.txt", "alembic.ini", "alembic/versions/0001_create_tables.py", "app/main.py",
+    "app/db/session.py", "app/locales/ro/pages.json", "app/web/static/vendor/htmx-1.9.12.min.js",
+    "eval/ticker_precision.jsonl",
+])
+def test_the_docker_image_keeps_what_the_app_needs(path):
+    assert not _docker_ignores(path)
 
 
 def test_ticker_page_escapes_the_reddit_summary_before_formatting_it():

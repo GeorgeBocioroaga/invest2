@@ -1,0 +1,32 @@
+# What `COPY . /app` must not put in the image. Patterns start at the repository root; `**/` = in any folder.
+
+# Secrets (docker-compose passes .env at run time)
+**/.env
+**/.env.*
+!.env.example
+
+# The database, its copies and caches, logs (docker-compose mounts ./data)
+data/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.sqlite3
+**/*.log
+
+# Git, virtual environments, Python and tool caches
+.git
+.venv
+venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Large files that are not part of the project
+PIMS_TR_PESTICIDE_RESIDUES_MRL_LANGUAGE.json
+**/*.pdf
+**/*.zip
+Screenshot*.png
+design-demos/**/*.png

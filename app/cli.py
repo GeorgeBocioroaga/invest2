@@ -14,6 +14,7 @@ Exemple:
     python -m app.cli compact          # retention: old hourly scores to one a day, old analysis stage outputs
     python -m app.cli reprocess        # reads the last 7 days of posts again (after changing the ticker rules)
     python -m app.cli backup           # retention, then the daily copy of data/app.db (VACUUM INTO)
+    python -m app.cli db-upgrade       # a new copy of the database, then the Alembic migrations up to the latest
 """
 
 from __future__ import annotations
@@ -109,6 +110,19 @@ def print_quality(symbols: list[str], strict: bool = False) -> int:
     return 0
 
 
+def run_db_upgrade(backup: bool) -> None:
+    """D-06: the copy, then `alembic upgrade head`, with the schema version before and after."""
+    from app.services import db_upgrade
+
+    try:
+        result = db_upgrade.upgrade_database(backup=backup)
+    except db_upgrade.UpgradeError as exc:
+        raise SystemExit(f"db-upgrade: {exc}") from exc
+    print(f"backup:  {result.backup or 'none'}")
+    print(f"version: {result.before or 'none'} -> {result.after}")
+    print(f"foreign key violations: {result.foreign_key_violations}")
+
+
 def run_reddit_history(args) -> None:
     """ING-06: the Arctic Shift import (resumable), the daily prices, then the historical backtest (cached)."""
     from datetime import date, timedelta
@@ -168,6 +182,9 @@ def main() -> None:
     sub.add_parser("ticker-precision", help="Precizia extragerii tickerelor pe mențiunile etichetate (TKR-03)")
     sub.add_parser("sentiment-eval", help="Metodele de sentiment pe mențiunile etichetate manual (SEN-03)")
     sub.add_parser("price-factors", help="Backtestul factorilor de preț (momentum, maxim 52 săpt.) pe prețurile zilnice")
+    upgrade = sub.add_parser("db-upgrade", help="Backs the database up, then brings its schema to the latest Alembic "
+                                                "migration (stop the app first)")
+    upgrade.add_argument("--no-backup", action="store_true", help="Skip the copy (only if you have just made one)")
     hist = sub.add_parser("reddit-history", help="Import istoric din arhiva Arctic Shift (titluri de postări), apoi "
                                                  "prețurile zilnice și backtestul istoric")
     hist.add_argument("--since", default=None, help="Prima zi (implicit: acum 2 ani)")
@@ -186,6 +203,9 @@ def main() -> None:
     if args.command == "price-factors":
         init_db()
         print_price_factors()
+        return
+    if args.command == "db-upgrade":  # before init_db(): the copy must hold the database as it was
+        run_db_upgrade(backup=not args.no_backup)
         return
     if args.command == "show-config":
         data = get_settings().model_dump()

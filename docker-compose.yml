@@ -1,4 +1,3 @@
-version: "3.9"
 services:
   web:
     build: .
@@ -9,18 +8,3 @@ services:
       - "127.0.0.1:8000:8000"  # this PC only: the app has no login
     volumes:
       - ./data:/app/data
-
-  db:
-    image: postgres:16
-    profiles: ["postgres"]
-    environment:
-      POSTGRES_USER: invest2
-      POSTGRES_PASSWORD: invest2
-      POSTGRES_DB: invest2
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-
-volumes:
-  pgdata:

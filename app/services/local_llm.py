@@ -14,6 +14,7 @@ import logging
 import re
 import threading
 import time
+from collections import Counter
 from typing import Any, Callable
 
 import httpx
@@ -120,6 +121,27 @@ def chat(base_url: str, model: str, messages: list[dict[str, Any]], *, tools: li
     choice = (payload.get("choices") or [{}])[0]
     return {"message": choice.get("message") or {}, "finish_reason": choice.get("finish_reason"),
             "usage": payload.get("usage") or {}}
+
+
+def tool_call_id(call: dict[str, Any]) -> str:
+    """The id a tool answer refers to; some local models leave it out."""
+    return call.get("id") or (call.get("function") or {}).get("name") or "call"
+
+
+def answer_open_tool_calls(messages: list[dict[str, Any]], content: str) -> list[dict[str, Any]]:
+    """The conversation with `content` as the answer to each tool call of the last assistant message that has none.
+    Strict chat templates (Qwen, llama.cpp, OpenAI) refuse, with HTTP 400, tool calls left without an answer."""
+    last = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "assistant"), None)
+    if last is None:
+        return messages
+    answered = Counter(m.get("tool_call_id") for m in messages[last + 1:] if m.get("role") == "tool")
+    missing = []
+    for call_id in map(tool_call_id, messages[last].get("tool_calls") or []):
+        if answered[call_id] > 0:
+            answered[call_id] -= 1
+        else:
+            missing.append({"role": "tool", "tool_call_id": call_id, "content": content})
+    return [*messages, *missing]
 
 
 class _StreamUnsupported(LocalLLMError):

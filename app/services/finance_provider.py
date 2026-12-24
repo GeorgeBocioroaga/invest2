@@ -181,6 +181,8 @@ def fetch_price_histories(symbols: list[str], period: str = "1mo") -> dict[str, 
 
 def metrics_from_info(info: dict[str, Any]) -> dict[str, Any]:
     metrics: dict[str, Any] = {key: _to_float(info.get(src)) for key, src in _INFO_FIELDS.items()}
+    if metrics["peg"] is None:  # often missing from Yahoo's answer, while the trailing one is filled in
+        metrics["peg"] = _to_float(info.get("trailingPegRatio"))
     metrics["current_price"] = _to_float(info.get("regularMarketPrice") or info.get("currentPrice"))
     analyst_count = info.get("numberOfAnalystOpinions")
     metrics["analyst_count"] = int(analyst_count) if isinstance(analyst_count, (int, float)) else None

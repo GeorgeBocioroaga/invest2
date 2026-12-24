@@ -8,6 +8,8 @@
   resumed run reuses instead of redoing.
 - Startup: running → interrupted (it can be resumed), queued → back in the queue. Shutdown: the running step is
   cancelled and the run marked interrupted; the worker thread is a daemon, so it never delays the exit.
+- Threads: the queue's dictionaries are shared by the worker and the HTTP threads, so each access holds `_guard`, for
+  that access only: never around database work or a RunContext call.
 No broker (Redis/Celery): one user, one process; the state lives in SQLite.
 """
 
@@ -66,7 +68,7 @@ class RunQueue:
         self._settings_factory = settings_factory
         self._queue: queue.Queue[int | None] = queue.Queue()
         self._thread: threading.Thread | None = None
-        self._guard = threading.Lock()
+        self._guard = threading.Lock()  # protects the three dictionaries below and _thread; not re-entrant
         self._binds: dict[int, Any] = {}
         self._cancel: dict[int, threading.Event] = {}
         self._contexts: dict[int, RunContext] = {}
@@ -74,8 +76,9 @@ class RunQueue:
 
     # ── Public ──────────────────────────────────────────────────────────────
     def submit(self, run_id: int, bind=None) -> None:
+        bind = bind or _default_bind()
         with self._guard:
-            self._binds[run_id] = bind or _default_bind()
+            self._binds[run_id] = bind
             self._cancel[run_id] = threading.Event()
         if self.inline:
             self._execute(run_id)
@@ -84,16 +87,22 @@ class RunQueue:
         self._queue.put(run_id)
 
     def live(self, run_id: int) -> dict[str, Any] | None:
-        context = self._contexts.get(run_id)
+        with self._guard:
+            context = self._contexts.get(run_id)
         return context.snapshot() if context is not None else None
 
     def is_executing(self, run_id: int) -> bool:
-        return run_id in self._contexts
+        with self._guard:
+            return run_id in self._contexts
+
+    def _bind_for(self, run_id: int) -> Any:
+        with self._guard:
+            bind = self._binds.get(run_id)
+        return bind or _default_bind()
 
     def cancel(self, run_id: int, bind=None) -> str | None:
         """Cancels a queued run at once; a running one stops at its next checkpoint (status cancelling)."""
-        bind = bind or self._binds.get(run_id) or _default_bind()
-        with _session_for(bind) as db:
+        with _session_for(bind or self._bind_for(run_id)) as db:
             done = db.execute(update(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.status == "queued")
                               .values(status="cancelled", finished_at=_now())).rowcount
             if not done:
@@ -106,7 +115,8 @@ class RunQueue:
                            .values(**values))
             db.commit()
             status = db.scalar(select(AnalysisRun.status).where(AnalysisRun.id == run_id))
-        event = self._cancel.get(run_id)
+        with self._guard:
+            event = self._cancel.get(run_id)
         if event is not None:
             event.set()
         return status
@@ -128,11 +138,13 @@ class RunQueue:
 
     def shutdown(self) -> None:
         """App exit: stop the running step and mark it interrupted; queued runs stay queued for next time."""
-        for run_id, context in list(self._contexts.items()):
+        with self._guard:
+            executing = list(self._contexts.items())
+        for run_id, context in executing:
             context.shutdown = True
             context.cancel_event.set()
             try:
-                with _session_for(self._binds.get(run_id) or _default_bind()) as db:
+                with _session_for(self._bind_for(run_id)) as db:
                     db.execute(update(AnalysisRun).where(AnalysisRun.id == run_id,
                                                          AnalysisRun.status.in_(("running", "cancelling")))
                                .values(status="interrupted", finished_at=_now(), error=INTERRUPTED_MESSAGE))
@@ -159,7 +171,9 @@ class RunQueue:
                 logger.exception("analysis_run_crashed", extra={"run": run_id})
 
     def _execute(self, run_id: int) -> None:
-        bind = self._binds.get(run_id) or _default_bind()
+        bind = self._bind_for(run_id)
+        with self._guard:  # taken before the run is claimed: a cancel that comes in between is not missed
+            event = self._cancel.setdefault(run_id, threading.Event())
 
         def factory() -> Session:
             return _session_for(bind)
@@ -169,8 +183,9 @@ class RunQueue:
             claimed = db.execute(update(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.status == "queued")
                                  .values(status="running", started_at=_now(), finished_at=None, error=None)).rowcount
             db.commit()
-            if not claimed:
-                return  # cancelled while waiting, or taken already
+            if not claimed:  # cancelled while waiting, or taken already
+                self._drop_event(run_id, event)
+                return
             run = db.get(AnalysisRun, run_id)
             symbol = run.symbol
             options = _options(run.options_json)
@@ -180,9 +195,9 @@ class RunQueue:
 
             cfg = rs.resolve_gemini_config(db, settings, key_id=options.gemini_key, model=options.gemini_model)
             settings = rs.apply_gemini_override(settings, cfg)
-        event = self._cancel.setdefault(run_id, threading.Event())
         context = RunContext(run_id, settings, factory, event, attempt=int(previous.get("attempt") or 0) + 1)
-        self._contexts[run_id] = context
+        with self._guard:
+            self._contexts[run_id] = context
         status, error, analysis_id = "failed", None, None
         try:
             payload = builder.generate_analysis(symbol, settings, cached_research=cached, options=options,
@@ -216,8 +231,15 @@ class RunQueue:
                     progress_json=json.dumps(context.snapshot())))
                 db.commit()
         finally:
-            self._contexts.pop(run_id, None)
-            self._cancel.pop(run_id, None)
+            with self._guard:
+                self._contexts.pop(run_id, None)
+            self._drop_event(run_id, context.cancel_event)
+
+    def _drop_event(self, run_id: int, event: threading.Event) -> None:
+        """Forgets an attempt's cancel event, unless the run was resubmitted meanwhile (it is the next attempt's)."""
+        with self._guard:
+            if self._cancel.get(run_id) is event:
+                self._cancel.pop(run_id)
 
 
 def _loads(raw: str | None) -> dict[str, Any]:
@@ -269,13 +291,20 @@ def start_run(db: Session, symbol: str, options: builder.ReportOptions | None = 
 
 
 def resume_run(db: Session, run: AnalysisRun) -> AnalysisRun:
-    """Puts an interrupted / failed / cancelled run back in the queue; its finished stages are reused."""
-    if run.status not in RESUMABLE:
-        return run
-    db.execute(update(AnalysisRun).where(AnalysisRun.id == run.id, AnalysisRun.status.in_(RESUMABLE))
-               .values(status="queued", error=None, finished_at=None))
-    db.commit()
-    QUEUE.submit(run.id, db.get_bind())
+    """Puts an interrupted / failed / cancelled run back in the queue; its finished stages are reused.
+
+    The look and the update are one write transaction, as in start_run(): of several simultaneous requests one wins.
+    Raises AnalysisBusyError when the symbol already has an active run (this one included); a run that is not
+    resumable any more is returned as it is."""
+    run_id, symbol = run.id, run.symbol
+    with begin_immediate(db):
+        if active_run(db, symbol) is not None:
+            raise builder.AnalysisBusyError(symbol)
+        requeued = db.execute(update(AnalysisRun)
+                              .where(AnalysisRun.id == run_id, AnalysisRun.status.in_(RESUMABLE))
+                              .values(status="queued", error=None, finished_at=None)).rowcount
+    if requeued:
+        QUEUE.submit(run_id, db.get_bind())
     db.refresh(run)
     return run
 

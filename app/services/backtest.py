@@ -90,7 +90,8 @@ def capture_signals(db: Session, today: date | None = None,
     snapshots = db.execute(
         select(ScoreSnapshot.symbol, ScoreSnapshot.as_of_ts, ScoreSnapshot.total_score,
                ScoreSnapshot.reddit_trend_score, ScoreSnapshot.reddit_sentiment_score,
-               ScoreSnapshot.fundamental_score, ScoreSnapshot.momentum_score)
+               ScoreSnapshot.fundamental_score, ScoreSnapshot.momentum_score, ScoreSnapshot.revision_score,
+               ScoreSnapshot.quality_score, ScoreSnapshot.insider_score)
         .where(ScoreSnapshot.as_of_ts >= since, ScoreSnapshot.id.in_(latest))).all()
     existing = set(db.execute(select(SignalOutcome.symbol, SignalOutcome.as_of_date)
                               .where(SignalOutcome.as_of_date >= first_day)).tuples())
@@ -105,7 +106,8 @@ def capture_signals(db: Session, today: date | None = None,
             symbol=snap.symbol, as_of_date=key[1], as_of_ts=snap.as_of_ts,
             total_score=snap.total_score, trend_score=snap.reddit_trend_score,
             sentiment_score=snap.reddit_sentiment_score, fundamental_score=snap.fundamental_score,
-            momentum_score=snap.momentum_score, entry_price=None, status="pending",
+            momentum_score=snap.momentum_score, revision_score=snap.revision_score,
+            quality_score=snap.quality_score, insider_score=snap.insider_score, entry_price=None, status="pending",
         ))
         captured += 1
 
@@ -282,7 +284,9 @@ def _excess_return(outcome: SignalOutcome, horizon: int, basis: str = "calendar"
 
 
 COMPONENTS = (("total", "total_score"), ("trend", "trend_score"), ("sentiment", "sentiment_score"),
-              ("fundamental", "fundamental_score"), ("momentum", "momentum_score"))
+              ("fundamental", "fundamental_score"), ("momentum", "momentum_score"),
+              # NULL before migration 0013: the evaluation skips the dates with too few values
+              ("revisions", "revision_score"), ("quality", "quality_score"), ("insider", "insider_score"))
 
 
 def spearman(xs: list[float], ys: list[float]) -> float | None:

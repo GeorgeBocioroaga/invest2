@@ -1,5 +1,7 @@
 # Invest2: arhitectura
 
+> **Ciclul 2, WP-08** (2026-12-24): scorul v2 pe mai mulți factori (revizii ale estimărilor, calitate, momentum ajustat la
+> volatilitate, insideri), cu acoperire proprie pentru fiecare pilon. Marcat *(WP-08)* mai jos.
 > **Versiunea 6, sprintul 2** (2026-11-27, `docs/OPUS_5_5_IMPLEMENTATION_PLAN.md`, WP-04–07): payload canonic în
 > engleză (v3) cu un singur adaptor pentru analizele vechi, registrul de cifre v2 și verificatorul cu semn și tipuri,
 > poarta eliminatorie de calitate, `LLMProvider`, raportul local în 3 pase cu prefix comun, predicate pentru „de
@@ -111,8 +113,10 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
                    aggregations ──► ticker_daily_aggs
 [apewisdom, 30 min] apewisdom ──► reddit_attention (candidați, atenția pe 24 h)
 [ranking, 60 min]  finance_provider (cache: 1h în memorie, 24h în DB) ──► fundamentals_snapshots
-                   future_scoring + reddit_scoring + momentum (daily_prices) ──► ranking ──► score_snapshots
-[fundamentals, zilnic] fundamentale + momentum.refresh_prices ──► daily_prices
+                   future_scoring + revision_scoring + quality_scoring + momentum (daily_prices)
+                   + insider_scoring (doar cache-ul SEC de pe disc) + reddit_scoring ──► ranking ──► score_snapshots
+[fundamentals, zilnic] fundamentale (+ tabelele de estimări) + momentum.refresh_prices ──► daily_prices
+                   warm_insider_cache (watchlist + primele 30 din clasament) ──► data/cache/sec (WP-08)
 [la cerere, CLI]   reddit_history (Arctic Shift, 2 ani) ──► reddit_history_daily ──► history_backtest
                    price_factors (daily_prices) ──► backtestul factorilor de preț (kv, afișat pe /performance)
 [backtest, zilnic] capture_signals (v5: doar ultimele 7 zile, fără explanation_json) ──► signal_outcomes
@@ -142,9 +146,9 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 |---|---|---|
 | web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `web/security.py`, `templates/`, `static/` (v5: `static/vendor/` cu htmx, Alpine, Geist) | servicii, db, core |
 | tasks | `tasks/jobs.py`, `tasks/job_locks.py`, `tasks/scheduler.py` | servicii, db, core |
-| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `future_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `outcome_prices`, `evaluation`, `eval_stats`, `history_backtest`, `price_factors`, `coverage`, `retention`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
+| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `factor_score`, `future_scoring`, `revision_scoring`, `quality_scoring`, `insider_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `outcome_prices`, `evaluation`, `eval_stats`, `history_backtest`, `price_factors`, `coverage`, `retention`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
 | domeniu B | `services/analysis/*` | clienți, db, core |
-| clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client`, `sec_cache` | core |
+| clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `fundamentals_extra`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client`, `sec_cache` | core |
 | db | `db/models.py`, `db/session.py`, `db/kv.py` | core |
 | core | `core/config.py`, `core/i18n.py`, `core/logging.py`, `core/metrics.py` | — |
 
@@ -158,9 +162,9 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 ## 5. Date
 
-SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0012); la pornire, `init_db` creează
+SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0013); la pornire, `init_db` creează
 tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`) și *(v5)* indexurile lipsă (`add_missing_indexes`), deci o bază veche merge și fără
-`alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0012 sunt
+`alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0013 sunt
 idempotente, deci `alembic upgrade head` merge pe ea (verificat pe o copie). Comanda sigură este `python -m app.cli db-upgrade`
 (`services/db_upgrade.py`, WP-07B): face întâi o copie nouă în `data/backups/app_before_upgrade_<data>_<ora>.db` (în afara rotației
 zilnice), apoi migrările până la ultima, și afișează versiunea dinainte și de după. Dacă nu se poate face copia, nu migrează nimic.
@@ -176,7 +180,7 @@ Oprește aplicația înainte.
 | `reddit_history_daily` / `subreddit_daily_posts` | A | 28.956 / 4.495 | Importul istoric Arctic Shift, doar totaluri pe zi (0010). |
 | `daily_prices` | A | 473.955 | Prețurile zilnice ajustate: momentumul și backtesturile (0010). |
 | `fundamentals_snapshots` | A | 3.479 | Un snapshot yfinance pe ticker pe zi. |
-| `score_snapshots` | A | 23.717 | Scorurile, cu `explanation_json` și `momentum_score` (0011). |
+| `score_snapshots` | A | 23.717 | Scorurile, cu `explanation_json`, `momentum_score` (0011) și `revision_score`, `quality_score`, `insider_score` (0013; NULL când factorul nu are date). |
 | `signal_outcomes` | A | 2.521 | Backtest live, din 11 zile de captură. `extra_json`: orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare. |
 | `watchlist_items` / `earnings_events` | A | 3 / 75 | Watchlist și calendar. |
 | `subreddit_configs` | A | — | Subreddit-urile active. |
@@ -188,6 +192,12 @@ Oprește aplicația înainte.
 *(v5)* Păstrarea datelor (`retention.py`, înaintea fiecărui backup și `python -m app.cli compact`): scorurile mai vechi de
 14 zile păstrează ultimul snapshot pe simbol și zi (istoricul zilnic rămâne întreg); rezultatele etapelor rulărilor de
 analiză terminate de peste 30 de zile se șterg (rulările rămân). Pe copia bazei din 27.11: 2.423 de rânduri.
+
+*(WP-08)* Scorul total: fiecare pilon fundamental (Future, revizii, calitate) intră cu ponderea lui × acoperirea datelor lui,
+apoi ponderile se renormalizează la 1. Momentumul și insiderii fără date primesc 50 (neutru), nu își pierd ponderea.
+Ponderi implicite: Future 0,30 / revizii 0,25 / calitate 0,20 / momentum 0,25 / insideri 0 / sentiment 0 / trend 0. Ponderile
+salvate în `/settings` au prioritate. `signal_outcomes` copiază cele trei scoruri noi, deci `/performance` le evaluează
+separat. Tabelele de estimări Yahoo se salvează în `fundamentals_snapshots.notes_json` (`extra`, `estimates`, `revisions`).
 
 ### 5.1 Payload-ul unei analize
 

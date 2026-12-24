@@ -7,11 +7,12 @@ Each week (the last trading day), for every stock with enough history, the facto
 - high_52w  = the price over its 52-week high (stocks near their high keep rising: George & Hwang) expected +
 - ret_1m    = the return of the last month (short-term reversal)                                    expected −
 - vol_3m    = the volatility of the daily returns over 3 months (low volatility does better)       expected −
+- mom_12_1_vol = mom_12_1 / vol_3m, the momentum per unit of risk (WP-08)                           expected +
 and the excess return over SPY in the next 5, 20 and 60 trading days. Per week: the Spearman correlation (IC), then
 the mean, the t-statistic on weeks far enough apart that the return windows do not overlap, the same for the first
 and the second half of the period (a real effect shows in both), and the median spread between the top and the
 bottom fifth. A factor counts only with |t| ≥ 2 on the independent weeks, the expected sign, and the same sign in both
-halves: five factors × three horizons are 15 tests, so one "significant" result by chance is to be expected.
+halves: six factors × three horizons are 18 tests, so one "significant" result by chance is to be expected.
 
 Limits, shown with the result: the universe is the stocks discussed on Reddit today (they lean to winners that still
 exist: survivorship), adjusted prices, no costs. Heavy: `python -m app.cli price-factors` computes it and saves it in
@@ -39,8 +40,9 @@ from app.services.ticker_extractor import INDEX_ETFS
 CACHE_KEY = "price_factor_backtest"
 HORIZONS = (5, 20, 60)  # trading days
 MIN_SYMBOLS = 20
-FACTORS = ("mom_12_1", "mom_6_1", "high_52w", "ret_1m", "vol_3m")
-EXPECTED = {"mom_12_1": 1, "mom_6_1": 1, "high_52w": 1, "ret_1m": -1, "vol_3m": -1}
+FACTORS = ("mom_12_1", "mom_6_1", "high_52w", "ret_1m", "vol_3m", "mom_12_1_vol")
+EXPECTED = {"mom_12_1": 1, "mom_6_1": 1, "high_52w": 1, "ret_1m": -1, "vol_3m": -1, "mom_12_1_vol": 1}
+MIN_VOL = 0.15  # a very quiet stock (a pending takeover) must not get a huge momentum per unit of risk
 LOOKBACK = 252  # trading days of history before the first week
 
 
@@ -64,10 +66,13 @@ def factors_at(closes: list[float], i: int) -> dict[str, float | None]:
         "ret_1m": ret(i - 21, i),
         "high_52w": closes[i] / max(closes[i - 251:i + 1]) if i >= 251 else None,
         "vol_3m": None,
+        "mom_12_1_vol": None,
     }
     if i >= 63:
         daily = [math.log(closes[k] / closes[k - 1]) for k in range(i - 62, i + 1) if closes[k - 1] > 0]
         out["vol_3m"] = statistics.pstdev(daily) * math.sqrt(252) if len(daily) > 20 else None
+    if out["mom_12_1"] is not None and out["vol_3m"] is not None:
+        out["mom_12_1_vol"] = out["mom_12_1"] / max(out["vol_3m"], MIN_VOL)
     return out
 
 

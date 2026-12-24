@@ -1,5 +1,5 @@
-"""Alembic migrations on throwaway database files (never data/app.db): the whole chain from an empty database, and
-0012 on a database kept up to date by init_db() alone (as the real one is), orphan rows included."""
+"""Alembic migrations on throwaway database files (never data/app.db): the whole chain from an empty database, 0013,
+and 0012 on a database kept up to date by init_db() alone (as the real one is), orphan rows included."""
 
 from __future__ import annotations
 
@@ -48,6 +48,65 @@ def test_upgrade_from_empty_and_downgrade_0012(alembic_db):
     assert not NEW_INDEXES & _indexes(path) and not _has_watermark(path)
     command.upgrade(config, "head")  # and back
     assert NEW_INDEXES <= _indexes(path) and _has_watermark(path)
+
+
+FACTOR_COLUMNS = {"revision_score", "quality_score", "insider_score"}
+
+
+def _factor_columns(path) -> list[set[str]]:
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        return [FACTOR_COLUMNS & {c["name"] for c in inspect(engine).get_columns(table)}
+                for table in ("score_snapshots", "signal_outcomes")]
+    finally:
+        engine.dispose()
+
+
+def test_0013_adds_the_factor_columns_and_takes_them_back(alembic_db):
+    path, config = alembic_db
+    command.upgrade(config, "0012_integrity_indexes_watermark")
+    assert _factor_columns(path) == [set(), set()]
+    indexes = _indexes(path)
+    raw = sqlite3.connect(path)
+    raw.executescript("""
+        INSERT INTO tickers (symbol, first_seen, is_valid) VALUES ('MU', '2026-11-01', 1);
+        INSERT INTO score_snapshots (symbol, as_of_ts, total_score, momentum_score) VALUES ('MU', '2026-11-01', 71, 64);
+        INSERT INTO signal_outcomes (symbol, as_of_date, as_of_ts, total_score, status)
+            VALUES ('MU', '2026-11-01', '2026-11-01', 71, 'pending');
+    """)
+    raw.commit()
+    raw.close()
+
+    command.upgrade(config, "head")
+    assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
+    raw = sqlite3.connect(path)
+    raw.execute("UPDATE score_snapshots SET quality_score = 55")
+    raw.commit()
+    raw.close()
+
+    command.downgrade(config, "0012_integrity_indexes_watermark")
+    assert _factor_columns(path) == [set(), set()]
+    raw = sqlite3.connect(path)
+    assert raw.execute("SELECT symbol, total_score, momentum_score FROM score_snapshots").fetchall() == [("MU", 71, 64)]
+    assert raw.execute("SELECT symbol, status FROM signal_outcomes").fetchall() == [("MU", "pending")]
+    with pytest.raises(sqlite3.IntegrityError):  # the unique (symbol, date) survives the table rebuild
+        raw.execute("INSERT INTO signal_outcomes (symbol, as_of_date, as_of_ts, status) "
+                    "VALUES ('MU', '2026-11-01', '2026-11-01', 'pending')")
+    raw.close()
+    assert _indexes(path) == indexes
+    command.upgrade(config, "head")
+    assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
+
+
+def test_0013_on_a_database_where_init_db_already_added_the_columns(alembic_db):
+    path, config = alembic_db
+    engine = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
+    command.stamp(config, "0012_integrity_indexes_watermark")
+    command.upgrade(config, "head")
+    assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
 
 
 def _has_watermark(path) -> bool:
@@ -101,7 +160,7 @@ def test_0012_cleans_orphans_on_a_database_built_by_init_db(alembic_db):
 
 # ── python -m app.cli db-upgrade (WP-07B, defect D-06) ───────────────────────
 
-HEAD = "0012_integrity_indexes_watermark"
+HEAD = "0013_multifactor_v2"
 
 
 def _version(path) -> str | None:
@@ -156,6 +215,7 @@ def test_db_upgrade_backs_up_then_reaches_head(real_state_db, monkeypatch, capsy
     out = capsys.readouterr().out
     assert "0006_add_company_analyses" in out and HEAD in out
     assert _version(path) == HEAD and NEW_INDEXES <= _indexes(path) and _has_watermark(path)
+    assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
     [copy] = backups.glob("*.db")
     assert copy.name in out
     assert _version(copy) == "0006_add_company_analyses"  # taken before the migrations

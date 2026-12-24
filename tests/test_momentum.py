@@ -115,7 +115,9 @@ def test_a_stock_without_price_history_gets_the_neutral_middle(db_session, monke
         "score": 100.0, "weight_coverage": 1.0, "components_used": [], "explanation": {}})())
     db_session.add(Ticker(symbol="IPO", is_valid=True))
     db_session.commit()
-    settings = Settings(_env_file=None)
+    # the weights are explicit: with the default ones the revisions and the quality (no data here) would leave too
+    settings = Settings(_env_file=None, SCORE_WEIGHT_FUNDAMENTAL=0.5, SCORE_WEIGHT_REVISIONS=0.0,
+                        SCORE_WEIGHT_QUALITY=0.0, SCORE_WEIGHT_MOMENTUM=0.5)
     ranking.compute_total_score(db_session, "IPO", settings, momentum_row={"score": None, "days": 20})
     db_session.flush()
     snap = db_session.query(ScoreSnapshot).filter_by(symbol="IPO").one()
@@ -125,3 +127,47 @@ def test_a_stock_without_price_history_gets_the_neutral_middle(db_session, monke
     assert snap.momentum_score is None and expl["momentum_used"] == 50.0
     assert abs(expl["base_score"] - (0.5 * 100 + 0.5 * 50)) < 1e-6  # not 100: the weight stays with momentum
 
+
+# ── WP-08: momentum per unit of risk, percentile within the sector ───────────
+
+def test_volatility_adjusted_momentum_has_a_floor_and_needs_a_year():
+    steady = [100.0 * 1.001 ** i for i in range(300)]  # no volatility at all
+    f = price_factors.factors_at(steady, 299)
+    assert f["vol_3m"] < 0.01 and f["mom_12_1_vol"] == f["mom_12_1"] / 0.15
+    rng = random.Random(1)
+    wild = [100.0]
+    for _ in range(299):
+        wild.append(wild[-1] * (1.001 + rng.gauss(0, 0.04)))
+    f = price_factors.factors_at(wild, 299)
+    assert f["vol_3m"] > 0.15 and f["mom_12_1_vol"] == f["mom_12_1"] / f["vol_3m"]
+    assert price_factors.factors_at(wild[:200], 199)["mom_12_1_vol"] is None
+    assert price_factors.EXPECTED.keys() == set(price_factors.FACTORS)
+
+
+def test_the_steadier_of_two_equal_climbs_scores_higher(db_session):
+    """Same start, same end, same 12-month return; one gets there in wild swings."""
+    days = _trading_days(date(2025, 1, 1), 300)
+    for symbol, swing in (("CALM", 0.0), ("WILD", 0.06)):
+        db_session.add(Ticker(symbol=symbol, is_valid=True))
+        for i, day in enumerate(days):
+            db_session.add(DailyPrice(symbol=symbol, date=day, close=50 * 1.002 ** i * (1 + swing * (i % 3 == 1))))
+    db_session.commit()
+    rows = momentum.compute(db_session, ["CALM", "WILD"], today=days[-1] + timedelta(days=1))
+    assert rows["CALM"]["mom_12_1_vol"] > rows["WILD"]["mom_12_1_vol"] > 0
+    assert rows["CALM"]["score"] > rows["WILD"]["score"]
+
+
+def test_sector_percentile_needs_three_scored_stocks(db_session):
+    calendar = _prices(db_session, symbols=8)
+    sectors = ["Technology"] * 4 + ["Energy"] * 2 + [None] * 2
+    for k, sector in enumerate(sectors):
+        db_session.get(Ticker, f"S{k:02d}").sector = sector
+    db_session.add(Ticker(symbol="NEW", is_valid=True, sector="Energy"))  # the third of the sector, without a score
+    db_session.commit()
+    symbols = [f"S{k:02d}" for k in range(8)] + ["NEW"]
+    rows = momentum.compute(db_session, symbols, today=calendar[-1] + timedelta(days=1))
+    tech = {s: rows[s] for s in symbols[:4]}
+    assert sorted(r["sector_pct"] for r in tech.values())[0] == 0.0
+    assert max(tech.values(), key=lambda r: r["score"])["sector_pct"] == 100.0
+    assert all(rows[s]["sector_pct"] is None for s in symbols[4:])
+    assert rows["NEW"] == {"score": None, "sector_pct": None, "days": 0}

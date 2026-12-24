@@ -15,7 +15,7 @@ from app.services.finance_provider import fetch_price_histories
 from app.services.coverage import STALE_HOURS, latest_post_age_hours
 from app.services.movers import compute_movers
 from app.web.queries import DEFAULT_PERIOD, PERIODS, period_days, scoreboard, scoreboard_position, scoreboard_row
-from app.web.dashboard_views import detail_context
+from app.web.dashboard_views import detail_context, weight_percents
 from app.web.routes.ticker import SYMBOL_RE, normalize_symbol
 from app.web.templating import templates
 
@@ -72,7 +72,7 @@ def dashboard(
         "index.html",
         {"rows": rows, "period": period, "min_mentions": min_mentions, "source": source, "stale_days": stale_days,
          "selected": symbol, "detail": detail_context(db, symbol, row, position) if symbol else None,
-         "weights": {k: round(v * 100) for k, v in weights.items()}, "periods": PERIODS},
+         "weights": weight_percents(weights), "periods": PERIODS},
     )
 
 
@@ -119,7 +119,7 @@ def api_movers(
 
 CSV_COLUMNS = (
     "symbol", "company_name", "total_score", "trend_score", "sentiment_score", "fundamental_score", "momentum_score",
-    "mentions", "current_price", "upside_pct", "data_coverage", "sector", "ape_mentions",
+    "revision_score", "quality_score", "insider_score", "mentions", "current_price", "upside_pct", "data_coverage", "sector", "ape_mentions",
 )
 
 

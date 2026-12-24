@@ -5,7 +5,9 @@
 <section class="board-list" aria-label="{{ _('Ranking') }}">
   <header>
     <h1>{{ _("Ranking") }}</h1>
-    <div class="sub">{{ _("%(count)s companies; weights: fundamental %(f)s%%, sentiment %(s)s%%, trend %(t)s%%", count=rows|length, f=weights.future, s=weights.sentiment, t=weights.trend) }}</div>
+    {% set factor_names = [('future', _("Fundamental")), ('revisions', _("Revisions")), ('quality', _("Quality")), ('momentum', _("Momentum")), ('insider', _("Insiders")), ('sentiment', _("Sentiment")), ('trend', _("Trend"))] %}
+    {% set used = [] %}{% for key, name in factor_names if weights.get(key) %}{% set _x = used.append(name|lower ~ ' ' ~ weights[key] ~ '%') %}{% endfor %}
+    <div class="sub">{{ _("%(count)s companies; weights: %(weights)s", count=rows|length, weights=used|join(', ')) }}</div>
     <form class="board-filters" method="get" action="/">
       <label class="sr-only" for="f-period">{{ _("Period") }}</label>
       <select id="f-period" name="period" onchange="this.form.submit()">

@@ -25,8 +25,9 @@ from app.db.session import engine
 from app.services.aggregations import compute_daily_aggs, process_posts
 from app.services.backtest import run_backtest_cycle
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
+from app.services.insider_scoring import warm_insider_cache
 from app.services.momentum import refresh_prices
-from app.services.ranking import ape_rank_limit, candidate_symbols, rank_all
+from app.services.ranking import ape_rank_limit, candidate_symbols, rank_all, top_ranked_symbols
 from app.services.reddit_ingest import ingest_all_subreddits
 from app.services.ticker_validator import revalidate_tickers
 from app.tasks.job_locks import acquire_kv_lock as _acquire_kv_lock
@@ -66,6 +67,19 @@ def _ranking(db: Session, settings: Settings) -> dict:
     return {"ranked": len(results), "top": top}
 
 
+def _refresh_insiders(db: Session, settings: Settings) -> dict:
+    """The Form 4 filings behind the insider factor (the ranking only reads them from disk): the watchlist and the
+    top of the ranking."""
+    watchlist = db.execute(select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))).scalars().all()
+    symbols = [*watchlist, *top_ranked_symbols(db, settings.INSIDER_REFRESH_TOP, settings.RANKING_LOOKBACK_DAYS)]
+    db.commit()  # no transaction stays open during the requests to the SEC
+    try:
+        return warm_insider_cache(symbols, settings.SEC_CONTACT_EMAIL)
+    except Exception as exc:  # the filings already on disk stay usable
+        logger.warning("insider_refresh_failed", extra={"error": str(exc)[:200]})
+        return {"error": str(exc)[:200]}
+
+
 def _fundamentals(db: Session, settings: Settings) -> dict:
     revalidated = revalidate_tickers(db, only_suspicious=True)
     db.commit()
@@ -81,7 +95,8 @@ def _fundamentals(db: Session, settings: Settings) -> dict:
     except Exception as exc:  # no prices today: the momentum of the last ones stays
         logger.warning("momentum_prices_failed", extra={"error": str(exc)[:200]})
         prices = {"error": str(exc)[:200]}
-    return {"revalidated": revalidated, "symbols": len(symbols), "refreshed": refreshed, "prices": prices}
+    return {"revalidated": revalidated, "symbols": len(symbols), "refreshed": refreshed, "prices": prices,
+            "insiders": _refresh_insiders(db, settings)}
 
 
 def _earnings(db: Session, settings: Settings) -> dict:
@@ -131,7 +146,7 @@ JOBS: dict[str, JobSpec] = {
         JobSpec("apewisdom", _apewisdom, "reddit", 900, "ApeWisdom: mentions across Reddit in the past 24 hours"),
         JobSpec("ranking", _ranking, "ranking", 1800, "Score calculation"),
         JobSpec("fundamentals", _fundamentals, "fundamentals", 3600,
-                "Ticker re-validation + yfinance fundamentals + daily prices (momentum)"),
+                "Ticker re-validation + yfinance fundamentals + daily prices (momentum) + SEC Form 4 (insiders)"),
         JobSpec("earnings", _earnings, "earnings", 1800, "Earnings calendar for the watchlist"),
         JobSpec("backtest", _backtest, "backtest", 3600, "Signal capture + returns"),
         JobSpec("backup", _backup, "backup", 1800,

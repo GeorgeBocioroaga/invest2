@@ -4,9 +4,11 @@ Why: on the app's stocks over 9 years (price_factors.py, 474 weeks), the 12-mont
 (IC +0.052 at 20 days, t 2.9) and the distance to the 52-week high (IC +0.049, t 2.2) predicted the excess return
 over SPY, with the same sign in both halves of the period; Reddit attention and tone did not (history_backtest.py).
 
-The score: each stock's percentile among the stocks ranked in the same run, for the 12-month momentum and for the
-price over its 52-week high, averaged (a stock with less than a year of prices: the 6-month momentum alone). Stocks
-without ~6 months of prices get no momentum score; the score then uses the neutral middle, 50 (ranking.py).
+The score: each stock's percentile among the stocks ranked in the same run, for the 12-month momentum, for the same
+divided by the 3-month volatility (WP-08) and for the price over its 52-week high, averaged (a stock with less than a
+year of prices: the 6-month momentum alone). Stocks without ~6 months of prices get no momentum score; the score then
+uses the neutral middle, 50 (ranking.py). `sector_pct` places the momentum score among the stocks of the same sector
+in the run; it is shown, not scored.
 
 The prices: the fundamentals job (daily) brings daily_prices up to date for the candidates and SPY
 (`refresh_prices`, one yfinance download per 40 symbols); the ranking only reads the table.
@@ -21,11 +23,15 @@ from typing import Any, Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import DailyPrice
+from app.db.models import DailyPrice, Ticker
 from app.services.price_factors import factors_at
 
 HISTORY_DAYS = 400  # calendar days of closes kept for each candidate (> 252 trading days)
 MIN_TRADING_DAYS = 127  # the 6-month momentum needs 126 days before the last close
+YEAR_FACTORS = ("mom_12_1", "mom_12_1_vol", "high_52w")  # averaged in the score of a stock with a year of prices
+SHORT_FACTOR = "mom_6_1"  # alone, between 6 and 12 months
+FACTORS = (*YEAR_FACTORS, SHORT_FACTOR)
+MIN_SECTOR_STOCKS = 3
 
 
 def _last_weekday(today: date) -> date:
@@ -85,28 +91,39 @@ def _percentiles(values: dict[str, float]) -> dict[str, float]:
     return out
 
 
+def _sector_percentiles(db: Session, scores: dict[str, float]) -> dict[str, float]:
+    """The percentile of each momentum score among the stocks of its sector, where at least MIN_SECTOR_STOCKS of
+    them have one."""
+    sectors = dict(db.execute(select(Ticker.symbol, Ticker.sector)
+                              .where(Ticker.symbol.in_([s.upper() for s in scores]))).all())
+    groups: dict[str, dict[str, float]] = defaultdict(dict)
+    for symbol, score in scores.items():
+        sector = sectors.get(symbol.upper())
+        if sector:
+            groups[sector][symbol] = score
+    return {symbol: round(pct, 1) for group in groups.values() if len(group) >= MIN_SECTOR_STOCKS
+            for symbol, pct in _percentiles(group).items()}
+
+
+def _score(symbol: str, ranks: dict[str, dict[str, float]]) -> float | None:
+    parts = [ranks[k][symbol] for k in YEAR_FACTORS if symbol in ranks[k]]
+    if not parts and symbol in ranks[SHORT_FACTOR]:
+        parts = [ranks[SHORT_FACTOR][symbol]]
+    return round(sum(parts) / len(parts), 2) if parts else None
+
+
 def compute(db: Session, symbols: list[str], today: date | None = None) -> dict[str, dict[str, Any]]:
-    """{symbol: {"score": 0–100 or None, "mom_12_1", "high_52w", "mom_6_1", "days"}} for the symbols of one run."""
+    """{symbol: {"score": 0–100 or None, "sector_pct": 0–100 or None, "days", and the FACTORS}} for the symbols of one
+    run (a stock without ~6 months of prices has only the first three)."""
     today = today or date.today()
     closes = _closes(db, [s.upper() for s in symbols], today)
-    raw: dict[str, dict[str, Any]] = {}
-    for symbol in symbols:
-        series = closes.get(symbol.upper(), [])
-        if len(series) < MIN_TRADING_DAYS:
-            raw[symbol] = {"score": None, "days": len(series)}
-            continue
-        factors = factors_at(series, len(series) - 1)
-        raw[symbol] = {"days": len(series), **{k: factors[k] for k in ("mom_12_1", "high_52w", "mom_6_1")}}
-    ranks = {key: _percentiles({s: r[key] for s, r in raw.items() if r.get(key) is not None})
-             for key in ("mom_12_1", "high_52w", "mom_6_1")}
-    for symbol, row in raw.items():
-        if "score" in row:
-            continue
-        parts = [ranks[k][symbol] for k in ("mom_12_1", "high_52w") if symbol in ranks[k]]
-        if not parts and symbol in ranks["mom_6_1"]:
-            parts = [ranks["mom_6_1"][symbol]]
-        row["score"] = round(sum(parts) / len(parts), 2) if parts else None
-        for key in ("mom_12_1", "high_52w", "mom_6_1"):
-            if row.get(key) is not None:
-                row[key] = round(row[key], 4)
-    return raw
+    series = {symbol: closes.get(symbol.upper(), []) for symbol in symbols}
+    factors = {symbol: factors_at(prices, len(prices) - 1) for symbol, prices in series.items()
+               if len(prices) >= MIN_TRADING_DAYS}
+    ranks = {key: _percentiles({s: f[key] for s, f in factors.items() if f[key] is not None}) for key in FACTORS}
+    scores = {symbol: _score(symbol, ranks) for symbol in factors}
+    sector_pct = _sector_percentiles(db, {s: score for s, score in scores.items() if score is not None})
+    return {symbol: {"score": scores.get(symbol), "sector_pct": sector_pct.get(symbol), "days": len(prices),
+                     **{key: round(value, 4) if value is not None else None
+                        for key, value in factors.get(symbol, {}).items() if key in FACTORS}}
+            for symbol, prices in series.items()}

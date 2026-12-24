@@ -1,6 +1,6 @@
 {
   "ApeWisdom: mentions across Reddit in the past 24 hours": "ApeWisdom: mențiunile de pe Reddit din ultimele 24 de ore",
-  "Ticker re-validation + yfinance fundamentals + daily prices (momentum)": "Re-validare tickere + fundamentale yfinance + prețuri zilnice (momentum)",
+  "Ticker re-validation + yfinance fundamentals + daily prices (momentum) + SEC Form 4 (insiders)": "Re-validare tickere + fundamentale yfinance + prețuri zilnice (momentum) + formularele SEC 4 (insideri)",
   "Retention (old hourly scores to one a day), then the daily database copy (VACUUM INTO), keeps the last N": "Păstrarea datelor (scorurile orare vechi reduse la unul pe zi), apoi copia zilnică a bazei de date (VACUUM INTO); se păstrează ultimele N",
   "Retention only: old hourly scores to one a day, old analysis stage outputs dropped": "Doar păstrarea datelor: scorurile orare vechi reduse la unul pe zi, rezultatele vechi ale etapelor de analiză șterse",
   "Refused: the request did not come from this app's own pages.": "Refuzat: cererea nu a venit din paginile aplicației.",

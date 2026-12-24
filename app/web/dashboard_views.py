@@ -50,6 +50,14 @@ def _report(db: Session, symbol: str) -> dict[str, Any] | None:
     }
 
 
+def weight_percents(weights: dict[str, Any]) -> dict[str, int]:
+    """Each factor's share of the score in percent: the weights count relative to their sum (_effective_weights), so
+    saved ones that do not add up to 1 are shown as they work, not as they were typed."""
+    values = {k: max(0.0, float(v)) for k, v in weights.items() if isinstance(v, (int, float))}
+    total = sum(values.values())
+    return {k: round(v / total * 100) if total > 0 else 0 for k, v in values.items()}
+
+
 def detail_context(db: Session, symbol: str, row: dict[str, Any] | None, position: int | None) -> dict[str, Any]:
     ticker = db.get(Ticker, symbol)
     expl = parse_explanation(latest_score(db, symbol))
@@ -62,7 +70,7 @@ def detail_context(db: Session, symbol: str, row: dict[str, Any] | None, positio
         "row": row or defaultdict(lambda: None),
         "position": position,
         "expl": expl,
-        "weights": {k: round(float(v) * 100) for k, v in weights.items() if isinstance(v, (int, float))},
+        "weights": weight_percents(weights),
         "ape": attention_signal(db, symbol),
         "report": _report(db, symbol),
         "run": runs.run_view(db, run) if run else None,

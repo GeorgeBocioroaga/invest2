@@ -7,7 +7,8 @@ Reguli:
 - Fundamentalele se stochează într-un singur snapshot per (simbol, zi). Un snapshot
   e „proaspăt" 24h după `fetched_at`, chiar dacă unele câmpuri lipsesc (altfel
   acțiunile fără date analyst s-ar re-descărca la fiecare ranking).
-- Câmpurile de profil/forecast fără coloană proprie stau în `notes_json["extra"]`.
+- Câmpurile fără coloană proprie stau în `notes_json`: "extra" (din `info`), "estimates" și "revisions" (tabelele EPS
+  ale analiștilor); vezi `fundamentals_extra.py`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import EarningsEvent, FundamentalsSnapshot
+from app.services.fundamentals_extra import extra_fields, fetch_revision_tables, keep_last_tables
 
 logger = logging.getLogger(__name__)
 
@@ -60,16 +62,7 @@ _INFO_FIELDS: dict[str, str] = {
     "target_mean_price": "targetMeanPrice",
 }
 _TEXT_FIELDS = {"sector": "sector", "industry": "industry"}
-# Câmpuri fără coloană → notes_json["extra"]
-_EXTRA_FIELDS = {
-    "target_high_price": "targetHighPrice",
-    "target_low_price": "targetLowPrice",
-    "recommendation_key": "recommendationKey",
-    "long_name": "longName",
-    "website": "website",
-    "country": "country",
-    "employees": "fullTimeEmployees",
-}
+_NOTES_KEYS = ("extra", "estimates", "revisions", "tables_at")  # the dicts kept in notes_json
 
 
 def _to_float(value: Any) -> float | None:
@@ -188,7 +181,7 @@ def metrics_from_info(info: dict[str, Any]) -> dict[str, Any]:
     metrics["analyst_count"] = int(analyst_count) if isinstance(analyst_count, (int, float)) else None
     for key, src in _TEXT_FIELDS.items():
         metrics[key] = info.get(src)
-    metrics["extra"] = {key: info.get(src) for key, src in _EXTRA_FIELDS.items() if info.get(src) is not None}
+    metrics["extra"] = extra_fields(info)
     return metrics
 
 
@@ -208,7 +201,9 @@ def snapshot_to_dict(snapshot: FundamentalsSnapshot) -> dict[str, Any]:
     data["analyst_count"] = snapshot.analyst_count
     for key in _TEXT_FIELDS:
         data[key] = getattr(snapshot, key)
-    data["extra"] = _snapshot_notes(snapshot).get("extra", {})
+    notes = _snapshot_notes(snapshot)
+    for key in _NOTES_KEYS:  # {} on the snapshots made before the key existed
+        data[key] = notes.get(key) or {}
     return data
 
 
@@ -250,7 +245,7 @@ def _store_snapshot(db: Session, symbol: str, metrics: dict[str, Any], existing:
     for key in list(_INFO_FIELDS) + list(_TEXT_FIELDS) + ["current_price", "analyst_count"]:
         setattr(snapshot, key, metrics.get(key))
     snapshot.notes_json = json.dumps(
-        {"fetched_at": now.isoformat(), "source": "yfinance", "extra": metrics.get("extra", {})},
+        {"fetched_at": now.isoformat(), "source": "yfinance", **{key: metrics.get(key) or {} for key in _NOTES_KEYS}},
         default=str,
     )
     db.flush()  # sesiunea are autoflush=False: următorul latest_snapshot() trebuie să-l vadă
@@ -277,7 +272,9 @@ def get_ratios_and_financials(db: Session, symbol: str, allow_fetch: bool = True
         # Nu suprascriem un snapshot bun cu unul gol din cauza unei erori de rețea
         return snapshot_to_dict(latest) if latest is not None else {}
 
-    metrics = metrics_from_info(info)
+    previous = snapshot_to_dict(latest) if latest is not None else {}
+    metrics = {**metrics_from_info(info),
+               **keep_last_tables(fetch_revision_tables(symbol), previous, _now().date())}
     _store_snapshot(db, symbol, metrics, latest)
     return metrics
 

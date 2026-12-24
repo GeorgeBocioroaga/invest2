@@ -46,7 +46,9 @@ def test_default_weights_do_not_reward_the_trend():
     settings = Settings(_env_file=None)
     assert settings.SCORE_WEIGHT_TREND == 0.0
     assert settings.SCORE_WEIGHT_SENTIMENT == 0.0  # the tone predicted nothing either (history_backtest)
-    assert abs(settings.SCORE_WEIGHT_FUNDAMENTAL + settings.SCORE_WEIGHT_MOMENTUM - 1.0) < 1e-9
+    assert settings.SCORE_WEIGHT_INSIDER == 0.0  # measured first, rewarded only once /performance confirms it
+    assert abs(settings.SCORE_WEIGHT_FUNDAMENTAL + settings.SCORE_WEIGHT_REVISIONS + settings.SCORE_WEIGHT_QUALITY
+               + settings.SCORE_WEIGHT_MOMENTUM - 1.0) < 1e-9
 
 
 def test_short_interest_and_word_tickers_need_a_cashtag():

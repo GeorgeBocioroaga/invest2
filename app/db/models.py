@@ -203,6 +203,10 @@ class ScoreSnapshot(Base):
     reddit_sentiment_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     fundamental_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # price momentum, 0-100 (migration 0011)
+    # migration 0013; NULL = no data for that factor
+    revision_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    insider_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     penalties: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     explanation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -254,6 +258,9 @@ class SignalOutcome(Base):
     sentiment_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     fundamental_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revision_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0013
+    quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    insider_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     mentions: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     entry_price: Mapped[float | None] = mapped_column(Float, nullable=True)

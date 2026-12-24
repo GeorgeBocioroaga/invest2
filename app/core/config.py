@@ -176,10 +176,17 @@ class Settings(BaseSettings):
     # shown as a "hype risk" warning instead. Sentiment keeps a small weight (accuracy on Reddit text tops out ~69%).
     # 2026-11-24, from the backtests: Reddit attention and tone predicted nothing over two years (history_backtest),
     # price momentum did over nine (price_factors); the analysts' Future Score is still being measured live
+    # WP-08 (Quant v2): the score also takes the EPS estimate revisions and the quality of the business; the insider
+    # factor (SEC Form 4) is computed and stored with weight 0 until /performance has enough independent periods
+    SCORE_WEIGHT_FUNDAMENTAL: float = 0.30
+    SCORE_WEIGHT_REVISIONS: float = 0.25
+    SCORE_WEIGHT_QUALITY: float = 0.20
+    SCORE_WEIGHT_MOMENTUM: float = 0.25
+    SCORE_WEIGHT_INSIDER: float = 0.0
     SCORE_WEIGHT_TREND: float = 0.0
     SCORE_WEIGHT_SENTIMENT: float = 0.0
-    SCORE_WEIGHT_FUNDAMENTAL: float = 0.5
-    SCORE_WEIGHT_MOMENTUM: float = 0.5
+    # The daily fundamentals job refreshes the Form 4 filings of the watchlist plus this many top-ranked stocks
+    INSIDER_REFRESH_TOP: int = 30
     LOW_MENTIONS_THRESHOLD: int = 5
     PENALTY_LOW_MENTIONS: float = 10.0
     MICROCAP_THRESHOLD: float = 2_000_000_000

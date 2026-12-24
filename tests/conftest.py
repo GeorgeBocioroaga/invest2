@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+os.environ["HF_HUB_OFFLINE"] = "1"  # before transformers is imported: a cached model otherwise still asks huggingface.co
+
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
@@ -90,6 +94,13 @@ def _clear_network_caches():
     yield
     finance_provider.clear_caches()
     ticker_validator._failed_lookups.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_estimate_tables(monkeypatch):
+    """The analysts' EPS tables come from their own Yahoo request, made whenever fundamentals are fetched: a test that
+    fakes fetch_info must not reach it. Tests of the tables replace this stub or call fundamentals_extra directly."""
+    monkeypatch.setattr(finance_provider, "fetch_revision_tables", lambda symbol: {"estimates": {}, "revisions": {}})
 
 
 @pytest.fixture

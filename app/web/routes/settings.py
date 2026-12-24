@@ -45,8 +45,9 @@ def _current_values(db: Session) -> dict:
     return {
         "subreddits_json": json.dumps(_subreddit_rows(db, settings), indent=2),
         "weights_json": json.dumps(
-            {"trend": config.weight_trend, "sentiment": config.weight_sentiment, "fundamental": config.weight_future,
-             "momentum": config.weight_momentum},
+            {"fundamental": config.weight_future, "revisions": config.weight_revisions,
+             "quality": config.weight_quality, "momentum": config.weight_momentum, "insider": config.weight_insider,
+             "sentiment": config.weight_sentiment, "trend": config.weight_trend},
             indent=2,
         ),
         "microcap": f"{config.microcap_threshold:.0f}",
@@ -100,15 +101,15 @@ def _apply(
     if not isinstance(weights, dict):
         raise ValueError(_("Weights must be a JSON object"))
     try:
-        trend = float(weights.get("trend", 0))
-        sentiment = float(weights.get("sentiment", 0))
-        future = float(weights.get("fundamental", weights.get("future", 0)))
-        momentum_weight = float(weights.get("momentum", 0))
+        # a factor left out of the JSON gets 0 (the lists saved before the v2 factors had 3–4 of them)
+        values = {name: float(weights.get(name, 0))
+                  for name in ("trend", "sentiment", "momentum", "revisions", "quality", "insider")}
+        values["future"] = float(weights.get("fundamental", weights.get("future", 0)))
     except (TypeError, ValueError) as exc:
         raise ValueError(_("Weights must be numbers")) from exc
-    if trend + sentiment + future + momentum_weight <= 0:
+    if sum(values.values()) <= 0:
         raise ValueError(_("The sum of the weights must be positive"))
-    rs.save_scoring_weights(db, trend, sentiment, future, momentum_weight)
+    rs.save_scoring_weights(db, **values)
 
     try:
         rs.save_microcap_threshold(db, float(min_market_cap.replace("_", "").replace(",", "")))

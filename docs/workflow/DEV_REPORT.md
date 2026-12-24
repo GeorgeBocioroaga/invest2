@@ -11,7 +11,7 @@
 - **Model DEV:** `Claude Opus 5.6`
 - **Branch:** `cycle-2-quant-v2`
 - **Base Git SHA:** `4def757`
-- **HEAD Git SHA:** `@@HEAD@@`
+- **HEAD Git SHA:** `592a89833a804d9b293a108ae2071ecf238dee61` *(commitul implementării; după el urmează doar commitul care notează acest SHA)*
 - **Data completării:** `2026-12-24`
 
 ---

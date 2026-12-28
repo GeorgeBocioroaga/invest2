@@ -17,10 +17,12 @@ for older reports and for custom_qualitative.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Callable
 
 _QUARTER_RE = re.compile(r"\bQ([1-4])\s*FY\s*'?(\d{2,4})\b", re.IGNORECASE)
+_FISCAL_YEAR_RE = re.compile(r"FY\s*'?\d{2,4}", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*(%|x\b|×|mld\.?|miliarde?|billion|bn\b|mil\.?|milioane|million|mn\b)?",
                         re.IGNORECASE)
 _BELOW = re.compile(r"\b(below|under|less than|sub|sc[aă]dere|decrease|drop|falls?)\b|<|≤", re.IGNORECASE)
@@ -103,6 +105,11 @@ def _metric(indicator: str, verified: dict[str, Any]) -> tuple[float | None, str
     return None
 
 
+def _change_pct(now: float, before: float) -> float:
+    """The change in percent; a smaller loss (−1.00 → −0.50) is a rise, +50%."""
+    return (now / before - 1) * (100 if before > 0 else -100)
+
+
 def _revisions(indicator: str, threshold: str, verified: dict[str, Any]) -> dict[str, Any] | None:
     """EPS estimate revisions: "negative revisions" / "revizii în jos" → the 30-day change of the consensus."""
     text, rule = _norm(indicator), _norm(threshold)
@@ -120,7 +127,7 @@ def _revisions(indicator: str, threshold: str, verified: dict[str, Any]) -> dict
         level = found[0]
         met = row["current"] < level if _BELOW.search(threshold) else row["current"] > level
         return {"status": "met" if met else "not_met", "value": row["current"], "unit": "usd_share"}
-    change = (row["current"] / row["days_ago_30"] - 1) * 100
+    change = _change_pct(row["current"], row["days_ago_30"])
     negative_rule = any(w in rule for w in ("negativ", "in jos", "down", "negative", "scadere"))
     positive_rule = any(w in rule for w in ("in sus", "upward", "positive", "continuarea"))
     if negative_rule == positive_rule:
@@ -168,15 +175,18 @@ def _num(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _fiscal_years(rows: dict[str, Any]) -> list[str]:
-    return [k for k in rows if re.fullmatch(r"FY\s*'?\d{2,4}", str(k).strip(), re.IGNORECASE)]
+def fiscal_years(rows: dict[str, Any]) -> list[str]:
+    return [k for k in rows if _FISCAL_YEAR_RE.fullmatch(str(k).strip())]
 
 
 def _period_row(rows: dict[str, Any], period: str, offset: int) -> dict[str, Any] | None:
-    """The row of `period` (e.g. FY27) when given, else the fiscal year `offset` (0 = current, 1 = next)."""
+    """The row of `period` (e.g. FY27) when given, else the fiscal year `offset` (0 = current, 1 = next). A fiscal year
+    that is not in the table has no row: another year must not answer for it."""
     if period and period in rows:
         return rows[period]
-    years = _fiscal_years(rows)
+    if _FISCAL_YEAR_RE.fullmatch(period or ""):
+        return None
+    years = fiscal_years(rows)
     return rows[years[offset]] if len(years) > offset else None
 
 
@@ -205,7 +215,7 @@ def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> 
     if key == "eps_rev_30d_pct":
         row = _period_row(verified.get("eps_estimate_revisions") or {}, period, 0) or {}
         now, before = _num(row.get("current")), _num(row.get("days_ago_30"))
-        return ((now / before - 1) * 100 if now is not None and before else None), unit, False
+        return (_change_pct(now, before) if now is not None and before else None), unit, False
     if key in ("eps_consensus_0y", "eps_consensus_1y"):
         rows = (verified.get("consensus_estimates") or {}).get("eps_usd") or {}
         row = _period_row(rows, "" if period == "latest" else period, 0 if key.endswith("0y") else 1) or {}
@@ -220,6 +230,28 @@ def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> 
     if key == "piotroski_f":
         return _num((verified.get("financial_health") or {}).get("piotroski_f_score")), unit, False
     return None, unit, False
+
+
+def metric_unit(key: str) -> str:
+    return _UNITS.get(key, "%")
+
+
+def named_period(period: str) -> str | None:
+    """"Q3FY26" / "FY27" when the text names one quarter or fiscal year; None for "latest", "next report"…"""
+    match = re.search(r"\b(?:Q([1-4])\s*)?FY\s*'?(?:20)?(\d{2})\b", period or "", re.IGNORECASE)
+    return f"{f'Q{match.group(1)}' if match.group(1) else ''}FY{match.group(2)}" if match else None
+
+
+def rule_signature(item: dict[str, Any]) -> str:
+    """Names the condition itself, whatever the words around it: the same metric, operator and threshold give the same
+    signature in two reports; an item without a predicate is named by its text."""
+    predicate = item.get("predicate") if isinstance(item.get("predicate"), dict) else {}
+    key, operator, level = predicate.get("metric_key"), predicate.get("operator"), _num(predicate.get("value"))
+    if key in METRIC_KEYS and key != "custom_qualitative" and operator in OPERATORS and level is not None:
+        text = f"{key}|{operator}|{level!r}"
+    else:
+        text = f"{_norm(str(item.get('indicator') or '')).strip()}|{_norm(str(item.get('threshold') or '')).strip()}"
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
 
 
 def check_predicate(predicate: Any, verified: dict[str, Any]) -> dict[str, Any] | None:

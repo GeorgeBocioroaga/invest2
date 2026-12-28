@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     FUNDAMENTALS_INTERVAL_HOURS: int = 24
     EARNINGS_INTERVAL_HOURS: int = 24
     BACKTEST_INTERVAL_HOURS: int = 24
+    ALERTS_INTERVAL_MIN: int = 60  # the alert engine (app/services/alerts.py): no AI calls
     # Daily copy of the database (VACUUM INTO) in BACKUP_DIR; the newest BACKUP_KEEP automatic copies are kept
     BACKUP_DIR: str = "data/backups"
     BACKUP_KEEP: int = 7

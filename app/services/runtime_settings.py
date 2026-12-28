@@ -53,6 +53,11 @@ KEY_PENALTY_LOW_DATA = "score.penalty.low_data"
 KEY_LOW_DATA_ENABLED = "score.low_data_penalty_enabled"
 KEY_QUALITY_WEIGHTING = "score.quality_weighting_enabled"
 KEY_REDDIT_SORTS = "reddit.sorts"
+
+# The score v2 mix (WP-08) that the button on /settings saves; keywords of save_scoring_weights()
+RECOMMENDED_WEIGHTS = {"future": 0.30, "revisions": 0.25, "quality": 0.20, "momentum": 0.25, "insider": 0.0,
+                       "sentiment": 0.0, "trend": 0.0}
+
 KEY_REDDIT_MODE = "reddit.mode"
 
 REDDIT_MODES = ("arctic", "oauth", "public_json", "rss")
@@ -107,6 +112,13 @@ class ScoringConfig:
 
 
 def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
+    # weights saved on /settings before the v2 factors existed are the user's whole mix: a factor they did not have
+    # counts 0, otherwise its default would quietly change the mix (0.5 / 0.5 → a sum of 1.45)
+    saved_before_v2 = kv.get_raw(db, KEY_WEIGHT_FUTURE) is not None and kv.get_raw(db, KEY_WEIGHT_REVISIONS) is None
+
+    def v2_default(value: float) -> float:
+        return 0.0 if saved_before_v2 else value
+
     return ScoringConfig(
         weight_trend=_float(db, KEY_WEIGHT_TREND, settings.SCORE_WEIGHT_TREND),
         weight_sentiment=_float(db, KEY_WEIGHT_SENTIMENT, settings.SCORE_WEIGHT_SENTIMENT),
@@ -121,9 +133,9 @@ def load_scoring_config(db: Session, settings: Settings) -> ScoringConfig:
         low_data_enabled=_bool(db, KEY_LOW_DATA_ENABLED, settings.LOW_DATA_PENALTY_ENABLED),
         quality_weighting_enabled=_bool(db, KEY_QUALITY_WEIGHTING, True),
         subreddit_weights=subreddit_weights(db),
-        weight_revisions=_float(db, KEY_WEIGHT_REVISIONS, settings.SCORE_WEIGHT_REVISIONS),
-        weight_quality=_float(db, KEY_WEIGHT_QUALITY, settings.SCORE_WEIGHT_QUALITY),
-        weight_insider=_float(db, KEY_WEIGHT_INSIDER, settings.SCORE_WEIGHT_INSIDER),
+        weight_revisions=_float(db, KEY_WEIGHT_REVISIONS, v2_default(settings.SCORE_WEIGHT_REVISIONS)),
+        weight_quality=_float(db, KEY_WEIGHT_QUALITY, v2_default(settings.SCORE_WEIGHT_QUALITY)),
+        weight_insider=_float(db, KEY_WEIGHT_INSIDER, v2_default(settings.SCORE_WEIGHT_INSIDER)),
     )
 
 

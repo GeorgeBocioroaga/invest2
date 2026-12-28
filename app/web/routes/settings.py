@@ -181,6 +181,18 @@ def settings_post(
     )
 
 
+@router.post("/settings/weights/reset", response_class=HTMLResponse)
+def settings_reset_weights(request: Request, db: Session = Depends(get_db)):
+    """Saves the recommended v2 weights, all seven of them; nothing else on the page changes."""
+    rs.save_scoring_weights(db, **rs.RECOMMENDED_WEIGHTS)
+    db.commit()
+    return templates.TemplateResponse(
+        request, "settings.html",
+        {**_current_values(db), "error": None,
+         "message": _("The recommended v2 weights are saved. They take effect at the next ranking run.")},
+    )
+
+
 @router.post("/settings/gemini-keys/add", response_class=HTMLResponse)
 def settings_add_gemini_key(
     request: Request,

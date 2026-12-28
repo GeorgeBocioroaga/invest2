@@ -18,6 +18,7 @@
       ("/analiza", _("Analysis"), "G A"),
       ("/performance", _("Performance"), "G P"),
       ("/watchlist", _("Watchlist"), "G W"),
+      ("/alerts", _("Alerts"), "G L"),
       ("/calendar", _("Calendar"), ""),
       ("/settings", _("Settings"), ""),
       ("/admin/status", _("Status"), ""),
@@ -29,7 +30,7 @@
         <nav class="side-nav" aria-label="{{ _('Pages') }}">
           {% for href, label, keys in nav %}
             {% set active = (path == href) or (href != "/" and path.startswith(href)) or (href == "/analiza" and path.startswith("/analiza")) or (href == "/" and path.startswith("/ticker/")) %}
-            <a href="{{ href }}" {% if active %}aria-current="page"{% endif %}>{{ label }}{% if keys %}<kbd>{{ keys }}</kbd>{% endif %}</a>
+            <a href="{{ href }}" {% if active %}aria-current="page"{% endif %}><span>{{ label }}{% if href == "/alerts" %} <span class="nav-badge" id="nav-alerts" hidden></span>{% endif %}</span>{% if keys %}<kbd>{{ keys }}</kbd>{% endif %}</a>
           {% endfor %}
         </nav>
         <div class="side-group">
@@ -64,6 +65,7 @@
         "redditApi": _("Reddit API"),
         "redditBlocked": _("blocked since %(when)s"),
         "redditOk": _("posts until %(when)s"),
+        "unreadAlerts": _("%(count)s unread alerts"),
         "covered": _("%(covered)s of %(days)s days with data"),
         "llmReady": _("ready: %(model)s"),
         "llmOff": _("stopped: the reports with the local model cannot run"),

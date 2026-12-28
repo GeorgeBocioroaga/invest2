@@ -15,6 +15,7 @@ from app.db import kv
 from app.db.models import AnalysisRun, RedditAttention, SocialComment, SocialPost, Ticker, TickerMention
 from app.db.session import db_health, get_db
 from app.services import gemini_quota
+from app.services.alerts import unread_count
 from app.services.coverage import daily_coverage
 from app.services.runtime_settings import get_reddit_mode
 from app.services.analysis import quality, runs
@@ -77,7 +78,7 @@ def metrics():
 @router.get("/api/status/summary")
 def status_summary(db: Session = Depends(get_db)):
     """The data status shown in the sidebar of every page: the newest ApeWisdom snapshot, whether the Reddit feeds
-    answer, and the last 30 days with data. Database only."""
+    answer, the last 30 days with data, and the unread alerts. Database only."""
     coverage = daily_coverage(db)
     ape = db.execute(select(func.max(RedditAttention.fetched_at), func.max(RedditAttention.date))).first()
     ape_count = db.scalar(select(func.count()).select_from(RedditAttention).where(RedditAttention.date == ape[1])) if ape and ape[1] else 0
@@ -91,6 +92,7 @@ def status_summary(db: Session = Depends(get_db)):
         "reddit": {"blocked": blocked, "mode": mode, "last_post": newest_post.isoformat() if newest_post else None},
         "days": [bool(d["posts"] or d["ape"]) for d in coverage["days"]],
         "covered": sum(1 for d in coverage["days"] if d["posts"] or d["ape"]),
+        "unread_alerts": unread_count(db),
     })
 
 

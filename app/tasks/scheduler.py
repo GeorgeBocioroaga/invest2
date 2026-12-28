@@ -14,8 +14,8 @@ from app.tasks.jobs import last_run, run_job
 
 logger = logging.getLogger(__name__)
 
-# Ordinea contează la pornire: întâi datele Reddit, apoi scorurile
-STARTUP_ORDER = ("reddit", "apewisdom", "ranking", "fundamentals", "earnings", "backtest", "backup")
+# Ordinea contează la pornire: întâi datele Reddit, apoi scorurile; alertele după datele pe care le citesc
+STARTUP_ORDER = ("reddit", "apewisdom", "ranking", "fundamentals", "earnings", "alerts", "backtest", "backup")
 STARTUP_STAGGER = timedelta(seconds=45)
 
 
@@ -26,6 +26,7 @@ def job_intervals(settings: Settings) -> dict[str, timedelta]:
         "ranking": timedelta(minutes=settings.RANKING_INTERVAL_MIN),
         "fundamentals": timedelta(hours=settings.FUNDAMENTALS_INTERVAL_HOURS),
         "earnings": timedelta(hours=settings.EARNINGS_INTERVAL_HOURS),
+        "alerts": timedelta(minutes=settings.ALERTS_INTERVAL_MIN),
         "backtest": timedelta(hours=settings.BACKTEST_INTERVAL_HOURS),
         "backup": timedelta(hours=24),
     }

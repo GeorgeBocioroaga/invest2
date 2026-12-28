@@ -45,6 +45,7 @@ from app.web.charts import format_metric, format_value
 from app.web.queries import reddit_signal
 from app.web.routes.ticker import normalize_symbol
 from app.web.templating import templates
+from app.web.thesis_views import thesis_bar
 
 router = APIRouter()
 
@@ -141,6 +142,7 @@ def analysis_page(request: Request, symbol: str, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "analysis.html", {
         "symbol": symbol,
         "row": row,
+        "thesis": thesis_bar(db, symbol),
         "payload": payload,
         "report": report,
         "report_fallback": report_fallback,

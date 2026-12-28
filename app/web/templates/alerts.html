@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="section">
+  <div class="section-header">
+    <h2>{{ _("Alerts") }}</h2>
+    <div class="section-sub">{{ _("New SEC filings, insider trades, thresholds reached, earnings, target prices, estimate revisions and hype risk, for the watchlist, your theses and the companies analysed in the last 90 days. Found by rules, without AI.") }}</div>
+  </div>
+
+  <div class="alert-bar">
+    <form class="inline-form" method="get" action="/alerts">
+      <select name="severity" aria-label="{{ _('Severity') }}">
+        <option value="">{{ _("Any severity") }}</option>
+        {% for key, label in severities.items() %}<option value="{{ key }}" {% if filters.severity == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <select name="category" aria-label="{{ _('Category') }}">
+        <option value="">{{ _("Any category") }}</option>
+        {% for key, label in categories.items() %}<option value="{{ key }}" {% if filters.category == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <input type="text" name="symbol" value="{{ filters.symbol }}" placeholder="{{ _('Symbol') }}" aria-label="{{ _('Symbol') }}" size="8" maxlength="7">
+      <label class="check-label"><input type="checkbox" name="unread" value="1" {% if filters.unread %}checked{% endif %}> {{ _("Unread only") }}</label>
+      <button class="btn ghost" type="submit">{{ _("Filter") }}</button>
+      {% if filtered %}<a class="muted reset" href="/alerts">{{ _("Clear filters") }}</a>{% endif %}
+    </form>
+    <div class="inline-form">
+      {% if unread_total %}
+      <form method="post" action="/alerts/read-all"><button class="btn ghost" type="submit">{{ _("Mark all as read") }}</button></form>
+      {% endif %}
+      <form method="post" action="/admin/alerts/now" id="scan-form"><button class="btn" type="submit" id="scan">{{ _("Check now") }}</button></form>
+    </div>
+  </div>
+  <p class="muted" id="scan-status" aria-live="polite">
+    {% if last and last.status == "error" %}{{ _("The last check failed; details on the Status page.") }}
+    {% elif last and last.run_at %}{{ _("Last check: %(when)s UTC.", when=last.run_at[:16]|replace('T', ' ')) }}
+    {% else %}{{ _("Not checked yet.") }}{% endif %}
+    {{ _("%(shown)s of %(total)s alerts shown, %(unread)s unread in all.", shown=shown, total=total, unread=unread_total) }}
+  </p>
+
+  {% for day, items in days %}
+  <h3 class="alert-day">{{ day }}</h3>
+  <ul class="alert-list">
+    {% for a in items %}{% include "partials/alert_row.html" %}{% endfor %}
+  </ul>
+  {% else %}
+  <div class="card empty">{{ _("No alerts match these filters.") if filtered else _("No alerts yet. They appear here after the first check that finds something new.") }}</div>
+  {% endfor %}
+</section>
+<script>
+  // "Check now" starts the job in the background; the page asks every 2 s and reloads when it has finished
+  (function () {
+    const text = {{ {"running": _("Checking…"), "failed": _("The check could not start.")}|tojson }};
+    const form = document.getElementById("scan-form"), button = document.getElementById("scan"), box = document.getElementById("scan-status");
+    const poll = () => fetch("/api/admin/jobs").then(r => (r.ok ? r.json() : null)).catch(() => null).then(jobs => {
+      if (jobs && !(jobs.alerts || {}).running) location.reload();
+      else setTimeout(poll, 2000);
+    });
+    const wait = () => { button.disabled = true; box.textContent = text.running; setTimeout(poll, 1000); };
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      fetch("/admin/alerts/now?async=1", { method: "POST" })
+        .then(r => { if (r.ok || r.status === 409) wait(); else throw new Error(r.status); })
+        .catch(() => { box.textContent = text.failed; });
+    });
+    if ({{ running|tojson }}) wait();
+  })();
+</script>
+{% endblock %}

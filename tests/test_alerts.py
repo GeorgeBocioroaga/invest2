@@ -1,0 +1,381 @@
+"""The alert engine (WP-09): each detector on fixed facts, and one alert per event however often the job runs. No AI, no
+network. The page is in test_alert_center.py."""
+
+from __future__ import annotations
+
+import inspect
+import json
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import func, select
+
+from app.core.config import Settings
+from app.core.i18n import catalog, gettext
+from app.db.models import (
+    CompanyAnalysis,
+    EarningsEvent,
+    FundamentalsSnapshot,
+    InvestmentThesis,
+    MarketAlert,
+    ScoreSnapshot,
+    ThesisJournalEntry,
+    Ticker,
+    WatchlistItem,
+)
+from app.services import alert_detectors as det
+from app.services import alerts, insider_scoring, sec_cache, sec_client
+from app.services.alert_types import AlertDraft, SymbolContext
+from app.services.latest_data import PricePoint
+from app.tasks import jobs, scheduler
+
+TODAY = date(2026, 12, 28)
+NOW = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+OFFLINE = Settings(_env_file=None, SEC_CONTACT_EMAIL="")
+ONLINE = Settings(_env_file=None, SEC_CONTACT_EMAIL="me@example.com")
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("a request to the SEC")
+
+    monkeypatch.setattr(sec_client, "shared_http", lambda *a: None)  # a client without a connection
+    monkeypatch.setattr(sec_client.SecClient, "_get", refuse)
+    monkeypatch.setattr(sec_client, "_ticker_map", None)
+    insider_scoring._ticker_map.cache_clear()
+
+
+def _days(count: int) -> date:
+    return TODAY - timedelta(days=count)
+
+
+def _keys(drafts: list[AlertDraft]) -> list[str]:
+    return [draft.event_key for draft in drafts]
+
+
+def _title(draft: AlertDraft) -> str:
+    return gettext(draft.text, "en", **draft.params)
+
+
+# ── SEC filings ──────────────────────────────────────────────────────────────
+
+def _submissions(*rows: tuple[str, date, str]) -> dict:
+    return {"filings": {"recent": {
+        "form": [r[0] for r in rows], "filingDate": [r[1].isoformat() for r in rows], "items": [r[2] for r in rows],
+        "accessionNumber": [f"0000000007-26-{i:06d}" for i in range(len(rows))]}}}
+
+
+def test_filings_of_the_last_14_days_by_importance():
+    drafts = det.sec_filings("MU", 7, _submissions(
+        ("10-Q", _days(0), ""), ("8-K", _days(3), "2.02,9.01"), ("8-K", _days(14), "5.02"), ("8-K", _days(4), "1.01"),
+        ("8-K", _days(5), "8.01, 9.01"), ("8-K", _days(5), ""), ("4", _days(1), ""), ("10-Q/A", _days(1), ""),
+        ("10-K", _days(15), "")), TODAY)
+    assert [d.severity for d in drafts] == ["high", "high", "high", "high", "info", "info"]
+    assert _title(drafts[0]) == "10-Q filed on 2026-12-28: quarterly report"
+    assert _title(drafts[4]) == "8-K filed on 2026-12-23: items 8.01, 9.01"
+    assert drafts[0].event_key == "sec:MU:0000000007-26-000000"
+    assert drafts[0].url == "https://www.sec.gov/Archives/edgar/data/7/000000000726000000/0000000007-26-000000-index.htm"
+
+
+def test_a_filing_index_without_items_or_filings():
+    index = _submissions(("20-F", _days(1), ""))
+    del index["filings"]["recent"]["items"]
+    assert len(det.sec_filings("TSM", 7, index, TODAY)) == 1
+    assert det.sec_filings("TSM", 7, {}, TODAY) == []
+
+
+# ── Insiders ─────────────────────────────────────────────────────────────────
+
+def _row(kind: str, value: float, days_ago: int, who: str = "Doe Jane", **more) -> dict:
+    return {"kind": kind, "value": value, "date": _days(days_ago).isoformat(), "insider": who, "executive": False,
+            "planned": None, "pct_of_holding": None, "url": "https://www.sec.gov/x", **more}
+
+
+def _view(rows: list[dict], cluster: dict | None = None, **recent) -> dict:
+    return {"summary": {"cluster": cluster, "recent": {"buys": 0, "discretionary_sell_value": 0.0, **recent}},
+            "transactions": rows}
+
+
+def test_a_cluster_of_three_buyers_in_the_last_30_days():
+    rows = [_row("buy", 50_000, d, who) for d, who in ((20, "A"), (12, "B"), (5, "C"))]
+    cluster = {"insiders": ["A", "B", "C"], "value": 150_000.0, "end": _days(5).isoformat()}
+    [draft] = det.insider_events("MU", _view(rows, cluster, buys=3), TODAY)
+    assert (draft.event_key, draft.severity) == ("insider:cluster:MU:2026-12-23", "high")
+    assert "3 insiders bought $150,000" in _title(draft)
+    assert det.insider_events("MU", _view(rows, {**cluster, "end": _days(31).isoformat()}, buys=3), TODAY) == []
+
+
+def test_an_executive_purchase_from_100k():
+    rows = [_row("buy", 60_000, 9, executive=True), _row("buy", 40_000, 3, executive=True)]
+    [draft] = det.insider_events("MU", _view(rows, buys=2), TODAY)
+    assert (draft.event_key, draft.severity) == ("insider:exec:MU:2026-12-25", "high")
+    assert det.insider_events("MU", _view(rows[:1], buys=1), TODAY) == []
+    assert det.insider_events("MU", _view([_row("buy", 9e5, 31, executive=True)], buys=1), TODAY) == []
+    assert det.insider_events("MU", _view([_row("buy", 9e5, 3)], buys=1), TODAY) == []  # a director
+
+
+def test_large_sales_outside_a_plan():
+    big = [_row("sell", 6e6, 40, planned=False), _row("sell", 1e6, 3, planned=False, pct_of_holding=35.0)]
+    total, one = det.insider_events("MU", _view(big, discretionary_sell_value=7e6), TODAY)
+    assert (total.event_key, total.severity) == (f"insider:sales:MU:{_days(40)}", "medium")
+    assert (one.event_key, one.severity) == ("insider:sale:MU:2026-12-25:Doe Jane", "medium")
+    assert "35% of their holding" in _title(one)
+    small = [*big[:1], _row("sell", 1_000, 1, planned=False)]  # a small sale later is not another event
+    assert _keys(det.insider_events("MU", _view(small, discretionary_sell_value=6_001_000), TODAY)) == [total.event_key]
+    other = _row("sell", 1e6, 2, "Roe Rick", planned=False, pct_of_holding=80.0)  # another person selling is one
+    assert len(det.insider_events("MU", _view([*big, other], discretionary_sell_value=8e6), TODAY)) == 3
+    assert det.insider_events("MU", _view(big, discretionary_sell_value=7e6, buys=1), TODAY) == []
+    planned = [{**row, "planned": True} for row in big]
+    assert det.insider_events("MU", _view(planned), TODAY) == []
+    old = [_row("sell", 1e6, 31, planned=False, pct_of_holding=35.0)]
+    assert det.insider_events("MU", _view(old, discretionary_sell_value=1e6), TODAY) == []
+    assert det.insider_events("MU", None, TODAY) == []
+
+
+# ── Thresholds ───────────────────────────────────────────────────────────────
+
+VERIFIED = {"valuation_and_price": {"price_usd": 100.0}, "profitability_and_health": {"gross_margin_ttm_pct": 65.0},
+            "quarterly_history": [{"quarter": "Q3 FY26", "eps_actual_usd": 1.0, "gross_margin_gaap_pct": 60.0}]}
+
+
+def _ctx(**values) -> SymbolContext:
+    return SymbolContext(**{"symbol": "MU", "today": TODAY, "verified": VERIFIED, "analysed_on": TODAY, **values})
+
+
+def _thesis(**values) -> InvestmentThesis:
+    return InvestmentThesis(**{"symbol": "MU", "status": "holding", **values})
+
+
+def _watch(metric: str, operator: str, value: float, period: str | None = None) -> dict:
+    return {"indicator": metric, "threshold": f"{operator} {value}", "predicate": {
+        "metric_key": metric, "operator": operator, "value": value, "period": period}}
+
+
+def test_a_threshold_of_the_report_is_announced_once_per_report():
+    report = {"watch": [_watch("gross_margin_ttm_pct", "<", 70), _watch("gross_margin_ttm_pct", "<", 50),
+                        _watch("gross_margin_quarter", "<", 70, "Q3 FY26"), "damaged"]}
+    first, second = det.watch_rules(_ctx(report=report, report_id=4))
+    assert (first.category, first.severity) == ("watch_rule", "high") and first.event_key.endswith(":a4")
+    assert second.event_key.endswith(":Q3FY26")
+    assert _title(first) == "Report threshold reached: gross_margin_ttm_pct < 70.0% (now 65.0%)"
+    again = det.watch_rules(_ctx(report=report, report_id=5))
+    assert again[0].event_key != first.event_key and again[1].event_key == second.event_key
+
+
+def test_the_rules_of_an_open_thesis():
+    rules = json.dumps([{"metric_key": "price_usd", "operator": "<=", "value": 100}])
+    [draft] = det.watch_rules(_ctx(thesis=_thesis(custom_rules_json=rules)))
+    assert draft.event_key.endswith(":2026-12") and _title(draft).startswith("Your rule is met: Share price")
+    assert det.watch_rules(_ctx(thesis=_thesis(custom_rules_json=rules, status="passed"))) == []
+
+
+def test_an_old_number_meets_no_rule():
+    def met(metric: str, **values) -> bool:
+        rules = json.dumps([{"metric_key": metric, "operator": "<=", "value": 100}])
+        return bool(det.watch_rules(_ctx(thesis=_thesis(custom_rules_json=rules), **values)))
+
+    old = PricePoint(100.0, _days(15))
+    assert met("price_usd", analysed_on=None, price=PricePoint(100.0, _days(14)))
+    assert not met("price_usd", analysed_on=_days(15), price=old) and not met("price_usd", analysed_on=None)
+    assert not met("price_usd", analysed_on=None, price=PricePoint(100.0, None))  # a price without a date
+    assert met("gross_margin_ttm_pct", analysed_on=_days(100))  # a margin holds until the next report
+    assert not met("gross_margin_ttm_pct", analysed_on=_days(101))
+    assert met("gross_margin_ttm_pct", analysed_on=None, snapshot=FundamentalsSnapshot(symbol="MU", as_of_date=TODAY))
+
+
+# ── Earnings, targets, revisions, hype ───────────────────────────────────────
+
+def test_earnings_ahead_and_reported():
+    def found(days: int, reported: float | None = None, estimate: float | None = 2.0) -> list[AlertDraft]:
+        event = EarningsEvent(symbol="MU", earnings_date=TODAY + timedelta(days=days), eps_reported=reported,
+                              eps_estimate=estimate)
+        return det.earnings_events(_ctx(earnings=(event,)))
+
+    assert _keys(found(0)) == ["earnings:upcoming:MU:2026-12-28"] and found(5)[0].severity == "info"
+    assert found(6) == [] and found(-1) == []
+    assert _keys(found(-7, 2.5)) == ["earnings:reported:MU:2026-12-21"] and found(-8, 2.5) == []
+    assert "+25.0%" in _title(found(0, 2.5)[0]) and found(0, 2.5)[0].severity == "high"
+    assert "+50.0%" in _title(found(0, -1.0, -2.0)[0])  # a smaller loss is a beat
+    assert _title(found(0, 1.0, None)[0]).endswith("EPS 1.00") and _title(found(0, 1.0, 0.0)[0]).endswith("EPS 1.00")
+
+
+def test_price_targets_of_an_open_thesis():
+    def found(price: float, as_of: date | None = TODAY, **values) -> list[str]:
+        thesis = _thesis(target_entry_price=80.0, target_exit_price=120.0, **values)
+        return _keys(det.valuation_events(_ctx(thesis=thesis, price=PricePoint(price, as_of))))
+
+    assert found(80.0) == ["val:entry:MU:80.00:2026_12"] and found(120.0) == ["val:exit:MU:120.00:2026_12"]
+    assert found(100.0) == [] and found(70.0, _days(15)) == [] and found(70.0, status="exited") == []
+    assert found(70.0, None) == []
+    assert det.valuation_events(_ctx(thesis=_thesis(target_entry_price=80.0))) == []
+
+
+def test_eps_revisions_of_five_percent():
+    def found(change: float, days_ago: int = 0) -> list[AlertDraft]:
+        trend = {"current": 10 * (1 + change / 100), "30daysAgo": 10.0}
+        snapshot = FundamentalsSnapshot(symbol="MU", as_of_date=_days(days_ago), notes_json=json.dumps(
+            {"revisions": {"trend": {"0y": trend, "+1y": trend}}}))
+        return det.revision_events(_ctx(snapshot=snapshot))
+
+    assert _keys(found(6)) == ["rev30d:MU:up:2026-12"] and _keys(found(-6)) == ["rev30d:MU:down:2026-12"]
+    assert found(6)[0].severity == "medium" and "6.0%" in _title(found(-6)[0])
+    assert found(4) == [] and found(6, 15) == [] and det.revision_events(_ctx()) == []
+
+
+def test_hype_only_with_the_flag_of_a_recent_score():
+    def found(explanation: str, days_ago: int = 0) -> list[str]:
+        score = ScoreSnapshot(symbol="MU", as_of_ts=NOW - timedelta(days=days_ago), explanation_json=explanation)
+        return _keys(det.hype_events(_ctx(score=score)))
+
+    flagged = json.dumps({"hype_risk": {"flag": True, "mentions_24h": 900}})
+    assert found(flagged) == ["hype:MU:2026-12-28"] and found(flagged, 15) == []
+    for other in ('{"hype_risk": {"flag": false}}', "{}", "[]", "null", "{", '{"hype_risk": {"flag": null}}'):
+        assert found(other) == []
+
+
+def test_every_alert_text_has_a_romanian_translation_with_the_same_fields():
+    source = inspect.getsource(det)
+    drafted = re.findall(r'"((?:[^"\\]|\\.)*%\(\w+\)s(?:[^"\\]|\\.)*)"', source)
+    assert len(drafted) >= 20
+    ro = catalog("ro")
+    for text in drafted:
+        assert text in ro, text
+        assert sorted(re.findall(r"%\(\w+\)s", text)) == sorted(re.findall(r"%\(\w+\)s", ro[text])), text
+
+
+# ── The run ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def db(db_session):
+    db_session.add_all([Ticker(symbol=s, is_valid=True) for s in ("MU", "AMD", "OLD", "PASS")])
+    db_session.flush()
+    db_session.add_all([
+        WatchlistItem(symbol="AMD", active=True),
+        InvestmentThesis(symbol="MU", status="holding", target_entry_price=80.0, updated_at=NOW),
+        InvestmentThesis(symbol="PASS", status="passed", updated_at=NOW),
+        FundamentalsSnapshot(symbol="MU", as_of_date=TODAY, current_price=75.0),
+        CompanyAnalysis(symbol="NVDA", status="ok", created_at=NOW - timedelta(days=89), payload_json="{}"),
+        CompanyAnalysis(symbol="OLD", status="ok", created_at=NOW - timedelta(days=91), payload_json="{}")])
+    db_session.commit()
+    return db_session
+
+
+def _cache_index(symbol: str, submissions: dict, cik: int = 7) -> None:
+    cache = sec_cache.default_cache()
+    cache.write("company_tickers", "company_tickers", {"0": {"ticker": symbol, "cik_str": cik}})
+    cache.write("submissions", f"CIK{cik:010d}", submissions)
+    insider_scoring._ticker_map.cache_clear()
+
+
+def _count(db) -> int:
+    return db.scalar(select(func.count()).select_from(MarketAlert))
+
+
+def test_followed_companies(db):
+    assert alerts.tracked_symbols(db, NOW) == ["AMD", "MU", "NVDA"]
+
+
+def test_the_same_events_give_no_second_alert(db):
+    _cache_index("MU", _submissions(("10-Q", _days(1), "")))
+    first = alerts.run_alerts(db, OFFLINE, now=NOW)
+    assert first == {"symbols": 3, "events": 2, "created": 2, "by_category": {"sec_filing": 1, "valuation": 1},
+                     "failed_checks": 0}
+    second = alerts.run_alerts(db, OFFLINE, now=NOW + timedelta(hours=1))
+    assert (second["events"], second["created"], _count(db)) == (2, 0, 2)
+    for row in db.execute(select(MarketAlert)).scalars():
+        alerts.dismiss(db, row.id)
+    db.commit()
+    assert alerts.run_alerts(db, OFFLINE, now=NOW)["created"] == 0  # a dismissed alert does not come back
+
+
+def test_one_run_finds_every_kind_of_event(db, monkeypatch):
+    """From the stored rows to the saved alerts: the wiring of each detector."""
+    trend = {"current": 11.0, "30daysAgo": 10.0}
+    db.scalar(select(FundamentalsSnapshot)).notes_json = json.dumps({"revisions": {"trend": {"0y": trend, "+1y": trend}}})
+    db.get(InvestmentThesis, "MU").custom_rules_json = json.dumps([{"metric_key": "price_usd", "operator": "<", "value": 90}])
+    report = {"watch": [_watch("gross_margin_ttm_pct", "<", 70)]}
+    db.add_all([
+        CompanyAnalysis(symbol="MU", status="ok", created_at=NOW - timedelta(days=5), payload_json=json.dumps(
+            {"payload_version": 3, "symbol": "MU", "verified_data": VERIFIED, "report": report})),
+        EarningsEvent(symbol="MU", earnings_date=TODAY + timedelta(days=5)),
+        EarningsEvent(symbol="MU", earnings_date=TODAY - timedelta(days=7), eps_reported=2.0, eps_estimate=1.0),
+        EarningsEvent(symbol="MU", earnings_date=TODAY + timedelta(days=6)),
+        ScoreSnapshot(symbol="MU", as_of_ts=NOW, total_score=50, explanation_json='{"hype_risk": {"flag": true}}')])
+    db.commit()
+    _cache_index("MU", _submissions(("8-K", _days(1), "2.02")))
+    buy = _view([_row("buy", 2e5, 3, executive=True)], buys=1)
+    monkeypatch.setattr(insider_scoring, "cached_insider_view", lambda symbol, now=None: buy if symbol == "MU" else None)
+    result = alerts.run_alerts(db, OFFLINE, now=NOW)
+    assert result["by_category"] == {"sec_filing": 1, "insider": 1, "watch_rule": 2, "earnings": 2, "valuation": 1,
+                                     "revision": 1, "hype": 1}
+    assert result["failed_checks"] == 0 and alerts.run_alerts(db, OFFLINE, now=NOW)["created"] == 0
+
+
+def test_the_daily_jobs_bring_data_for_every_followed_company(db, monkeypatch):
+    seen: dict[str, list[str]] = {"fundamentals": [], "earnings": []}
+    db.add(ThesisJournalEntry(symbol="PASS", created_at=NOW, entry_type="post_mortem", body="x"))
+    db.commit()
+    monkeypatch.setattr(alerts, "_now", lambda: NOW)
+    monkeypatch.setattr(jobs, "verify_ticker", lambda db, symbol: (symbol != "AMD", {}))
+    monkeypatch.setattr(jobs, "revalidate_tickers", lambda db, only_suspicious: {})
+    monkeypatch.setattr(jobs, "candidate_symbols", lambda *a: ["OLD"])
+    monkeypatch.setattr(jobs, "get_ratios_and_financials", lambda db, s: seen["fundamentals"].append(s) or {})
+    monkeypatch.setattr(jobs, "refresh_prices", lambda db, symbols: {})
+    monkeypatch.setattr(jobs, "warm_insider_cache", lambda symbols, email: {"symbols": symbols})
+    monkeypatch.setattr(jobs, "refresh_earnings", lambda db, s: seen["earnings"].append(s) or 0)
+    result = jobs._fundamentals(db, OFFLINE)
+    jobs._earnings(db, OFFLINE)
+    assert seen["fundamentals"] == ["MU", "NVDA", "OLD", "PASS"]  # PASS for its journal; AMD is not a known ticker
+    assert seen["earnings"] == ["AMD", "MU", "NVDA"] and result["insiders"]["symbols"][:3] == ["AMD", "MU", "NVDA"]
+
+
+def test_the_unique_key_decides_even_within_one_run(db):
+    draft = AlertDraft("MU", "k", "earnings", "info", "Earnings expected on %(date)s", {"date": "2026-12-30"})
+    assert alerts.store_alerts(db, [draft, draft], NOW) == [draft] and alerts.store_alerts(db, [draft], NOW) == []
+    assert _count(db) == 1
+
+
+def test_a_detector_that_fails_does_not_stop_the_others(db, monkeypatch):
+    monkeypatch.setitem(det.FROM_CONTEXT, "earnings", lambda ctx: 1 / 0)
+    result = alerts.run_alerts(db, OFFLINE, now=NOW)
+    assert result["failed_checks"] == 3 and result["by_category"] == {"valuation": 1}
+
+
+def test_the_sec_is_asked_only_with_an_email_and_given_up_after_three_failures(db, monkeypatch):
+    asked = []
+
+    def fail(self, symbol):
+        asked.append(symbol)
+        raise RuntimeError("503")
+
+    monkeypatch.setattr(sec_client.SecClient, "cik_for", fail)
+    db.add_all([Ticker(symbol=s, is_valid=True) for s in ("AA", "AB")])
+    db.flush()
+    db.add_all([WatchlistItem(symbol=s, active=True) for s in ("AA", "AB")])
+    db.commit()
+    alerts.run_alerts(db, OFFLINE, now=NOW)
+    alerts.run_alerts(db, ONLINE, cached_only=True, now=NOW)
+    assert asked == []
+    _cache_index("MU", _submissions(("10-Q", _days(1), "")))
+    assert alerts.run_alerts(db, ONLINE, now=NOW)["by_category"] == {"sec_filing": 1}  # MU: from the disk
+    assert asked == ["AA", "AB", "AMD"]
+
+
+def test_no_transaction_is_open_while_the_sec_answers(db, monkeypatch):
+    open_transactions = []
+    monkeypatch.setattr(sec_client.SecClient, "cik_for",
+                        lambda self, symbol: open_transactions.append(db.in_transaction()) or None)
+    alerts.run_alerts(db, ONLINE, now=NOW)
+    assert open_transactions == [False] * 3
+
+
+def test_the_job_is_registered():
+    assert "alerts" in jobs.JOBS and "alerts" in scheduler.STARTUP_ORDER
+    assert scheduler.STARTUP_ORDER.index("alerts") > scheduler.STARTUP_ORDER.index("earnings")
+    assert scheduler.job_intervals(OFFLINE)["alerts"] == timedelta(minutes=60)
+
+
+def test_the_live_overlay_reads_the_newest_price(db):
+    assert alerts.live_verified_overlay(db, "MU")["valuation_and_price"]["price_usd"] == 75.0

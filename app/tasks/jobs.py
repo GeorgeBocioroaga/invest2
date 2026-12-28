@@ -20,16 +20,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import BASE_DIR, Settings, get_settings
 from app.db import kv
-from app.db.models import WatchlistItem
+from app.db.models import Ticker
 from app.db.session import engine
 from app.services.aggregations import compute_daily_aggs, process_posts
+from app.services.alerts import run_alerts, tracked_symbols
 from app.services.backtest import run_backtest_cycle
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
 from app.services.insider_scoring import warm_insider_cache
 from app.services.momentum import refresh_prices
 from app.services.ranking import ape_rank_limit, candidate_symbols, rank_all, top_ranked_symbols
 from app.services.reddit_ingest import ingest_all_subreddits
-from app.services.ticker_validator import revalidate_tickers
+from app.services.thesis import ensure_ticker
+from app.services.thesis_desk import journal_symbols
+from app.services.ticker_validator import revalidate_tickers, verify_ticker
 from app.tasks.job_locks import acquire_kv_lock as _acquire_kv_lock
 from app.tasks.job_locks import pid_alive  # noqa: F401 - re-exported
 from app.tasks.job_locks import release_kv_lock as _release_kv_lock
@@ -67,11 +70,23 @@ def _ranking(db: Session, settings: Settings) -> dict:
     return {"ranked": len(results), "top": top}
 
 
+def _followed_tickers(db: Session) -> list[str]:
+    """The companies of the alerts and of the decision journal that Yahoo knows. One never validated (added by a thesis,
+    or only analysed) is validated here; its rows need the `tickers` one (foreign keys)."""
+    found = []
+    for symbol in sorted({*tracked_symbols(db), *journal_symbols(db)}):
+        ensure_ticker(db, symbol)
+        db.commit()
+        if verify_ticker(db, symbol)[0]:
+            found.append(symbol)
+        db.commit()
+    return found
+
+
 def _refresh_insiders(db: Session, settings: Settings) -> dict:
-    """The Form 4 filings behind the insider factor (the ranking only reads them from disk): the watchlist and the
-    top of the ranking."""
-    watchlist = db.execute(select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))).scalars().all()
-    symbols = [*watchlist, *top_ranked_symbols(db, settings.INSIDER_REFRESH_TOP, settings.RANKING_LOOKBACK_DAYS)]
+    """The Form 4 filings behind the insider factor (the ranking only reads them from disk): the companies of the
+    alerts and the top of the ranking."""
+    symbols = [*tracked_symbols(db), *top_ranked_symbols(db, settings.INSIDER_REFRESH_TOP, settings.RANKING_LOOKBACK_DAYS)]
     db.commit()  # no transaction stays open during the requests to the SEC
     try:
         return warm_insider_cache(symbols, settings.SEC_CONTACT_EMAIL)
@@ -83,7 +98,9 @@ def _refresh_insiders(db: Session, settings: Settings) -> dict:
 def _fundamentals(db: Session, settings: Settings) -> dict:
     revalidated = revalidate_tickers(db, only_suspicious=True)
     db.commit()
-    symbols = candidate_symbols(db, settings.RANKING_LOOKBACK_DAYS, ape_rank_limit(settings))
+    # a followed company may not be ranked, but its targets, rules and journal need fresh numbers too
+    symbols = sorted({*candidate_symbols(db, settings.RANKING_LOOKBACK_DAYS, ape_rank_limit(settings)),
+                      *_followed_tickers(db)})
     refreshed = 0
     for symbol in symbols:
         if get_ratios_and_financials(db, symbol):
@@ -100,12 +117,17 @@ def _fundamentals(db: Session, settings: Settings) -> dict:
 
 
 def _earnings(db: Session, settings: Settings) -> dict:
-    symbols = db.execute(select(WatchlistItem.symbol).where(WatchlistItem.active.is_(True))).scalars().all()
+    symbols = list(db.execute(select(Ticker.symbol).where(Ticker.symbol.in_(tracked_symbols(db)))
+                              .order_by(Ticker.symbol)).scalars())
     events = 0
     for symbol in symbols:
         events += refresh_earnings(db, symbol)
         db.commit()
     return {"symbols": len(symbols), "events": events}
+
+
+def _alerts(db: Session, settings: Settings) -> dict:
+    return run_alerts(db, settings)
 
 
 def _backtest(db: Session, settings: Settings) -> dict:
@@ -147,7 +169,9 @@ JOBS: dict[str, JobSpec] = {
         JobSpec("ranking", _ranking, "ranking", 1800, "Score calculation"),
         JobSpec("fundamentals", _fundamentals, "fundamentals", 3600,
                 "Ticker re-validation + yfinance fundamentals + daily prices (momentum) + SEC Form 4 (insiders)"),
-        JobSpec("earnings", _earnings, "earnings", 1800, "Earnings calendar for the watchlist"),
+        JobSpec("earnings", _earnings, "earnings", 1800, "Earnings calendar for the followed companies"),
+        JobSpec("alerts", _alerts, "alerts", 1800,
+                "Alerts: SEC filings, insiders, thresholds, earnings, target prices, revisions, hype (no AI)"),
         JobSpec("backtest", _backtest, "backtest", 3600, "Signal capture + returns"),
         JobSpec("backup", _backup, "backup", 1800,
                 "Retention (old hourly scores to one a day), then the daily database copy (VACUUM INTO), keeps the last N"),

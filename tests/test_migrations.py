@@ -109,6 +109,61 @@ def test_0013_on_a_database_where_init_db_already_added_the_columns(alembic_db):
     assert _factor_columns(path) == [FACTOR_COLUMNS, FACTOR_COLUMNS]
 
 
+DESK_TABLES = {"investment_theses", "thesis_journal_entries", "market_alerts"}
+
+
+def _desk_schema(path) -> dict[str, tuple]:
+    """Columns (name, required), indexes, unique constraints and foreign keys of the 0014 tables."""
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        inspector = inspect(engine)
+        return {table: (sorted((c["name"], str(c["type"]), c["nullable"]) for c in inspector.get_columns(table)),
+                        sorted((ix["name"], tuple(ix["column_names"])) for ix in inspector.get_indexes(table)),
+                        sorted(u["name"] for u in inspector.get_unique_constraints(table)),
+                        sorted(f["referred_table"] for f in inspector.get_foreign_keys(table)))
+                for table in DESK_TABLES & set(inspector.get_table_names())}
+    finally:
+        engine.dispose()
+
+
+def test_0014_creates_the_tables_of_the_models_and_takes_them_back(alembic_db, tmp_path):
+    path, config = alembic_db
+    command.upgrade(config, "0013_multifactor_v2")
+    before = _indexes(path)
+    assert _desk_schema(path) == {}
+    command.upgrade(config, "0014_thesis_and_alerts")
+    created = _desk_schema(path)
+    assert set(created) == DESK_TABLES and created["market_alerts"][2] == ["uq_market_alerts_event_key"]
+    engine = create_engine(f"sqlite:///{tmp_path / 'models.db'}")
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    assert created == _desk_schema(tmp_path / "models.db")  # the migration and init_db() make the same schema
+    command.downgrade(config, "0013_multifactor_v2")
+    assert _desk_schema(path) == {} and _indexes(path) == before
+    command.upgrade(config, "head")
+    assert _desk_schema(path) == created
+
+
+def test_0014_on_a_database_where_init_db_already_made_the_tables(alembic_db):
+    path, config = alembic_db
+    engine = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    raw = sqlite3.connect(path)
+    raw.executescript("""
+        INSERT INTO market_alerts (symbol, created_at, event_key, category, severity, title)
+            VALUES ('MU', '2026-12-01', 'sec:MU:1', 'sec_filing', 'high', 't');
+        DROP INDEX ix_market_alerts_state_created;
+    """)
+    raw.commit()
+    made = _desk_schema(path)
+    command.stamp(config, "0013_multifactor_v2")
+    command.upgrade(config, "head")
+    assert raw.execute("SELECT count(*) FROM market_alerts").fetchone() == (1,)  # nothing is lost
+    raw.close()
+    assert _desk_schema(path) != made and "ix_market_alerts_state_created" in _indexes(path)  # the index is back
+
+
 def _has_watermark(path) -> bool:
     engine = create_engine(f"sqlite:///{path}")
     try:
@@ -160,7 +215,7 @@ def test_0012_cleans_orphans_on_a_database_built_by_init_db(alembic_db):
 
 # ── python -m app.cli db-upgrade (WP-07B, defect D-06) ───────────────────────
 
-HEAD = "0013_multifactor_v2"
+HEAD = "0014_thesis_and_alerts"
 
 
 def _version(path) -> str | None:

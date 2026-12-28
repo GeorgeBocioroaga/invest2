@@ -1,0 +1,17 @@
+{# one alert of /alerts; also the answer to "Mark as read" (HTMX replaces the row) #}
+<li class="alert-row {{ 'unread' if a.unread else '' }}" id="alert-{{ a.id }}">
+  <span class="sev sev-{{ a.severity }}" title="{{ _('Severity') }}: {{ a.severity_label }}"></span>
+  <a class="mono sym" href="/analiza/{{ a.symbol }}" title="{{ _('Company analysis') }}">{{ a.symbol }}</a>
+  <div class="what">
+    <div>{{ a.title }}</div>
+    <div class="muted">{{ a.severity_label }} · {{ a.category_label }} · {{ a.when }} · <a href="/watchlist/{{ a.symbol }}">{{ _("Thesis") }}</a>{% if a.url %} · <a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">{{ _("SEC document") }} ↗</a>{% endif %}</div>
+  </div>
+  <div class="acts">
+    {% if a.unread %}
+    <form method="post" action="/alerts/{{ a.id }}/read" hx-post="/alerts/{{ a.id }}/read" hx-target="#alert-{{ a.id }}" hx-swap="outerHTML">
+      <button class="btn ghost small" type="submit">{{ _("Mark as read") }}</button></form>
+    {% endif %}
+    <form method="post" action="/alerts/{{ a.id }}/dismiss" hx-post="/alerts/{{ a.id }}/dismiss" hx-target="#alert-{{ a.id }}" hx-swap="delete">
+      <button class="btn ghost small" type="submit">{{ _("Dismiss") }}</button></form>
+  </div>
+</li>

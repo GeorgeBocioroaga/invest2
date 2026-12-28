@@ -1,0 +1,14 @@
+{# the thesis of the company, on /analiza/{symbol}; `thesis` is None when it is neither watched nor has one #}
+{% if thesis %}
+<div class="card thesis-bar">
+  {% if thesis.thesis %}
+    <span class="chip neutral">{{ thesis.status_label }}</span>
+    {% if thesis.thesis.conviction %}<span>{{ _("Conviction") }} <b class="mono">{{ thesis.thesis.conviction }}/5</b></span>{% endif %}
+    {% if thesis.thesis.target_entry_price %}<span>{{ _("Entry target") }} <b class="mono">${{ '{:,.2f}'.format(thesis.thesis.target_entry_price) }}</b></span>{% endif %}
+    {% if thesis.thesis.target_exit_price %}<span>{{ _("Exit target") }} <b class="mono">${{ '{:,.2f}'.format(thesis.thesis.target_exit_price) }}</b></span>{% endif %}
+  {% else %}
+    <span class="muted">{{ _("On your watchlist, without a written thesis") }}</span>
+  {% endif %}
+  <a href="/watchlist/{{ symbol }}">{{ _("Edit thesis & journal →") }}</a>
+</div>
+{% endif %}

@@ -64,10 +64,11 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | UC3 | Deschid un ticker și văd: mențiunile și sentimentul în timp, postările sursă, rezumatul AI al discuției, fundamentalele. | `/ticker/<X>` |
 | UC4 | Cer analiza completă a unei companii și citesc raportul. | `/analiza/<X>` |
 | UC5 | Aleg cine scrie raportul (automat / local / Gemini), dacă modelul local caută pe internet și profilul de sector. | `/analiza/<X>` |
-| UC6 | Urmăresc acțiunile din watchlist și datele lor de raportare. | `/watchlist`, `/calendar` |
+| UC6 | Urmăresc acțiunile din watchlist și datele lor de raportare. *(WP-09)* Îmi scriu teza, țintele, regulile și deciziile, și văd ce a ieșit față de SPY. | `/watchlist`, `/watchlist/<X>`, `/calendar` |
 | UC7 | Verific dacă scorul a prezis randamentele. | `/performance` |
 | UC8 | Schimb subreddit-urile, ponderile și pragurile. | `/settings` |
 | UC9 | Văd starea joburilor și le pornesc manual. | `/admin/status` |
+| UC10 | *(WP-09)* Aflu când se întâmplă ceva la companiile urmărite, fără să le verific pe rând. | `/alerts` |
 
 ---
 
@@ -135,6 +136,8 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | UI-03 | Rezumatul AI al discuției de la o postare, la cerere, în limba paginii | S | ✅ |
 | UI-04 | Watchlist și calendar de raportări | S | ✅ |
 | UI-05 | Link direct spre analiza companiei din dashboard și din watchlist *(propus)* | C | ✅ săgeata ↗ de lângă simbol |
+| UI-07 | *(WP-09)* Birou de teze: un tabel cu prețul față de ținte, scorul, verdictul AI, raportarea și alertele; pe fiecare companie, teza, regulile proprii și jurnalul de decizii (randament de la notă, minus SPY) | M | ✅ limite: dividendele și splitările nu sunt ajustate în jurnal; prețurile se actualizează zilnic |
+| UI-08 | *(WP-09)* Centru de alerte fără AI: depuneri SEC, insideri, praguri, raportări, ținte de preț, revizii EPS, hype. Un eveniment dă o singură alertă, oricât de des rulează jobul; număr de necitite în meniu | M | ✅ `python -m app.cli alerts` |
 | UI-06 | Comutator EN / RO în antet, cu alegerea memorată. Orice text nou din interfață are traducere | M | ✅ |
 
 ### 4.5 Analiza unei companii (ANL)
@@ -193,8 +196,8 @@ Aplicația ajută la decizie. Nu decide, nu tranzacționează și nu dă sfaturi
 | Q-06 | Reziliență | O sursă externă căzută nu strică pagina. Un raport eșuat păstrează cercetarea web și arată raportul anterior. O repornire nu pierde joburi, pentru că cele întârziate se recuperează la pornire | ✅ o generare întreruptă se poate relua (ANL-13) |
 | Q-07 | Securitate | <ul><li>Aplicația ascultă doar pe `127.0.0.1`.</li><li>Cheile stau în `.env`; cheile Gemini adăugate opțional din `/settings` stau în baza locală (`data/app.db` și copiile ei). Niciodată în loguri; în pagini doar mascate.</li><li>Căutarea web refuză adresele locale.</li><li>Textul de pe web nu poate da comenzi modelului.</li></ul> | ✅ (dacă expui aplicația în rețea, vezi ARHITECTURA §7). *(v5)* Redirecturile verificate pas cu pas, cererile POST de pe alte site-uri refuzate, fără scripturi și fonturi din CDN, Docker doar pe 127.0.0.1 |
 | Q-08 | Conformitate | Respectă termenii API-ului Reddit și regula SEC (≤ 10 cereri/s, email de contact; aplicația face 5/s). User-Agent cinstit. Disclaimer în subsolul fiecărei pagini. Nu stochează date personale, în afara numelor publice ale utilizatorilor Reddit | ✅ |
-| Q-09 | Testabilitate | Testele nu ating rețeaua, LM Studio sau Gemini. Toate trec înainte de orice commit (acum sunt 891, *(WP-08)*) | ✅ |
-| Q-10 | Mentenabilitate | Modulele noi sub ~400 de linii. Textul din interfață e în engleză, prin `_()`, cu traducerea în `app/locales/ro`. Documentația se actualizează odată cu funcția | ✅ *(WP-08)* toate fișierele din `app/` sub 400 de linii, verificat de un test; setările Gemini s-au mutat din `runtime_settings.py` în `gemini_settings.py`. *(v6)* `builder.py` are 350 de linii (scrierea raportului s-a mutat în `report_writer.py`); toate modulele sub 400. ◐ (27.11) `builder.py` a crescut la 436 de linii, peste țintă; restul sub 400. (22.11) după împărțire, cel mai mare modul era `builder.py` (408 linii); restul sub 400 (`pipeline.py`, `evaluation.py`, `page_excerpt.py`, `health_scores.py`, `form4.py`, `run_context.py`, `web/analysis_views.py` sunt noi) |
+| Q-09 | Testabilitate | Testele nu ating rețeaua, LM Studio sau Gemini. Toate trec înainte de orice commit (acum sunt 968, *(WP-09)*) | ✅ |
+| Q-10 | Mentenabilitate | Modulele noi sub ~400 de linii. Textul din interfață e în engleză, prin `_()`, cu traducerea în `app/locales/ro`. Documentația se actualizează odată cu funcția | ✅ *(WP-09)* tabelele noi stau în `db/thesis_models.py`, ca `models.py` să rămână sub 400 de linii. *(WP-08)* toate fișierele din `app/` sub 400 de linii, verificat de un test; setările Gemini s-au mutat din `runtime_settings.py` în `gemini_settings.py`. *(v6)* `builder.py` are 350 de linii (scrierea raportului s-a mutat în `report_writer.py`); toate modulele sub 400. ◐ (27.11) `builder.py` a crescut la 436 de linii, peste țintă; restul sub 400. (22.11) după împărțire, cel mai mare modul era `builder.py` (408 linii); restul sub 400 (`pipeline.py`, `evaluation.py`, `page_excerpt.py`, `health_scores.py`, `form4.py`, `run_context.py`, `web/analysis_views.py` sunt noi) |
 | Q-11 | Trasabilitate | Fiecare analiză își salvează intrările: date verificate, surse, cercetare, opțiuni, model, limbă. Așa un raport se poate reverifica față de datele lui | ✅ |
 
 ## 6. Constrângeri

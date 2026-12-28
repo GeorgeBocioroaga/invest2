@@ -94,13 +94,16 @@ Consecințe:
 | Ieșire | `score_snapshots`, `signal_outcomes` | un rând în `company_analyses` (payload JSON) |
 | Durată | secunde–minute pe job | ~1 min (Gemini) până la 60+ min (local cu web) |
 | Cod | `app/services/*.py` | `app/services/analysis/*` |
-| Pagini | `/`, `/ticker`, `/watchlist`, `/calendar`, `/performance` | `/analiza` |
+| Pagini | `/`, `/ticker`, `/watchlist`, `/alerts`, `/calendar`, `/performance` | `/analiza` |
 
 Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18n, `gemini_client`,
 `finance_provider.fetch_price_history`. Nu își folosesc datele una alteia:
 
 - analiza nu citește mențiunile și scorurile Reddit (ANL-17);
 - dashboard-ul nu știe ce companii au analiză (UI-05).
+
+*(WP-09)* Biroul de teze și alertele citesc din amândouă: ultimul scor și ultimele fundamentale (A), verdictul și pragurile
+„de urmărit” din ultimul raport (B). Nu scriu nimic în ele.
 
 ### 3.1 Fluxul A: semnal
 
@@ -116,7 +119,8 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
                    future_scoring + revision_scoring + quality_scoring + momentum (daily_prices)
                    + insider_scoring (doar cache-ul SEC de pe disc) + reddit_scoring ──► ranking ──► score_snapshots
 [fundamentals, zilnic] fundamentale (+ tabelele de estimări) + momentum.refresh_prices ──► daily_prices
-                   warm_insider_cache (watchlist + primele 30 din clasament) ──► data/cache/sec (WP-08)
+                   warm_insider_cache (companiile urmărite + primele 30 din clasament) ──► data/cache/sec (WP-08)
+[alerts, 60 min]   (WP-09) latest_data + verified_overlay + indexul de depuneri SEC ──► alert_detectors ──► market_alerts
 [la cerere, CLI]   reddit_history (Arctic Shift, 2 ani) ──► reddit_history_daily ──► history_backtest
                    price_factors (daily_prices) ──► backtestul factorilor de preț (kv, afișat pe /performance)
 [backtest, zilnic] capture_signals (v5: doar ultimele 7 zile, fără explanation_json) ──► signal_outcomes
@@ -146,10 +150,11 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 |---|---|---|
 | web | `web/routes/*`, `web/queries.py`, `web/charts.py`, `web/templating.py`, `web/language.py`, `web/security.py`, `templates/`, `static/` (v5: `static/vendor/` cu htmx, Alpine, Geist) | servicii, db, core |
 | tasks | `tasks/jobs.py`, `tasks/job_locks.py`, `tasks/scheduler.py` | servicii, db, core |
-| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `factor_score`, `future_scoring`, `revision_scoring`, `quality_scoring`, `insider_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `outcome_prices`, `evaluation`, `eval_stats`, `history_backtest`, `price_factors`, `coverage`, `retention`, `ticker_precision`, `sentiment_eval` | clienți, db, core |
+| domeniu A | `reddit_ingest`, `reddit_arctic`, `reddit_attention`, `reddit_history`, `ticker_extractor`, `ticker_validator`, `sentiment`, `aggregations`, `reddit_scoring`, `factor_score`, `future_scoring`, `revision_scoring`, `quality_scoring`, `insider_scoring`, `momentum`, `ranking`, `hype`, `movers`, `backtest`, `outcome_prices`, `evaluation`, `eval_stats`, `history_backtest`, `price_factors`, `coverage`, `retention`, `ticker_precision`, `sentiment_eval` |
+| teze și alerte *(WP-09)* | `thesis`, `thesis_rules`, `thesis_desk`, `latest_data`, `verified_overlay`, `alerts`, `alert_detectors`, `alert_types`; citesc și din `services/analysis/*` (`watch`, `store`) | clienți, db, core, domeniile A și B | clienți, db, core |
 | domeniu B | `services/analysis/*` | clienți, db, core |
 | clienți externi | `reddit_client`, `reddit_rss`, `arctic_shift`, `apewisdom`, `finance_provider`, `fundamentals_extra`, `gemini_client`, `local_llm`, `lmstudio_control`, `web_search`, `rss_news`, `sec_client`, `sec_cache` | core |
-| db | `db/models.py`, `db/session.py`, `db/kv.py` | core |
+| db | `db/models.py`, `db/thesis_models.py` *(WP-09, re-exportat din `models.py`)*, `db/session.py`, `db/kv.py` | core |
 | core | `core/config.py`, `core/i18n.py`, `core/logging.py`, `core/metrics.py` | — |
 
 **Reguli**
@@ -162,9 +167,9 @@ Cele două subsisteme au în comun doar infrastructura: config, sesiunea DB, i18
 
 ## 5. Date
 
-SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0013); la pornire, `init_db` creează
+SQLite în `data/app.db` (~95 MB la 27.11, mai ales prețurile zilnice și scorurile). Schema e gestionată de Alembic (migrările 0001–0014); la pornire, `init_db` creează
 tabelele lipsă și adaugă coloanele nule lipsă (`add_missing_columns`) și *(v5)* indexurile lipsă (`add_missing_indexes`), deci o bază veche merge și fără
-`alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0013 sunt
+`alembic upgrade`. Baza reală avea până la 27.11 `alembic_version` = 0006: schema o ținea la zi doar `init_db`; migrările 0007–0014 sunt
 idempotente, deci `alembic upgrade head` merge pe ea (verificat pe o copie). Comanda sigură este `python -m app.cli db-upgrade`
 (`services/db_upgrade.py`, WP-07B): face întâi o copie nouă în `data/backups/app_before_upgrade_<data>_<ora>.db` (în afara rotației
 zilnice), apoi migrările până la ultima, și afișează versiunea dinainte și de după. Dacă nu se poate face copia, nu migrează nimic.
@@ -183,6 +188,9 @@ Oprește aplicația înainte.
 | `score_snapshots` | A | 23.717 | Scorurile, cu `explanation_json`, `momentum_score` (0011) și `revision_score`, `quality_score`, `insider_score` (0013; NULL când factorul nu are date). |
 | `signal_outcomes` | A | 2.521 | Backtest live, din 11 zile de captură. `extra_json`: orizonturile +1/+5/+10/+20 și randamentul din cele 20 de zile anterioare. |
 | `watchlist_items` / `earnings_events` | A | 3 / 75 | Watchlist și calendar. |
+| `investment_theses` | teze | nou (0014) | *(WP-09)* O teză pe simbol: stare, convingere 1–5, scenarii, ținte de preț, regulile proprii (`custom_rules_json`). |
+| `thesis_journal_entries` | teze | nou (0014) | *(WP-09)* Jurnalul de decizii, cu prețul acțiunii și al SPY din ziua notei. Rămâne când teza se șterge. |
+| `market_alerts` | alerte | nou (0014) | *(WP-09)* Evenimentele găsite; `event_key` e unic (`uq_market_alerts_event_key`), deci un eveniment dă o singură alertă. |
 | `subreddit_configs` | A | — | Subreddit-urile active. |
 | `company_analyses` | B | 27 (7 simboluri) | Câte un payload JSON imutabil pe fiecare generare. |
 | `analysis_runs` | B | 24 | Fiecare generare în fundal: stare, opțiuni, progres pe etape, eroare, analiza rezultată. |
@@ -198,6 +206,26 @@ apoi ponderile se renormalizează la 1. Momentumul și insiderii fără date pri
 Ponderi implicite: Future 0,30 / revizii 0,25 / calitate 0,20 / momentum 0,25 / insideri 0 / sentiment 0 / trend 0. Ponderile
 salvate în `/settings` au prioritate. `signal_outcomes` copiază cele trei scoruri noi, deci `/performance` le evaluează
 separat. Tabelele de estimări Yahoo se salvează în `fundamentals_snapshots.notes_json` (`extra`, `estimates`, `revisions`).
+
+*(WP-09)* **Alertele** (`python -m app.cli alerts`, la 60 de minute: `ALERTS_INTERVAL_MIN`) nu folosesc AI. Companiile urmărite:
+watchlist-ul activ, tezele care nu sunt respinse sau vândute și companiile analizate în ultimele 90 de zile.
+
+| Categorie | Când apare | Importanță | Se repetă |
+|---|---|---|---|
+| `sec_filing` | 10-Q, 10-K, 20-F, 40-F, 6-K sau 8-K din ultimele 14 zile | mare; 8-K fără punctele 2.02, 1.01, 5.02: informativ | o dată pe depunere |
+| `insider` | cumpărare în grup (≥ 3 persoane în 30 de zile); conducerea cumpără ≥ 100.000 $; vânzări fără plan > 5 mil. $ în 90 de zile sau > 20% din deținere, fără cumpărări | mare; vânzările: medie | o dată pe grup / cumpărare; totalul vânzărilor, când apare una mai mare; vânzarea mare, o dată pe persoană și zi |
+| `watch_rule` | prag din ultimul raport sau regulă proprie, îndeplinite pe datele zilei | mare | o dată pe raport sau pe perioada numită; regulile proprii lunar |
+| `earnings` | raportare în ≤ 5 zile; rezultate publicate în ultimele 7 zile, cu surpriza EPS | informativ / mare | o dată |
+| `valuation` | prețul a atins ținta de intrare sau de ieșire | mare | lunar, cât timp rămâne acolo |
+| `revision` | consensul EPS s-a schimbat cu ≥ 5% în 30 de zile | medie | lunar |
+| `hype` | ultimul scor are avertismentul „hype risk” | medie | o dată pe zi |
+
+Un preț, un scor sau o estimare mai vechi de 14 zile nu dau alerte; o marjă sau un raport financiar, după 100 de zile. Joburile
+zilnice (`earnings`, `fundamentals`, cu insiderii) aduc date pentru toate companiile urmărite, iar prețurile și pentru cele cu note în jurnal. Singura sursă din rețea a jobului e indexul de depuneri SEC
+(prin cache-ul de pe disc, maximum o oră vechime; fără `SEC_CONTACT_EMAIL` se citește doar discul; după 3 erori la rând, la fel).
+`verified_overlay.overlay` pune cifrele zilnice peste datele verificate ale ultimei analize doar în memorie, și doar dacă sunt mai
+noi decât analiza; reviziile EPS doar în aceeași monedă și pentru același an fiscal. Titlul se salvează în engleză, iar
+`detail_json` păstrează textul și parametrii, deci pagina îl arată în limba aleasă.
 
 ### 5.1 Payload-ul unei analize
 
@@ -405,7 +433,7 @@ Rulare: `python -m pytest -q`.
 | T8 | Excepțiile de strat de la §4 | — | ✅ (22.11) `rss_news.py` (Google News / Yahoo RSS) și `sec_client.py` în stratul de clienți. Parserul Google News mutat în `web_search`; `SecClient` mutat lângă ceilalți clienți | S |
 | T9 | Fără backup automat | OPS-04 | ✅ Job zilnic: `VACUUM INTO data/backups/app_<data>.db`, păstrează ultimele 7 | S |
 | T10 | Evaluarea scorului nu spune cât de sigură e și pune toate datele de captură la un loc | SCR-05, SCR-06 | ✅ *(v2)* Corelație pe fiecare dată, apoi medie și statistică t; perioade nesuprapuse (sau erori Newey-West); orizonturi +1…+30 de zile; control pentru randamentul anterior; prag pe perioade independente, nu pe zile | S |
-| T11 | Cele două subsisteme nu se leagă | ANL-17, UI-05 | ✅ (22.11) Semnalul Reddit afișat în analiză; linkuri spre analiză din dashboard și din watchlist | S |
+| T11 | Cele două subsisteme nu se leagă | ANL-17, UI-05 | ✅ *(WP-09)* Biroul de teze (`/watchlist`) pune scorul, verdictul AI și alertele pe același rând. (22.11) Semnalul Reddit afișat în analiză; linkuri spre analiză din dashboard și din watchlist | S |
 | T12 | *(v2)* Clasamentul recompensează trendul Reddit, pe care studiile îl asociază cu scăderi pe 1–20 de zile | SCR-07, D3 | ✅ Imediat, fără cod: ponderea trendului la 0 din `/settings`. Apoi avertismentul „hype risk” | S |
 | T13 | *(v2)* RSS dă puține date, iar OAuth cere aprobarea Reddit | ING-02, ING-05, ING-06, D2 | ◐ (22.11) client ApeWisdom (`apewisdom.py`), capturi zilnice în `reddit_attention` (migrarea 0009), jobul `apewisdom`, candidați și trend din ApeWisdom (`reddit_attention.py`). ✅ (23.11) Arctic Shift: sursa live implicită (`reddit_arctic.py`) și importul istoric pe 2 ani (`reddit_history.py`, 445.975 de postări) cu backtestul lui (`history_backtest.py`: fără semnal). Client ApeWisdom (după verificarea termenilor); import Arctic Shift pentru backtestul istoric | M |
 | T14 | *(v2)* Cifrele derivate le scrie modelul, iar verificatorul cere potrivire exactă | ANL-18, ANL-19, ANL-20, Q-01 | ◐ (22.11) cifrele cu ID (`facts.py`, `{F…}` în prompt și în raport) și repararea țintită (`repair.py`); netestate încă pe un model real. ◐ (22.11) setul de regresie: 10 tickere, `app/services/analysis/quality.py`, `python -m app.cli quality` și tabelul din `/admin/status`. ◐ verificatorul acceptă procentele calculabile și pragurile standard (v3); ID-urile pentru cifre, repararea țintită și setul de regresie lipsesc. ID-uri pentru toate cifrele calculate; verificator cu toleranțe; reparare țintită; set de regresie de ~10 tickere | M |

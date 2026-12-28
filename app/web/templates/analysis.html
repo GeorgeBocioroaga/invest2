@@ -23,6 +23,7 @@
 
 {% if symbol %}
 <section class="section">
+  {% include "partials/analysis/thesis_bar.html" %}
   {% if not payload %}
     <div class="card an-empty">
       <p>{{ _m("There is no analysis for <strong>%(symbol)s</strong> yet.", symbol=symbol) }}</p>

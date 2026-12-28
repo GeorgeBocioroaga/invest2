@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% macro money(value) %}{{ '${:,.2f}'.format(value) if value is not none else '—' }}{% endmacro %}
+{% macro change(value) %}{% if value is not none %}<b class="mono">{{ '%+.1f%%'|format(value) }}</b>{% else %}<span class="muted">—</span>{% endif %}{% endmacro %}
+
+{% block content %}
+<section class="section">
+  <div class="muted"><a href="/watchlist">{{ _("Portfolio & Thesis Desk") }}</a></div>
+  <div class="d-title"><h2>{{ symbol }}</h2>{% if row.company_name %}<span class="name">{{ row.company_name }}</span>{% endif %}</div>
+  <div class="thesis-facts">
+    <div><span class="muted">{{ _("Price") }}{% if row.price_as_of %} · {{ row.price_as_of }}{% endif %}</span><strong>{{ money(row.price) }}</strong></div>
+    <div><span class="muted">{{ _("Score") }}</span><strong>{{ '%.0f'|format(row.total_score) if row.total_score is not none else '—' }}</strong></div>
+    <div><span class="muted">{{ _("Next earnings") }}</span><strong>{{ row.next_earnings or '—' }}</strong></div>
+    <div><span class="muted">{{ _("AI verdict") }}</span><strong class="words">{% if row.verdict %}{% for axis, rating, level in row.verdict.axes %}{{ _(rating) }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}—{% endif %}</strong></div>
+    <div class="links"><a href="/analiza/{{ symbol }}">{{ _("Company analysis") }}</a><a href="/ticker/{{ symbol }}">{{ _("Reddit signal →") }}</a></div>
+  </div>
+  {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+</section>
+
+<div class="thesis-cols">
+<div>
+<section class="card" id="thesis">
+  <h3>{{ _("Thesis") }}</h3>
+  <form class="settings-form" method="post" action="/watchlist/{{ symbol }}/thesis">
+    <div class="field-row">
+      <label>{{ _("Status") }}
+        <select name="status">{% for key, label in statuses.items() %}<option value="{{ key }}" {% if form.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>{{ _("Conviction") }}
+        <select name="conviction"><option value="">—</option>{% for n in range(1, 6) %}<option value="{{ n }}" {% if form.conviction|string == n|string %}selected{% endif %}>{{ n }}/5</option>{% endfor %}</select></label>
+      <label>{{ _("Entry target (USD)") }}
+        <input type="number" name="target_entry_price" min="0" step="any" value="{{ form.target_entry_price }}"></label>
+      <label>{{ _("Exit target (USD)") }}
+        <input type="number" name="target_exit_price" min="0" step="any" value="{{ form.target_exit_price }}"></label>
+    </div>
+    <label>{{ _("Thesis in a few sentences") }}
+      <textarea name="thesis_summary" rows="4" maxlength="{{ max_text }}">{{ form.thesis_summary }}</textarea></label>
+    <div class="field-row two">
+      <label>{{ _("Bull case") }}
+        <textarea name="bull_case" rows="6" maxlength="{{ max_text }}">{{ form.bull_case }}</textarea></label>
+      <label>{{ _("Bear case") }}
+        <textarea name="bear_case" rows="6" maxlength="{{ max_text }}">{{ form.bear_case }}</textarea></label>
+    </div>
+    <label>{{ _("What would prove it wrong") }}
+      <textarea name="invalidation_criteria" rows="3" maxlength="{{ max_text }}">{{ form.invalidation_criteria }}</textarea></label>
+    <div class="inline-form">
+      <button class="btn" type="submit" name="action" value="save">{{ _("Save thesis") }}</button>
+      {% if thesis %}<button class="btn ghost" type="submit" name="action" value="delete" formnovalidate
+        onclick="return confirm({{ _('Delete the thesis and its rules? The journal stays.')|tojson|forceescape }})">{{ _("Delete thesis") }}</button>{% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card" id="journal">
+  <h3>{{ _("Decision journal") }}</h3>
+  <p class="muted">{{ _("Each note keeps the price of its day and the last SPY close, so later you see what the stock did since, and how much more or less than the market. Dividends and splits are not adjusted.") }}</p>
+  <form class="settings-form" method="post" action="/watchlist/{{ symbol }}/journal">
+    <label>{{ _("New note") }}
+      <textarea name="body" rows="3" maxlength="{{ max_text }}" required>{{ journal_form.body }}</textarea></label>
+    <div class="inline-form">
+      <select name="entry_type" aria-label="{{ _('Note type') }}">{% for key, label in entry_types.items() %}<option value="{{ key }}" {% if journal_form.entry_type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <input class="wide" type="number" name="price_at_entry" min="0" step="any" value="{{ journal_form.price_at_entry }}" aria-label="{{ _('Price (empty = the last known)') }}" placeholder="{{ _('Price (empty = the last known)') }}">
+      <button class="btn" type="submit">{{ _("Add note") }}</button>
+    </div>
+  </form>
+  {% if journal %}
+  <ol class="journal">
+    {% for e in journal %}
+    <li>
+      <div class="head"><span class="chip neutral">{{ entry_types[e.entry_type] or e.entry_type }}</span><span class="muted">{{ e.when }}</span>
+        <form method="post" action="/watchlist/{{ symbol }}/journal/{{ e.id }}/delete"
+              onsubmit="return confirm({{ _('Delete this note?')|tojson|forceescape }})">
+          <button class="btn ghost small" type="submit" aria-label="{{ _('Delete the note from %(when)s', when=e.when) }}">{{ _("Delete") }}</button></form></div>
+      <p>{{ e.body }}</p>
+      <div class="since">
+        <span><span class="muted">{{ _("Price then") }}</span> <b class="mono">{{ money(e.price_at_entry) }}</b></span>
+        <span><span class="muted">{{ _("Since then") }}</span> {{ change(e.return_pct) }}</span>
+        <span><span class="muted">{{ _("vs. SPY") }}</span> {{ change(e.excess_pct) }}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="empty">{{ _("No notes yet.") }}</p>{% endif %}
+</section>
+</div>
+
+<div>
+<section class="card" id="rules">
+  <h3>{{ _("My rules") }}</h3>
+  <p class="muted">{{ _("A rule that becomes true gives an alert, checked on the last analysis and on the newer daily numbers.") }}</p>
+  {% if rules %}
+  <ul class="rule-list">
+    {% for r in rules %}
+    <li>
+      <div><span>{{ r.indicator }}{% if r.period %} <span class="muted">{{ r.period }}</span>{% endif %}</span> <b class="mono">{{ r.threshold }}</b>
+        <div class="muted">{% if r.value %}{{ _("now %(value)s", value=r.value) }} · {% endif %}<span class="{{ 'rule-met' if r.status == 'met' else '' }}">{{ r.status_label }}</span></div></div>
+      <form method="post" action="/watchlist/{{ symbol }}/rules">
+        <input type="hidden" name="action" value="delete"><input type="hidden" name="rule" value="{{ r.id }}">
+        <button class="btn ghost small" type="submit" aria-label="{{ _('Delete the rule: %(rule)s', rule=r.indicator ~ ' ' ~ r.threshold) }}">{{ _("Delete") }}</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form class="settings-form" method="post" action="/watchlist/{{ symbol }}/rules">
+    <input type="hidden" name="action" value="add">
+    <label>{{ _("Metric") }}
+      <select name="metric_key">{% for key, label in metrics %}<option value="{{ key }}" {% if rule_form.metric_key == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <div class="field-row three">
+      <label>{{ _("Operator") }}
+        <select name="operator">{% for op in operators %}<option value="{{ op }}" {% if rule_form.operator == op %}selected{% endif %}>{{ op }}</option>{% endfor %}</select></label>
+      <label>{{ _("Threshold") }}
+        <input type="number" name="value" step="any" required value="{{ rule_form.value }}"></label>
+      <label>{{ _("Period (optional)") }}
+        <input type="text" name="period" placeholder="Q3 FY26 / FY27" value="{{ rule_form.period }}" title="{{ _('Only for the quarterly figures (Q3 FY26) and the EPS estimates (FY27); empty = the latest') }}"></label>
+    </div>
+    <div class="inline-form"><button class="btn ghost" type="submit">{{ _("Add rule") }}</button>
+      <span class="muted">{{ _("Percentages as 70, not 0.70; amounts in USD.") }}</span></div>
+  </form>
+</section>
+
+{% if alerts %}
+<section class="card">
+  <h3>{{ _("Recent alerts") }}</h3>
+  <ul class="mini-alerts">
+    {% for a in alerts %}<li><span class="sev sev-{{ a.severity }}" title="{{ a.severity_label }}"></span><div>{% if a.url %}<a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">{{ a.title }} ↗</a>{% else %}{{ a.title }}{% endif %}<div class="muted">{{ a.when }}</div></div></li>{% endfor %}
+  </ul>
+  <a class="muted" href="/alerts?symbol={{ symbol }}">{{ _("All alerts for %(symbol)s", symbol=symbol) }}</a>
+</section>
+{% endif %}
+{% if row.in_watchlist %}
+<section class="card">
+  <h3>{{ _("Watchlist note") }}</h3>
+  <form class="inline-form" method="post" action="/watchlist">
+    <input type="hidden" name="symbol" value="{{ symbol }}"><input type="hidden" name="action" value="update">
+    <input type="text" name="notes" value="{{ row.notes or '' }}" aria-label="{{ _('Notes') }}" placeholder="{{ _('Notes') }}">
+    <button class="btn ghost" type="submit">{{ _("Update") }}</button>
+  </form>
+</section>
+{% else %}
+<form class="inline-form" method="post" action="/watchlist">
+  <input type="hidden" name="symbol" value="{{ symbol }}"><input type="hidden" name="action" value="add">
+  <button class="btn ghost" type="submit">{{ _("Add to the watchlist") }}</button>
+</form>
+{% endif %}
+</div>
+</div>
+{% endblock %}

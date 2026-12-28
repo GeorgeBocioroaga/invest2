@@ -12,10 +12,20 @@
     return d.toLocaleDateString(document.documentElement.lang || "en", { day: "numeric", month: "short" }) +
       (iso.length > 10 ? ", " + d.toLocaleTimeString(document.documentElement.lang || "en", { hour: "2-digit", minute: "2-digit" }) : "");
   };
+  // the unread alerts, next to their link: from the same answer as the data status, then after each "Mark as read"
+  function showUnread(count) {
+    const badge = document.getElementById("nav-alerts");
+    if (!badge || typeof count !== "number") return;
+    badge.hidden = count < 1;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.title = fill(T.unreadAlerts, { count });
+  }
+  document.addEventListener("alerts-changed", e => showUnread((e.detail || {}).unread));
   const box = document.getElementById("side-status");
   if (box) {
     fetch("/api/status/summary").then(r => (r.ok ? r.json() : null)).catch(() => null).then(s => {
       if (!s) return;
+      showUnread(s.unread_alerts);
       const ape = s.ape, rd = s.reddit || {};
       box.innerHTML = `
         <div class="row"><span class="dot ${ape ? "ok" : ""}"></span><span>${T.ape}<br>${ape ? fill(T.apeWhen, { when: esc(day(ape.fetched_at)), count: esc(ape.count) }) : T.apeNone}</span></div>
@@ -75,7 +85,7 @@
     if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "g") { g = Date.now(); return; }
     if (Date.now() - g > 900) return;
-    const to = { r: "/", a: "/analiza", p: "/performance", w: "/watchlist" }[e.key];
+    const to = { r: "/", a: "/analiza", p: "/performance", w: "/watchlist", l: "/alerts" }[e.key];
     if (to) { g = 0; location.href = to; }
   });
 })();

@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.db.thesis_models import InvestmentThesis, MarketAlert, ThesisJournalEntry  # noqa: F401 - registered, re-exported
 
 
 class SubredditConfig(Base):

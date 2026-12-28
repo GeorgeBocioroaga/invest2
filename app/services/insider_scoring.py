@@ -50,7 +50,7 @@ def _ticker_map(path: str, written_ns: int) -> dict[str, int]:
     return {str(row["ticker"]).upper(): int(row["cik_str"]) for row in data.values()}
 
 
-def _cached_cik(symbol: str) -> int | None:
+def cached_cik(symbol: str) -> int | None:
     path = sec_cache.default_cache().path("company_tickers", "company_tickers")
     try:
         mapping = _ticker_map(str(path), path.stat().st_mtime_ns)
@@ -61,7 +61,7 @@ def _cached_cik(symbol: str) -> int | None:
 
 def _read_cached_view(symbol: str, now: datetime) -> dict[str, Any] | None:
     cache = sec_cache.default_cache()
-    cik = _cached_cik(symbol)
+    cik = cached_cik(symbol)
     if cik is None:
         return None
     key = f"CIK{cik:010d}"
@@ -90,7 +90,7 @@ def cached_insider_view(symbol: str, now: datetime | None = None) -> dict[str, A
 
 # ── The score ────────────────────────────────────────────────────────────────
 
-def _cluster_size(cluster: dict[str, Any], transactions: list[dict[str, Any]]) -> tuple[int, float]:
+def cluster_size(cluster: dict[str, Any], transactions: list[dict[str, Any]]) -> tuple[int, float]:
     """(insiders, value) of the 30 days that end with the cluster: find_cluster reports the latest window that
     qualifies, which leaves out the first buyers of a larger group."""
     insiders, value = set(cluster.get("insiders") or []), number(cluster.get("value")) or 0.0
@@ -106,7 +106,7 @@ def _buy_points(summary: dict[str, Any], transactions: list[dict[str, Any]], sin
     signals: dict[str, dict[str, Any]] = {}
     cluster = summary.get("cluster")
     if cluster and (cluster.get("end") or since) >= since:
-        insiders, value = _cluster_size(cluster, transactions)
+        insiders, value = cluster_size(cluster, transactions)
         points = 35 + (5 if insiders >= LARGE_CLUSTER else 0) + (5 if value >= LARGE_BUY_USD else 0)
         signals["cluster_buy"] = {"points": points, "insiders": insiders, "value": value, "end": cluster.get("end")}
 

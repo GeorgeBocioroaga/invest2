@@ -11,7 +11,7 @@
 - **Model DEV:** `Claude Opus 5.6`
 - **Branch:** `cycle-3-thesis-alerts`
 - **Base Git SHA:** `8ff13e7`
-- **HEAD Git SHA:** `98de3e5` *(commitul implementării; următorul commit de pe branch doar notează acest SHA)*
+- **HEAD Git SHA:** `98de3e5` *(commitul implementării; commiturile următoare de pe branch modifică doar acest raport)*
 - **Data completării:** `2026-12-28`
 
 ---
@@ -279,7 +279,7 @@ A  tests/test_verified_overlay.py
 ## 6. Note / Zone de Atenție pentru QA
 
 1. **`python -m app.cli quality` și `alerts` apelează `init_db()`**, deci scriu în baza din `DATABASE_URL`. Rulează-le doar pe o copie temporară.
-2. **`alerts` cu `SEC_CONTACT_EMAIL` în `.env` face cereri reale la SEC.** Pentru o rulare fără rețea, setează variabila goală. Am rulat jobul o dată și cu cereri reale, pe copie: 11 companii, 4 depuneri găsite, 2,5 s, 0 erori. A actualizat și cache-ul de pe disc din `data/cache/sec`.
+2. **`alerts` cu `SEC_CONTACT_EMAIL` în `.env` face cereri reale la SEC.** Pentru o rulare fără rețea, apelează din Python `run_alerts(db, settings, cached_only=True)`. Nu te baza pe variabila goală: în PowerShell, `$env:SEC_CONTACT_EMAIL = ""` o șterge, iar aplicația citește din nou emailul din `.env`. Am rulat jobul o dată și cu cereri reale, pe copie: 11 companii, 4 depuneri găsite, 2,5 s, 0 erori. A actualizat și cache-ul de pe disc din `data/cache/sec`.
 3. **`quality`: 5 din 6 trec, ca la Ciclul 2.** Procentul total de cifre roșii e 3,6%, față de 3,0% atunci, din cauza unui raport GOOGL generat pe 24.12. Codul de bază (`8ff13e7`), rulat pe aceeași copie, dă aceleași cifre. AVGO nu trece nici acum (17% roșii, raport din 23.11).
 4. **Baza reală e încă la `0013`.** Se actualizează cu `python -m app.cli db-upgrade`, cu aplicația oprită, sau la pornire prin `init_db()`, care creează tabelele fără să schimbe versiunea Alembic.
 5. **Limite cunoscute:**

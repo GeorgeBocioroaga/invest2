@@ -13,7 +13,7 @@ from app.db.models import InvestmentThesis, MarketAlert, WatchlistItem
 from app.services import alerts
 from app.services.analysis import watch
 from app.services.thesis import MAX_TEXT, TEXT_FIELDS, desk_rows, journal_entries
-from app.services.thesis_rules import METRIC_LABELS, RULE_METRICS, load_rules, rule_id
+from app.services.thesis_rules import METRIC_LABELS, QUARTER_METRICS, RULE_METRICS, YEAR_METRICS, load_rules, rule_id
 from app.web.analysis_views import local_time
 
 ALERTS_ON_THESIS_PAGE = 10
@@ -62,15 +62,24 @@ def thesis_bar(db: Session, symbol: str) -> dict[str, Any] | None:
     return {"thesis": thesis, "status_label": status_labels().get(thesis.status, thesis.status) if thesis else None}
 
 
+def _rule_status(ctx: Any, rule: dict[str, Any], state: dict[str, Any]) -> str:
+    """The state of a rule; "stale" when its number is too old to say whether the rule is met today."""
+    status = state["status"]
+    if status in ("met", "not_met") and not ctx.is_current(
+            state.get("matched_metric") or rule["metric_key"], state.get("matched_period") or rule.get("period")):
+        return "stale"
+    return status
+
+
 def _rules_view(ctx: Any) -> list[dict[str, Any]]:
     """The saved rules with their state on today's numbers."""
     rules = load_rules(ctx.thesis)
     checked = watch.check_watch([{"indicator": rule["indicator"], "predicate": rule} for rule in rules], ctx.verified)
-    labels = {"met": _("met now"), "not_met": _("not met"), "pending": _("not reported yet")}
+    labels = {"met": _("met now"), "not_met": _("not met"), "pending": _("not reported yet"), "stale": _("stale data")}
     missing = _("no data") if ctx.analysed_on else _("no data yet: this one may need a company analysis")
     return [{"id": rule_id(rule), "indicator": _(rule["indicator"]), "period": rule.get("period"),
              "threshold": f"{rule['operator']} {watch.format_value(rule['value'], watch.metric_unit(rule['metric_key']))}",
-             "status": state["status"], "status_label": labels.get(state["status"], missing),
+             "status": (status := _rule_status(ctx, rule, state)), "status_label": labels.get(status, missing),
              "value": watch.format_value(state["value"], state["unit"]) if state["value"] is not None else None}
             for rule, state in zip(rules, checked)]
 
@@ -96,5 +105,6 @@ def thesis_page(db: Session, symbol: str, submitted: dict[str, Any] | None = Non
                                                for entry in journal_entries(db, symbol)],
         "alerts": [alert_view(alert) for alert in recent],
         "metrics": [(key, _(METRIC_LABELS[key])) for key in RULE_METRICS], "operators": tuple(watch.OPERATORS),
+        "period_metrics": [*QUARTER_METRICS, *YEAR_METRICS],
         "statuses": status_labels(), "entry_types": entry_type_labels(), "max_text": MAX_TEXT, "error": error,
     }

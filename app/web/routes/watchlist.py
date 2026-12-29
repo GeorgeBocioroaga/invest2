@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -160,7 +160,7 @@ def journal_add(request: Request, symbol: str, background: BackgroundTasks, body
 
 
 @router.post("/watchlist/{symbol}/journal/{entry_id}/delete")
-def journal_delete(symbol: str, entry_id: int, db: Session = Depends(get_db)):
+def journal_delete(symbol: str, entry_id: int = Path(..., ge=1, le=2**63 - 1), db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
     if not desk.delete_journal_entry(db, symbol, entry_id):
         raise HTTPException(status_code=404, detail=_("Unknown journal entry"))

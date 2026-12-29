@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.web.templating import templates
 from app.web.thesis_views import alert_view, alerts_by_day, category_labels, severity_labels
 
 router = APIRouter()
+MAX_ROW_ID = 2**63 - 1  # a larger number cannot be a row id in SQLite
 
 
 @router.get("/alerts", response_class=HTMLResponse)
@@ -61,14 +62,14 @@ def alerts_read_all(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/alerts/{alert_id}/read")
-def alert_read(request: Request, alert_id: int, db: Session = Depends(get_db)):
+def alert_read(request: Request, alert_id: int = Path(..., ge=1, le=MAX_ROW_ID), db: Session = Depends(get_db)):
     alert = _found(alerts.mark_read(db, alert_id))
     db.commit()
     return _answer(request, db, alert)
 
 
 @router.post("/alerts/{alert_id}/dismiss")
-def alert_dismiss(request: Request, alert_id: int, db: Session = Depends(get_db)):
+def alert_dismiss(request: Request, alert_id: int = Path(..., ge=1, le=MAX_ROW_ID), db: Session = Depends(get_db)):
     alert = _found(alerts.dismiss(db, alert_id))
     db.commit()
     return _answer(request, db, alert)

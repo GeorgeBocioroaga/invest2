@@ -28,6 +28,7 @@ from app.services import alert_detectors as det
 from app.services import alerts, insider_scoring, sec_cache, sec_client
 from app.services.alert_types import AlertDraft, SymbolContext
 from app.services.latest_data import PricePoint
+from app.services.verified_overlay import overlay
 from app.tasks import jobs, scheduler
 
 TODAY = date(2026, 12, 28)
@@ -134,6 +135,25 @@ def test_large_sales_outside_a_plan():
     assert det.insider_events("MU", None, TODAY) == []
 
 
+def test_the_limits_of_the_insider_alerts():
+    def bought(value: float) -> list[AlertDraft]:
+        return det.insider_events("MU", _view([_row("buy", value, 3, executive=True)], buys=1), TODAY)
+
+    def sold(value: float, **row) -> list[AlertDraft]:
+        rows = [_row("sell", value, 40, **{"planned": False, **row})]
+        return det.insider_events("MU", _view(rows, discretionary_sell_value=value), TODAY)
+
+    def one(pct: float) -> list[AlertDraft]:
+        rows = [_row("sell", 1e6, 3, planned=False, pct_of_holding=pct)]
+        return det.insider_events("MU", _view(rows, discretionary_sell_value=1e6), TODAY)
+
+    assert bought(99_999) == [] and len(bought(100_000)) == 1
+    assert sold(5_000_000) == [] and len(sold(5_000_001)) == 1
+    assert one(20.0) == [] and len(one(20.1)) == 1
+    unknown = [_row("sell", 6e6, 3, planned=None, pct_of_holding=35.0)]  # not known to be outside a plan
+    assert det.insider_events("MU", _view(unknown, discretionary_sell_value=6e6), TODAY) == []
+
+
 # ── Thresholds ───────────────────────────────────────────────────────────────
 
 VERIFIED = {"valuation_and_price": {"price_usd": 100.0}, "profitability_and_health": {"gross_margin_ttm_pct": 65.0},
@@ -174,7 +194,8 @@ def test_the_rules_of_an_open_thesis():
 def test_an_old_number_meets_no_rule():
     def met(metric: str, **values) -> bool:
         rules = json.dumps([{"metric_key": metric, "operator": "<=", "value": 100}])
-        return bool(det.watch_rules(_ctx(thesis=_thesis(custom_rules_json=rules), **values)))
+        verified = overlay(VERIFIED, values.get("snapshot"), values.get("price"), values.get("analysed_on", TODAY))
+        return bool(det.watch_rules(_ctx(thesis=_thesis(custom_rules_json=rules), verified=verified, **values)))
 
     old = PricePoint(100.0, _days(15))
     assert met("price_usd", analysed_on=None, price=PricePoint(100.0, _days(14)))
@@ -182,7 +203,10 @@ def test_an_old_number_meets_no_rule():
     assert not met("price_usd", analysed_on=None, price=PricePoint(100.0, None))  # a price without a date
     assert met("gross_margin_ttm_pct", analysed_on=_days(100))  # a margin holds until the next report
     assert not met("gross_margin_ttm_pct", analysed_on=_days(101))
-    assert met("gross_margin_ttm_pct", analysed_on=None, snapshot=FundamentalsSnapshot(symbol="MU", as_of_date=TODAY))
+    empty = FundamentalsSnapshot(symbol="MU", as_of_date=TODAY)  # a snapshot that brought no margin refreshes none
+    assert not met("gross_margin_ttm_pct", analysed_on=None, snapshot=empty)
+    brought = FundamentalsSnapshot(symbol="MU", as_of_date=TODAY, gross_margin=0.65)
+    assert met("gross_margin_ttm_pct", analysed_on=None, snapshot=brought)
 
 
 # ── Earnings, targets, revisions, hype ───────────────────────────────────────
@@ -379,3 +403,38 @@ def test_the_job_is_registered():
 
 def test_the_live_overlay_reads_the_newest_price(db):
     assert alerts.live_verified_overlay(db, "MU")["valuation_and_price"]["price_usd"] == 75.0
+
+
+# ── The total of the insider sales, over several runs (QA-3.2) ───────────────
+
+def _sales_view(rows: list[dict], day: date) -> dict:
+    inside = [r for r in rows if date.fromisoformat(r["date"]) >= day - timedelta(days=90)]
+    return _view(inside, discretionary_sell_value=sum(r["value"] for r in inside))
+
+
+def _sales_runs(db, monkeypatch, rows: list[dict], days_later: int) -> int:
+    now = NOW + timedelta(days=days_later)
+    view = _sales_view(rows, now.date())
+    monkeypatch.setattr(insider_scoring, "cached_insider_view", lambda symbol, now=None: view if symbol == "MU" else None)
+    return alerts.run_alerts(db, OFFLINE, now=now)["by_category"].get("insider", 0)
+
+
+WAVE = [_row("sell", 4.0e6, 80, planned=False), _row("sell", 3.0e6, 20, planned=False),
+        _row("sell", 2.5e6, 10, planned=False)]
+
+
+def test_a_sale_that_leaves_the_90_days_announces_nothing(db, monkeypatch):
+    assert _sales_runs(db, monkeypatch, WAVE, 0) == 1
+    assert _sales_runs(db, monkeypatch, WAVE, 11) == 0  # the 4.0 M left the window; no new filing
+    small = [*WAVE, _row("sell", 1_000, -12, planned=False)]
+    assert _sales_runs(db, monkeypatch, small, 13) == 0
+    wave = [*WAVE, _row("sell", 500_000, -14, planned=False)]
+    assert _sales_runs(db, monkeypatch, wave, 15) == 1
+    assert _sales_runs(db, monkeypatch, wave, 16) == 0
+
+
+def test_an_alert_saved_without_its_latest_sale_counts_from_its_key(db, monkeypatch):
+    db.add(MarketAlert(symbol="MU", created_at=NOW, event_key=f"insider:sales:MU:{_days(10)}", category="insider",
+                       severity="medium", title="t"))
+    db.commit()
+    assert _sales_runs(db, monkeypatch, WAVE, 0) == 0

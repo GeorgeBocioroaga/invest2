@@ -2,7 +2,9 @@
 "what to watch" thresholds and the user's own rules can be checked between two reports. In memory only; no network.
 
 Taken from the newest fundamentals snapshot and daily close: price, forward P/E, EV/EBITDA, the margins, the revenue
-growth, the current ratio and the EPS estimate revisions. A stored number older than the analysis changes nothing.
+growth, the current ratio and the EPS estimate revisions. A stored number older than the analysis changes nothing, and a
+price without a date is never written. The result keeps the day of each number (WP-09.1): a snapshot taken today makes
+current only what it brought.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from datetime import date
 from typing import Any
 
 from app.db.models import FundamentalsSnapshot
-from app.services.analysis.watch import fiscal_years
+from app.services.analysis.watch import METRIC_KEYS, fiscal_years, metric_value
 from app.services.factor_score import number, same_currency
 from app.services.finance_provider import snapshot_to_dict
 from app.services.latest_data import PricePoint
@@ -23,6 +25,16 @@ TREND_FIELDS = {"current": "current", "7daysAgo": "days_ago_7", "30daysAgo": "da
 # the fiscal years of a company without an analysis: Yahoo says "this one" and "the next one", not which they are
 UNNAMED_YEARS = ("FY00", "FY01")
 SAME_YEAR_TOLERANCE = 0.02
+
+
+class OverlayDict(dict):
+    """verified_data with the day each number in it is from: `metric_dates` by metric_key, `period_dates` by the fiscal
+    year of the EPS estimate revisions. A plain copy of it loses the days."""
+
+    def __init__(self, data: dict[str, Any], metric_dates: dict[str, date], period_dates: dict[str, date]) -> None:
+        super().__init__(data)
+        self.metric_dates = metric_dates
+        self.period_dates = period_dates
 
 
 def _known(values: dict[str, float | None]) -> dict[str, float]:
@@ -44,32 +56,55 @@ def _year_labels(verified: dict[str, Any], metrics: dict[str, Any]) -> tuple[str
 
 
 def _revisions(verified: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
+    """The rows of the estimate table the snapshot renews, by fiscal year."""
     trend = (metrics.get("revisions") or {}).get("trend") or {}
-    rows = dict(verified.get("eps_estimate_revisions") or {})
+    fresh: dict[str, Any] = {}
     if not trend or not same_currency(metrics.get("extra") or {}):
-        return rows
+        return fresh
     for label, period in zip(_year_labels(verified, metrics), ("0y", "+1y")):
-        fresh = _known({name: number((trend.get(period) or {}).get(source)) for source, name in TREND_FIELDS.items()})
-        if "current" in fresh and "days_ago_30" in fresh:
-            rows[label] = fresh
-    return rows
+        row = _known({name: number((trend.get(period) or {}).get(source)) for source, name in TREND_FIELDS.items()})
+        if "current" in row and "days_ago_30" in row:
+            fresh[label] = row
+    return fresh
+
+
+def _tables_day(metrics: dict[str, Any], snapshot: FundamentalsSnapshot) -> date:
+    """The day the estimate tables were read: a snapshot can repeat those of an earlier one (keep_last_tables)."""
+    read_on = metrics.get("tables_at")
+    return date.fromisoformat(read_on) if isinstance(read_on, str) else snapshot.as_of_date
+
+
+def _analysis_dates(verified: dict[str, Any], analysed_on: date | None) -> tuple[dict[str, date], dict[str, date]]:
+    """The days of what the analysis itself holds (metric_dates, period_dates)."""
+    if analysed_on is None:
+        return {}, {}
+    metrics = {key: analysed_on for key in METRIC_KEYS if metric_value(key, verified)[0] is not None}
+    return metrics, dict.fromkeys(verified.get("eps_estimate_revisions") or {}, analysed_on)
 
 
 def overlay(verified: dict[str, Any] | None, snapshot: FundamentalsSnapshot | None, price: PricePoint | None,
-            analysed_on: date | None = None) -> dict[str, Any]:
+            analysed_on: date | None = None) -> OverlayDict:
     """A new dict; `verified` is not changed. `analysed_on`: the day of the analysis it comes from."""
     result = dict(verified or {})
+    metric_dates, period_dates = _analysis_dates(result, analysed_on)
     valuation = dict(result.get("valuation_and_price") or {})
     health = dict(result.get("profitability_and_health") or {})
     if snapshot is not None and (analysed_on is None or snapshot.as_of_date >= analysed_on):
         metrics = snapshot_to_dict(snapshot)
-        valuation.update(_known({name: number(metrics.get(source)) for source, name in VALUATION_FIELDS.items()}))
-        health.update({name: round(value * 100, 4) for source, name in PERCENT_FIELDS.items()
-                       if (value := number(metrics.get(source))) is not None})
-        health.update(_known({"current_ratio": number((metrics.get("extra") or {}).get("current_ratio"))}))
-        result["eps_estimate_revisions"] = _revisions(result, metrics)
-    if price is not None:
-        newer = analysed_on is None or (price.as_of is not None and price.as_of >= analysed_on)
-        if newer or valuation.get("price_usd") is None:
+        multiples = _known({name: number(metrics.get(source)) for source, name in VALUATION_FIELDS.items()})
+        ratios = {name: round(value * 100, 4) for source, name in PERCENT_FIELDS.items()
+                  if (value := number(metrics.get(source))) is not None}
+        ratios |= _known({"current_ratio": number((metrics.get("extra") or {}).get("current_ratio"))})
+        read_on = _tables_day(metrics, snapshot)
+        rows = _revisions(result, metrics) if analysed_on is None or read_on >= analysed_on else {}
+        valuation.update(multiples)
+        health.update(ratios)
+        result["eps_estimate_revisions"] = {**(result.get("eps_estimate_revisions") or {}), **rows}
+        metric_dates.update(dict.fromkeys([*multiples, *ratios], snapshot.as_of_date))
+        period_dates.update(dict.fromkeys(rows, read_on))
+    if price is not None and price.as_of is not None:
+        if analysed_on is None or price.as_of >= analysed_on or valuation.get("price_usd") is None:
             valuation["price_usd"] = price.value
-    return {**result, "valuation_and_price": valuation, "profitability_and_health": health}
+            metric_dates["price_usd"] = price.as_of
+    data = {**result, "valuation_and_price": valuation, "profitability_and_health": health}
+    return OverlayDict(data, metric_dates, period_dates)

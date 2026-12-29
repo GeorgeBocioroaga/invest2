@@ -91,7 +91,7 @@
     {% for r in rules %}
     <li>
       <div><span>{{ r.indicator }}{% if r.period %} <span class="muted">{{ r.period }}</span>{% endif %}</span> <b class="mono">{{ r.threshold }}</b>
-        <div class="muted">{% if r.value %}{{ _("now %(value)s", value=r.value) }} · {% endif %}<span class="{{ 'rule-met' if r.status == 'met' else '' }}">{{ r.status_label }}</span></div></div>
+        <div class="muted">{% if r.value %}{{ r.value if r.status == 'stale' else _("now %(value)s", value=r.value) }} · {% endif %}<span class="{{ 'rule-met' if r.status == 'met' else '' }}">{{ r.status_label }}</span></div></div>
       <form method="post" action="/watchlist/{{ symbol }}/rules">
         <input type="hidden" name="action" value="delete"><input type="hidden" name="rule" value="{{ r.id }}">
         <button class="btn ghost small" type="submit" aria-label="{{ _('Delete the rule: %(rule)s', rule=r.indicator ~ ' ' ~ r.threshold) }}">{{ _("Delete") }}</button></form>
@@ -109,11 +109,25 @@
       <label>{{ _("Threshold") }}
         <input type="number" name="value" step="any" required value="{{ rule_form.value }}"></label>
       <label>{{ _("Period (optional)") }}
-        <input type="text" name="period" placeholder="Q3 FY26 / FY27" value="{{ rule_form.period }}" title="{{ _('Only for the quarterly figures (Q3 FY26) and the EPS estimates (FY27); empty = the latest') }}"></label>
+        <input type="text" name="period" placeholder="Q3 FY26 / FY27" data-latest="{{ _('latest value only') }}" value="{{ rule_form.period }}" title="{{ _('Only for the quarterly figures (Q3 FY26) and the EPS estimates (FY27); empty = the latest') }}"></label>
     </div>
     <div class="inline-form"><button class="btn ghost" type="submit">{{ _("Add rule") }}</button>
       <span class="muted">{{ _("Percentages as 70, not 0.70; amounts in USD.") }}</span></div>
   </form>
+  <script>
+    // only the quarterly figures and the EPS estimates have a period; for the rest the field is off and empty
+    (function () {
+      const metric = document.querySelector("#rules select[name=metric_key]"), period = document.querySelector("#rules input[name=period]");
+      const dated = {{ period_metrics|tojson }}, example = period.placeholder;
+      const follow = () => {
+        period.disabled = !dated.includes(metric.value);
+        period.placeholder = period.disabled ? period.dataset.latest : example;
+        if (period.disabled) period.value = "";
+      };
+      metric.addEventListener("change", follow);
+      follow();
+    })();
+  </script>
 </section>
 
 {% if alerts %}

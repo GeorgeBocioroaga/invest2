@@ -65,8 +65,9 @@ def _quarter(history: list[dict[str, Any]], text: str) -> tuple[dict[str, Any] |
     return None, True
 
 
-def _metric(indicator: str, verified: dict[str, Any]) -> tuple[float | None, str, bool] | None:
-    """(the verified value, its unit, pending) for an indicator the app knows; None when it does not know it."""
+def _metric(indicator: str, verified: dict[str, Any]) -> tuple[str, float | None, str, bool] | None:
+    """(the metric read, the verified value, its unit, pending) for an indicator the app knows; None when it does not
+    know it."""
     text = _norm(indicator)
     health = verified.get("profitability_and_health") or {}
     history = [q for q in verified.get("quarterly_history") or [] if isinstance(q, dict)]
@@ -75,33 +76,33 @@ def _metric(indicator: str, verified: dict[str, Any]) -> tuple[float | None, str
     if "gross margin" in text or "marja bruta" in text:
         if _QUARTER_RE.search(indicator):
             row, pending = _quarter(history, indicator)
-            return (row or {}).get("gross_margin_gaap_pct"), "%", pending
+            return "gross_margin_quarter", (row or {}).get("gross_margin_gaap_pct"), "%", pending
         value = health.get("gross_margin_ttm_pct")
         if value is None and history:
-            value = history[-1].get("gross_margin_gaap_pct")
-        return value, "%", False
+            return "gross_margin_quarter", history[-1].get("gross_margin_gaap_pct"), "%", False
+        return "gross_margin_ttm_pct", value, "%", False
     if "operating margin" in text or "marja operationala" in text:
-        return health.get("operating_margin_ttm_pct"), "%", False
+        return "operating_margin_ttm_pct", health.get("operating_margin_ttm_pct"), "%", False
     if "net debt to ebitda" in text or "datoria neta pe ebitda" in text or "net debt/ebitda" in text:
-        return health.get("net_debt_to_ebitda"), "x", False
+        return "net_debt_to_ebitda", health.get("net_debt_to_ebitda"), "x", False
     if "current ratio" in text:
-        return health.get("current_ratio"), "x", False
+        return "current_ratio", health.get("current_ratio"), "x", False
     if "net debt" in text or "datoria neta" in text:
         cash, debt = health.get("cash_usd"), health.get("total_debt_usd")
-        return (debt - cash if cash is not None and debt is not None else None), "usd", False
+        return "net_debt_usd", (debt - cash if cash is not None and debt is not None else None), "usd", False
     if "operating cash flow" in text or "cashflow operational" in text or "flux de numerar operational" in text:
-        return health.get("operating_cashflow_ttm_usd"), "usd", False
+        return "operating_cashflow_ttm_usd", health.get("operating_cashflow_ttm_usd"), "usd", False
     if ("eps" in text and _QUARTER_RE.search(indicator)
             and not any(w in text for w in ("estimate", "estimar", "revizi", "revision", "consens"))):
         row, pending = _quarter(history, indicator)
-        return (row or {}).get("eps_actual_usd"), "usd_share", pending
+        return "eps_actual_quarter", (row or {}).get("eps_actual_usd"), "usd_share", pending
     if ("venituri" in text or "revenue" in text) and _QUARTER_RE.search(indicator) and \
             not any(w in text for w in ("guidance", "ghidaj", "consens", "growth", "crestere")):
         row, pending = _quarter(history, indicator)
-        return (row or {}).get("revenue_usd"), "usd", pending
+        return "revenue_quarter", (row or {}).get("revenue_usd"), "usd", pending
     if "insider" in text and ("sell" in text or "vanzar" in text):
-        insiders = verified.get("insiders") or {}
-        return (insiders.get("last_90_days") or {}).get("discretionary_sell_value_usd"), "usd", False
+        window = (verified.get("insiders") or {}).get("last_90_days") or {}
+        return "insider_discretionary_sell_90d_usd", window.get("discretionary_sell_value_usd"), "usd", False
     return None
 
 
@@ -119,21 +120,22 @@ def _revisions(indicator: str, threshold: str, verified: dict[str, Any]) -> dict
     rows = verified.get("eps_estimate_revisions") or {}
     key = next((k for k in rows if period and k.replace(" ", "").upper().endswith(f"FY{period.group(1)}")), None)
     row = rows.get(key) if key else None
+    read = {"matched_metric": "eps_rev_30d_pct", "matched_period": key}
     if not row or row.get("current") is None or row.get("days_ago_30") in (None, 0):
-        return {"status": "unknown"}
+        return {**read, "status": "unknown"}
     found = _number(threshold)
     if found and found[1] in ("", "usd") and (_BELOW.search(threshold) or _ABOVE.search(threshold)):
         # "the mean FY28 EPS falls below 15.00 USD": the consensus itself against the level
         level = found[0]
         met = row["current"] < level if _BELOW.search(threshold) else row["current"] > level
-        return {"status": "met" if met else "not_met", "value": row["current"], "unit": "usd_share"}
+        return {**read, "status": "met" if met else "not_met", "value": row["current"], "unit": "usd_share"}
     change = _change_pct(row["current"], row["days_ago_30"])
     negative_rule = any(w in rule for w in ("negativ", "in jos", "down", "negative", "scadere"))
     positive_rule = any(w in rule for w in ("in sus", "upward", "positive", "continuarea"))
     if negative_rule == positive_rule:
-        return {"status": "unknown"}
+        return {**read, "status": "unknown"}
     met = change < 0 if negative_rule else change > 0
-    return {"status": "met" if met else "not_met", "value": round(change, 1), "unit": "%"}
+    return {**read, "status": "met" if met else "not_met", "value": round(change, 1), "unit": "%"}
 
 
 def _condition(threshold: str, unit: str) -> Callable[[float], bool] | None:
@@ -232,6 +234,17 @@ def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> 
     return None, unit, False
 
 
+def _period_read(key: str, verified: dict[str, Any], period: str) -> str | None:
+    """The period of the number metric_value() read; None for the latest figure. An EPS revision always has one: its
+    fiscal year, the first of the table when the period names none."""
+    if key == "eps_rev_30d_pct":
+        rows = verified.get("eps_estimate_revisions") or {}
+        if period in rows:
+            return period
+        return None if _FISCAL_YEAR_RE.fullmatch(period) else next(iter(fiscal_years(rows)), None)
+    return None if period == "latest" else period
+
+
 def metric_unit(key: str) -> str:
     return _UNITS.get(key, "%")
 
@@ -262,18 +275,21 @@ def check_predicate(predicate: Any, verified: dict[str, Any]) -> dict[str, Any] 
     key, operator, level = predicate.get("metric_key"), predicate.get("operator"), _num(predicate.get("value"))
     if key not in METRIC_KEYS or key == "custom_qualitative" or operator not in OPERATORS or level is None:
         return None
-    value, unit, pending = metric_value(key, verified, str(predicate.get("period") or "latest"))
+    period = str(predicate.get("period") or "latest")
+    value, unit, pending = metric_value(key, verified, period)
+    read = {"value": None, "unit": unit, "checked_by": "predicate", "matched_metric": key,
+            "matched_period": _period_read(key, verified, period)}
     if pending:
-        return {"status": "pending", "value": None, "unit": unit, "checked_by": "predicate"}
+        return {**read, "status": "pending"}
     if value is None:
-        return {"status": "unknown", "value": None, "unit": unit, "checked_by": "predicate"}
-    met = OPERATORS[operator](value, level)
-    return {"status": "met" if met else "not_met", "value": value, "unit": unit, "checked_by": "predicate"}
+        return {**read, "status": "unknown"}
+    return {**read, "status": "met" if OPERATORS[operator](value, level) else "not_met", "value": value}
 
 
 def check_watch(items: list[dict[str, Any]], verified: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Every item with {status, value, unit} added (value = the new verified value, when known): the structured
-    predicate when the item has one, else the reading of its text."""
+    predicate when the item has one, else the reading of its text. matched_metric and matched_period name the number
+    that was read, so its age can be checked."""
     verified = verified or {}
     checked = []
     for item in items or []:
@@ -289,7 +305,8 @@ def check_watch(items: list[dict[str, Any]], verified: dict[str, Any] | None) ->
         else:
             metric = _metric(indicator, verified)
             if metric is not None:
-                value, unit, pending = metric
+                key, value, unit, pending = metric
+                result.update(matched_metric=key, matched_period=named_period(indicator))
                 condition = _condition(threshold, unit)
                 if pending:
                     result.update(status="pending", unit=unit)

@@ -33,7 +33,7 @@
     {% if last and last.status == "error" %}{{ _("The last check failed; details on the Status page.") }}
     {% elif last and last.run_at %}{{ _("Last check: %(when)s UTC.", when=last.run_at[:16]|replace('T', ' ')) }}
     {% else %}{{ _("Not checked yet.") }}{% endif %}
-    {{ _("%(shown)s of %(total)s alerts shown, %(unread)s unread in all.", shown=shown, total=total, unread=unread_total) }}
+    <span id="alert-counts" data-total="{{ total }}" data-text="{{ _('%(shown)s of %(total)s alerts shown, %(unread)s unread in all.') }}">{{ _("%(shown)s of %(total)s alerts shown, %(unread)s unread in all.", shown=shown, total=total, unread=unread_total) }}</span>
   </p>
 
   {% for day, items in days %}
@@ -46,6 +46,18 @@
   {% endfor %}
 </section>
 <script>
+  // "Mark as read" and "Dismiss" change a row without a reload: the summary follows the rows on the page
+  (function () {
+    const counts = document.getElementById("alert-counts");
+    const rows = () => document.querySelectorAll(".alert-row").length;
+    const atLoad = rows(), total = Number(counts.dataset.total);
+    document.addEventListener("alerts-changed", e => setTimeout(() => {  // after htmx has swapped the row
+      const shown = rows();
+      counts.textContent = counts.dataset.text.replace("%(shown)s", shown)
+        .replace("%(total)s", total - (atLoad - shown)).replace("%(unread)s", (e.detail || {}).unread);
+    }, 0));
+  })();
+
   // "Check now" starts the job in the background; the page asks every 2 s and reloads when it has finished
   (function () {
     const text = {{ {"running": _("Checking…"), "failed": _("The check could not start.")}|tojson }};

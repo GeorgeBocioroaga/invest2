@@ -8,13 +8,12 @@ from typing import Any
 
 from app.db.models import EarningsEvent, FundamentalsSnapshot, InvestmentThesis, ScoreSnapshot
 from app.db.thesis_models import CLOSED_STATUSES
+from app.services.analysis import watch
 from app.services.latest_data import PricePoint
+from app.services.verified_overlay import OverlayDict
 
 STALE_DAYS = 14  # a price, score or estimate table older than this says nothing about today
 REPORTED_DAYS = 100  # a margin or a ratio changes with the quarterly report
-# what a daily snapshot renews in the verified data (verified_overlay.py); the rest is as old as the analysis
-SNAPSHOT_METRICS = ("pe_forward", "ev_ebitda", "eps_rev_30d_pct", "gross_margin_ttm_pct", "operating_margin_ttm_pct",
-                    "revenue_growth_yoy_pct", "current_ratio")
 MARKET_METRICS = ("price_usd", "pe_forward", "ev_ebitda", "eps_rev_30d_pct", "eps_consensus_0y", "eps_consensus_1y")
 
 
@@ -51,13 +50,22 @@ class SymbolContext:
     def is_recent(self, day: date | None) -> bool:
         return day is not None and day >= self.today - timedelta(days=STALE_DAYS)
 
-    def is_current(self, metric: Any) -> bool:
-        """Whether the number behind a threshold is new enough for an alert today."""
-        source = None
-        if metric == "price_usd":
-            source = self.price.as_of if self.price else None
-        elif metric in SNAPSHOT_METRICS:
-            source = self.snapshot.as_of_date if self.snapshot else None
-        days = [day for day in (source, self.analysed_on) if day is not None]
+    def is_current(self, metric: str | None, period: str | None = None) -> bool:
+        """Whether the number behind a threshold is new enough for an alert today. `period`: the fiscal year of an EPS
+        revision (None or "latest": the first one of the table, which watch.metric_value reads)."""
+        day = self._day_of(metric, period)
         limit = STALE_DAYS if metric in MARKET_METRICS else REPORTED_DAYS
-        return bool(days) and max(days) >= self.today - timedelta(days=limit)
+        return day is not None and day >= self.today - timedelta(days=limit)
+
+    def _day_of(self, metric: str | None, period: str | None) -> date | None:
+        """The day of that number: never the day of a snapshot that did not bring it."""
+        if not isinstance(self.verified, OverlayDict):  # nothing says what was renewed: only a dated price can be newer
+            price_day = self.price.as_of if self.price and metric == "price_usd" else None
+            if price_day and (self.analysed_on is None or price_day >= self.analysed_on):
+                return price_day
+            return self.analysed_on if watch.metric_value(metric, self.verified)[0] is not None else None
+        if metric == "eps_rev_30d_pct":
+            if period in (None, "latest"):
+                period = next(iter(watch.fiscal_years(self.verified.get("eps_estimate_revisions") or {})), None)
+            return self.verified.period_dates.get(period, self.analysed_on)
+        return self.verified.metric_dates.get(metric, self.analysed_on)

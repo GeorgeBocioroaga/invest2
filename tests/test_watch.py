@@ -115,3 +115,28 @@ def test_predicate_wins_over_the_text_and_text_is_the_fallback():
         legacy = {"indicator": "Gross margin (GAAP)", "threshold": "below 70%", "predicate": predicate}
         assert check_watch([legacy], FULL)[0]["status"] == "not_met"
         assert "checked_by" not in check_watch([legacy], FULL)[0]
+
+
+# ── The number each check read (WP-09.1) ─────────────────────────────────────
+
+def test_each_check_names_the_number_it_read():
+    verified = {"quarterly_history": [{"quarter": "Q3 FY26", "gross_margin_gaap_pct": 60.0}],
+                "eps_estimate_revisions": {"FY27": {"current": 6.0, "days_ago_30": 5.0}}}
+
+    def text(indicator: str, threshold: str) -> dict:
+        return check_watch([{"indicator": indicator, "threshold": threshold}], verified)[0]
+
+    assert text("Gross margin", "below 65%")["matched_metric"] == "gross_margin_quarter"  # no TTM figure
+    got = text("EPS FY27 revisions", "positive revisions")
+    assert (got["matched_metric"], got["matched_period"]) == ("eps_rev_30d_pct", "FY27")
+    got = check_predicate({"metric_key": "eps_rev_30d_pct", "operator": ">", "value": 0, "period": "latest"}, verified)
+    assert (got["matched_metric"], got["matched_period"]) == ("eps_rev_30d_pct", "FY27")
+
+
+@pytest.mark.parametrize("before, now, change", [(-2.0, -1.0, 50.0), (-1.0, -2.0, -100.0)])
+def test_the_change_of_a_negative_eps(before, now, change):
+    verified = {"eps_estimate_revisions": {"FY27": {"current": now, "days_ago_30": before}}}
+    rule = {"metric_key": "eps_rev_30d_pct", "operator": "<", "value": 1000, "period": "FY27"}
+    assert check_predicate(rule, verified)["value"] == pytest.approx(change)
+    text = check_watch([{"indicator": "EPS revisions FY27", "threshold": "negative revisions"}], verified)[0]
+    assert text["value"] == pytest.approx(change) and text["status"] == ("met" if change < 0 else "not_met")

@@ -55,7 +55,7 @@ def _conviction(value: Any) -> int | None:
 
 
 def _text(value: Any) -> str | None:
-    text = str(value or "").strip()
+    text = str(value or "").replace("\r\n", "\n").strip()  # a browser sends a line end as two characters
     if len(text) > MAX_TEXT:
         raise ValueError(_("A text can have at most %(max)s characters", max=MAX_TEXT))
     return text or None
@@ -135,7 +135,8 @@ def _benchmark(db: Session, price: PricePoint | None) -> PricePoint | None:
 
 def add_journal_entry(db: Session, symbol: str, entry_type: str, body: str,
                       price_at_entry: Any = None) -> ThesisJournalEntry:
-    """Saves a note with the prices of the moment (the last ones in the database) and the latest analysis."""
+    """Saves a note with the prices of the moment (the last ones in the database) and the latest analysis. A price
+    typed by hand can be from any day, so no SPY price goes with it."""
     symbol = clean_symbol(symbol)
     if entry_type not in ENTRY_TYPES:
         raise ValueError(_("Unknown journal entry type"))
@@ -143,10 +144,11 @@ def add_journal_entry(db: Session, symbol: str, entry_type: str, body: str,
     if text is None:
         raise ValueError(_("Write something in the note"))
     price, known = _price(price_at_entry), None
+    typed = price is not None
     ensure_ticker(db, symbol)
-    if price is None and (known := latest_prices(db, [symbol]).get(symbol)):
+    if not typed and (known := latest_prices(db, [symbol]).get(symbol)):
         price = known.value
-    spy, analysis = _benchmark(db, known), latest_analyses(db, [symbol]).get(symbol)
+    spy, analysis = None if typed else _benchmark(db, known), latest_analyses(db, [symbol]).get(symbol)
     entry = ThesisJournalEntry(symbol=symbol, created_at=_now(), entry_type=entry_type, body=text, price_at_entry=price,
                                spy_price_at_entry=spy.value if spy else None,
                                analysis_id=analysis.id if analysis else None)

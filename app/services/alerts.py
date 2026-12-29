@@ -86,6 +86,24 @@ def live_verified_overlay(db: Session, symbol: str) -> dict[str, Any]:
     return load_contexts(db, [symbol], today())[0].verified
 
 
+def _latest_sale(event_key: str, detail_json: str | None) -> str:
+    """The newest sale the alert counted; the date in its key for one saved before the detail had it."""
+    try:
+        return str(json.loads(detail_json or "{}")["params"]["latest_date"])
+    except (ValueError, KeyError, TypeError):
+        return event_key.rsplit(":", 1)[-1]
+
+
+def covered_sales(db: Session, symbols: Collection[str]) -> dict[str, str]:
+    """For each symbol, the newest insider sale its alerts on the total already counted, the dismissed ones too."""
+    rows = db.execute(select(MarketAlert.symbol, MarketAlert.event_key, MarketAlert.detail_json).where(
+        MarketAlert.symbol.in_(symbols), MarketAlert.event_key.like("insider:sales:%"))).all()
+    covered: dict[str, str] = {}
+    for symbol, key, detail in rows:
+        covered[symbol] = max(covered.get(symbol, ""), _latest_sale(key, detail))
+    return covered
+
+
 # ── The SEC filing index ─────────────────────────────────────────────────────
 
 class _FilingIndex:
@@ -114,14 +132,16 @@ class _FilingIndex:
 
 # ── The run ──────────────────────────────────────────────────────────────────
 
-def detect(ctx: SymbolContext, filings: _FilingIndex, now: datetime) -> tuple[list[AlertDraft], int]:
+def detect(ctx: SymbolContext, filings: _FilingIndex, now: datetime,
+           covered_sales_until: str | None = None) -> tuple[list[AlertDraft], int]:
     """(events, detectors that failed): one that fails is logged and the others still run."""
     def sec() -> list[AlertDraft]:
         found = filings.read(ctx.symbol)
         return detectors.sec_filings(ctx.symbol, *found, ctx.today) if found else []
 
     def insider() -> list[AlertDraft]:
-        return detectors.insider_events(ctx.symbol, insider_scoring.cached_insider_view(ctx.symbol, now), ctx.today)
+        view = insider_scoring.cached_insider_view(ctx.symbol, now)
+        return detectors.insider_events(ctx.symbol, view, ctx.today, covered_sales_until=covered_sales_until)
 
     checks = {"sec_filing": sec, "insider": insider,
               **{name: (lambda check=check: check(ctx)) for name, check in detectors.FROM_CONTEXT.items()}}
@@ -151,12 +171,13 @@ def store_alerts(db: Session, drafts: list[AlertDraft], now: datetime | None = N
 
 def run_alerts(db: Session, settings: Settings, cached_only: bool = False, now: datetime | None = None) -> dict[str, Any]:
     now = now or _now()
-    contexts = load_contexts(db, tracked_symbols(db, now), now.date())
+    symbols = tracked_symbols(db, now)
+    contexts, covered = load_contexts(db, symbols, now.date()), covered_sales(db, symbols)
     db.commit()  # no transaction stays open during the requests to the SEC
     filings = _FilingIndex(settings.SEC_CONTACT_EMAIL, cached_only)
     drafts, failed = [], 0
     for ctx in contexts:
-        found, errors = detect(ctx, filings, now)
+        found, errors = detect(ctx, filings, now, covered.get(ctx.symbol))
         drafts += found
         failed += errors
     fresh = store_alerts(db, drafts, now)

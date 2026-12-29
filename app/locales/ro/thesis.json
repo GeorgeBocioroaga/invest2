@@ -114,6 +114,8 @@
   "Write something in the note": "Scrie ceva în notă",
   "met now": "îndeplinită acum",
   "not met": "neîndeplinită",
+  "stale data": "date vechi",
+  "latest value only": "doar ultima valoare",
   "now %(value)s": "acum %(value)s",
   "vs. SPY": "față de SPY",
   "vs. entry": "față de intrare",

@@ -43,6 +43,19 @@ def test_overlay_never_mixes_fiscal_years_or_currencies():
 
 
 def test_overlay_without_an_analysis_uses_the_daily_numbers():
-    alone = overlay(None, _snapshot(TODAY), PricePoint(55.0, None))
+    alone = overlay(None, _snapshot(TODAY), PricePoint(55.0, TODAY))
     assert alone["valuation_and_price"]["price_usd"] == 55.0 and len(alone["eps_estimate_revisions"]) == 2
     assert overlay(None, None, None)["valuation_and_price"] == {}
+    assert "price_usd" not in overlay(None, None, PricePoint(55.0, None))["valuation_and_price"]  # no date, no price
+
+
+def test_overlay_dates_each_number_it_holds():
+    analysed = TODAY - timedelta(days=200)
+    new = overlay(VERIFIED, _snapshot(TODAY), PricePoint(55.0, None), analysed)
+    assert isinstance(new, dict) and new["valuation_and_price"]["price_usd"] == 50.0
+    assert new.metric_dates["price_usd"] == analysed
+    assert new.metric_dates["pe_forward"] == new.metric_dates["gross_margin_ttm_pct"] == TODAY
+    assert "current_ratio" not in new.metric_dates and new.period_dates == {"FY27": TODAY}
+    kept = overlay(VERIFIED, _snapshot(TODAY, currency="TWD"), None, analysed)
+    assert kept.period_dates == {"FY27": analysed}
+    assert overlay(VERIFIED, None, None).metric_dates == {}  # no analysis day: nothing is dated

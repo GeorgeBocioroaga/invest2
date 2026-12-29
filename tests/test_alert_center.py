@@ -80,3 +80,15 @@ def test_labels_cover_every_category_and_severity():
 def test_an_alert_with_damaged_details_shows_its_stored_title(db_session):
     for damaged in (None, "{", "[]", '{"params": {}}', '{"text": "x", "params": 3}'):
         assert alerts.alert_title(MarketAlert(title="Stored", detail_json=damaged)) == "Stored"
+
+
+def test_an_id_too_large_for_the_database_is_refused(client):
+    for action in ("read", "dismiss"):
+        assert client.post(f"/alerts/{10 ** 30}/{action}").status_code == 422
+        assert client.post(f"/alerts/0/{action}").status_code == 422
+
+
+def test_the_summary_line_follows_the_rows(client):
+    page = client.get("/alerts").text
+    assert 'id="alert-counts" data-total="3"' in page and "3 of 3 alerts shown, 3 unread in all." in page
+    assert 'addEventListener("alerts-changed"' in page

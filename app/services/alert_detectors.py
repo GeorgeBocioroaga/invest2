@@ -104,7 +104,14 @@ def _purchases(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]],
     return drafts
 
 
-def _sales(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]], today: date) -> list[AlertDraft]:
+def _sold_since(rows: list[dict[str, Any]], covered: str | None) -> bool:
+    """Whether enough was sold after the newest sale an alert already counted: a total that changed only because an old
+    sale left the window is not news."""
+    return covered is None or sum(number(r.get("value")) or 0.0 for r in rows if r["date"] > covered) >= EXECUTIVE_BUY_USD
+
+
+def _sales(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]], today: date,
+           covered_sales_until: str | None = None) -> list[AlertDraft]:
     """Sales known to be outside a 10b5-1 plan, when nobody bought in the last 90 days: one alert for the total, named
     by its largest sale (a small one later is not news), and one for each insider who sold much of their holding."""
     recent = summary.get("recent") or {}
@@ -113,11 +120,11 @@ def _sales(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]], tod
     if recent.get("buys") or not unplanned:
         return []
     drafts, total = [], number(recent.get("discretionary_sell_value")) or 0.0
-    if total > MASSIVE_SALES_USD:
+    if total > MASSIVE_SALES_USD and _sold_since(unplanned, covered_sales_until):
         largest = max(unplanned, key=lambda r: (number(r.get("value")) or 0.0, r["date"]))
         drafts.append(AlertDraft(symbol, f"insider:sales:{symbol}:{largest['date']}", "insider", "medium",
                                  "Insider sales without a 10b5-1 plan: %(value)s in 90 days, no purchases",
-                                 {"value": _usd(total)}))
+                                 {"value": _usd(total), "latest_date": max(r["date"] for r in unplanned)}))
     big = [r for r in unplanned
            if r["date"] >= month.isoformat() and (number(r.get("pct_of_holding")) or 0.0) > BIG_SALE_PCT]
     for sale in sorted(big, key=lambda r: r["pct_of_holding"], reverse=True):  # one alert per person and day
@@ -129,13 +136,15 @@ def _sales(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]], tod
     return drafts
 
 
-def insider_events(symbol: str, view: dict[str, Any] | None, today: date) -> list[AlertDraft]:
-    """From insider_scoring.cached_insider_view()."""
+def insider_events(symbol: str, view: dict[str, Any] | None, today: date, *,
+                   covered_sales_until: str | None = None) -> list[AlertDraft]:
+    """From insider_scoring.cached_insider_view(). `covered_sales_until`: the newest sale of the total already
+    announced."""
     if view is None:
         return []
     summary, rows = view.get("summary") or {}, view.get("transactions") or []
     since = (today - timedelta(days=CLUSTER_DAYS)).isoformat()
-    return _purchases(symbol, summary, rows, since) + _sales(symbol, summary, rows, today)
+    return _purchases(symbol, summary, rows, since) + _sales(symbol, summary, rows, today, covered_sales_until)
 
 
 # ── Thresholds: the report's "what to watch" and the user's rules ────────────
@@ -154,9 +163,12 @@ def _threshold(item: dict[str, Any]) -> str:
 def _met(ctx: SymbolContext, items: list[dict[str, Any]], origin: str, anchor: str, text: str) -> list[AlertDraft]:
     drafts = []
     for item in watch.check_watch(items, ctx.verified):
-        if item.get("status") != "met" or not ctx.is_current(_predicate(item).get("metric_key")):
+        predicate = _predicate(item)
+        read = item.get("matched_metric") or predicate.get("metric_key")
+        period = item.get("matched_period") or predicate.get("period")
+        if item.get("status") != "met" or not ctx.is_current(read, period):
             continue
-        named = watch.named_period(str(_predicate(item).get("period") or ""))
+        named = watch.named_period(str(predicate.get("period") or ""))
         drafts.append(AlertDraft(
             ctx.symbol, f"watch:{origin}:{ctx.symbol}:{watch.rule_signature(item)}:{named or anchor}", "watch_rule",
             "high", text, {"indicator": str(item.get("indicator") or "")[:120], "threshold": _threshold(item),

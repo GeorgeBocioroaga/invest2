@@ -24,12 +24,13 @@ from app.db.models import (
     Ticker,
     WatchlistItem,
 )
+from app.db import kv
 from app.db.session import get_db
 from app.main import app
 from app.services import runtime_settings as rs
 from app.services import thesis as desk
 from app.services.latest_data import PricePoint
-from app.services.thesis_rules import METRIC_LABELS, RULE_METRICS, validate_rule
+from app.services.thesis_rules import METRIC_LABELS, QUARTER_METRICS, RULE_METRICS, YEAR_METRICS, validate_rule
 
 from tests.test_analysis import _fake_payload
 
@@ -352,10 +353,14 @@ def test_the_old_watchlist_form_still_works(client, db):
 def test_weights_saved_before_the_new_factors_leave_them_at_zero(db):
     settings = Settings(_env_file=None)
     assert rs.load_scoring_config(db, settings).weights["revisions"] == settings.SCORE_WEIGHT_REVISIONS > 0
-    rs.save_scoring_weights(db, 0.2, 0.1, 0.7)
+    # a profile saved before the v2 factors: only the four keys of v1, as the old /settings wrote them
+    for key, value in ((rs.KEY_WEIGHT_TREND, 0.2), (rs.KEY_WEIGHT_SENTIMENT, 0.1), (rs.KEY_WEIGHT_FUTURE, 0.7),
+                       (rs.KEY_WEIGHT_MOMENTUM, 0.0)):
+        kv.set_raw(db, key, str(value))
     db.commit()
     weights = rs.load_scoring_config(db, settings).weights
     assert (weights["revisions"], weights["quality"], weights["insider"]) == (0.0, 0.0, 0.0)
+    assert (weights["trend"], weights["sentiment"], weights["future"]) == (0.2, 0.1, 0.7)
 
 
 def test_the_reset_button_saves_the_recommended_weights(client, db):
@@ -366,3 +371,45 @@ def test_the_reset_button_saves_the_recommended_weights(client, db):
     weights = rs.load_scoring_config(db, Settings(_env_file=None)).weights
     assert weights == {"trend": 0.0, "sentiment": 0.0, "future": 0.30, "momentum": 0.25, "revisions": 0.25,
                        "quality": 0.20, "insider": 0.0}
+
+
+# ── Small fixes of the Cycle 3 audit (WP-09.1) ───────────────────────────────
+
+def test_a_price_typed_by_hand_is_not_compared_with_spy(db):
+    _close(db, "MU", 100.0)
+    _close(db, "SPY", 500.0)
+    typed = desk.add_journal_entry(db, "MU", "note", "bought long ago", "50")
+    assert typed.spy_price_at_entry is None
+    [view] = desk.journal_entries(db, "MU")
+    assert view["return_pct"] == pytest.approx(100.0) and view["excess_pct"] is None
+
+
+def test_line_ends_of_a_browser_count_as_one_character(db):
+    typed = "a\r\n" * 6800  # 13 600 characters in the textarea, 20 400 as a browser sends them
+    assert desk.save_thesis(db, "MU", bull_case=typed).bull_case == ("a\n" * 6800).strip()
+    assert desk.add_journal_entry(db, "MU", "note", typed).body.count("\n") == 6799
+    with pytest.raises(ValueError):
+        desk.save_thesis(db, "MU", bull_case="a\r\n" * 10_001)
+
+
+def test_the_period_field_knows_which_metrics_have_periods(client):
+    page = client.get("/watchlist/MU").text
+    assert json.dumps([*QUARTER_METRICS, *YEAR_METRICS]) in page and "period.disabled" in page
+    assert 'name="period"' in page and 'name="period" disabled' not in page  # without JavaScript it stays usable
+
+
+def test_an_old_number_is_shown_as_stale_not_as_met(client, db):
+    db.add(CompanyAnalysis(symbol="MU", status="ok", created_at=NOW - timedelta(days=200), payload_json=json.dumps(
+        {"payload_version": 3, "verified_data": {"profitability_and_health": {"gross_margin_ttm_pct": 60.0}}})))
+    desk.save_thesis(db, "MU", status="holding")
+    desk.save_rules(db, "MU", [{"metric_key": "gross_margin_ttm_pct", "operator": "<", "value": 65}])
+    db.commit()
+    page = client.get("/watchlist/MU").text
+    assert "stale data" in page and "met now" not in page and "now 60.0%" not in page and "60.0%" in page
+    client.cookies.set("lang", "ro")
+    assert "date vechi" in client.get("/watchlist/MU").text
+
+
+def test_an_id_too_large_for_the_database_is_refused(client):
+    assert client.post(f"/watchlist/MU/journal/{10 ** 30}/delete").status_code == 422
+    assert client.post("/watchlist/MU/journal/0/delete").status_code == 422

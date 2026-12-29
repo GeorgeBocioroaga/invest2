@@ -1,9 +1,9 @@
 # Evaluare Arhitecturală & Plan Master de Execuție (`Invest2`)
 
 > **Arhitect:** Gemini 4 Carbon (High)  
-> **Ultima actualizare:** 2026-12-28  
-> **Baseline Git SHA (`main`):** *(vezi commit-ul de deschidere Ciclu 3 de deasupra lui `9957e3f`)*  
-> **Ciclu Activ Curent:** **CICLUL 3 (`WP-09` — Investment Thesis Desk, Decision Journal & Automated Event/Alert Center)**  
+> **Ultima actualizare:** 2026-12-29  
+> **Baseline Git SHA (`main`):** `8ff13e7` | **Branch Activ:** `cycle-3-thesis-alerts` (`HEAD` auditat: `d968464`)  
+> **Ciclu Activ Curent:** **SUB-CICLUL 3.1 (`WP-09.1` — Remediere Constatări QA Ciclul 3: Proveniență Date Alerte, Dedup Vânzări Insider & Teste la Limită)**  
 > **Stare Ciclu Activ:** `READY_FOR_DEV`
 
 ---
@@ -29,7 +29,7 @@ Toate pachetele de mai jos sunt implementate și integrate pe `main` (și sincro
 |---|---|---|---|
 | **Ciclul 1** | **`WP-07B` (Hardening Post-v6)** | `.dockerignore` + `D5`, thread-safety `runs.py`, protocol tool-calls `web_research.py`, Windows-safe `SecDiskCache`, `GET /settings` read-only + `TRUSTED_PROXY_HOSTS`, fallback `trailingPegRatio`, 0 warnings, `cli db-upgrade`. | ✅ **ÎNCHIS (`0271942`)** |
 | **Ciclul 2** | **`WP-08` (Quant Engine v2)** | Split `runtime_settings.py`, `future_scoring` v2, `revision_scoring`, `quality_scoring`, `insider_scoring`, `mom_12_1_vol` + `sector_pct`, migrarea `0013`, UI & evaluare `/performance`. | ✅ **ÎNCHIS (`9957e3f`)** |
-| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟢 **`READY_FOR_DEV` (ACTIV)** |
+| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟡 **SUB-CICLUL 3.1 ACTIV (`READY_FOR_DEV` pe `cycle-3-thesis-alerts`)** |
 | **Ciclul 4** | **`WP-10` + `WP-11` (Compare & Lab)** | Pagina `/compare` (matrice 2–6 simboluri pe 7 blocuri + preseturi AI Value-Chain + sinteză comparativă AI verificată) și `valuation_lab.js` (simulator interactiv client-side Reverse/Forward DCF & Burry Capex/SBC Stress-Test cu paritate matematică față de Python). | ⏳ `PLANNED` |
 | **Ciclul 5** | **`WP-12` + `WP-13` + `WP-14` (Search, Export & Ops)** | Migrarea `0015_fts5_search_index.py` + căutare globală `FTS5` sanitizată + Command Palette `Ctrl+K`, export dosar Markdown (`/analiza/{symbol}/export.md`) + selector versiuni istorice & diff arbitrar + `@media print`, comanda `python -m app.cli doctor` + `pyproject.toml` (`ruff`/`pytest`) + `scripts/verify.ps1` + notele `P3` (`Makefile`, `_binds`, `design-demos/`) + sincronizare finală documentație. | ⏳ `PLANNED` |
 
@@ -159,3 +159,84 @@ Toate pachetele de mai jos sunt implementate și integrate pe `main` (și sincro
 - **`AC-3.4` (Alert Engine & Idempotență):** Jobul `alerts` (`python -m app.cli alerts` și scheduler) generează corect toate cele 6 familii de alerte fără niciun apel LLM, iar rularea repetată pe aceleași date creează **`0` duplicate** datorită `uq_market_alerts_event_key`.
 - **`AC-3.5` (UI `/alerts`, `/watchlist`, Sidebar `G L` & `/analiza`):** Toate rutele `GET` (`/alerts`, `/watchlist`, `/watchlist/{symbol}`, `/analiza/{symbol}`, `/api/status/summary`) fac **0 apeluri de rețea** și **0 scrieri DB**; compatibilitatea cu vechile `POST /watchlist` și `POST /watchlist/toggle` este 100% păstrată; `test_i18n_coverage.py` trece integral.
 - **`AC-3.6` (Invarianți Globali & Git):** `python -m pytest -q` trece 100% într-un singur proces cu **0 warnings** și **0 apeluri de rețea**, `ticker-precision` și `quality` (pe copie temporară!) fără regresii, `data/app.db*` complet neatinsă (SHA-256 identic), commit curat pe branch-ul `cycle-3-thesis-alerts` și raport complet în `docs/workflow/DEV_REPORT.md`.
+
+---
+
+## 3.4 Specificație Detaliată pentru SUB-CICLUL 3.1 (ACTIV) — `WP-09.1: Remediere Constatări QA Ciclul 3`
+
+### Context & Decizii de Arbitraj Arhitect (pe baza auditului QA pe `8ff13e7..d968464`)
+
+QA (`Claude Sonnet 5.6`) a validat `AC-3.1`, `AC-3.2`, `AC-3.3`, `AC-3.5`, `AC-3.6` ca `PASS` (`968 passed, 0 warnings`, migrare `0014` idempotentă, 0 scrieri pe GET, 0 vulnerabilități XSS/CSRF/SSRF), dar a respins `AC-3.4` (`FAIL_NEEDS_FIX`) din cauza unui defect real **`P1` (`QA-3.1`)**, confirmat prin reproducere directă de Arhitect, plus 3 constatări **`P2` (`QA-3.2`..`QA-3.4`)** și 10 note **`P3` (`QA-3.5`..`QA-3.14`)**.
+
+1. **Decizie Arhitect pe `QA-3.1` (`P1`) + `QA-3.5` (`P3`):** Se adoptă modelul cu **proveniență explicită pe fiecare metrică și perioadă reîmprospătată** în `verified_overlay.overlay()`, cu interzicerea scrierii în `verified` a prețului fără dată (`PricePoint(val, None)`) și cu alinierea afișării regulilor pe `/watchlist/{symbol}` (`thesis_views._rules_view`) la aceeași verificare `is_current()`.
+2. **Decizie Arhitect pe cheile `insider:cluster` și `insider:exec`:** **Se păstrează formatul actual din plan** (`insider:cluster:{symbol}:{cluster['end']}` și `insider:exec:{symbol}:{last['date']}`). Spre deosebire de `QA-3.2` (unde alerta de vânzări se repeta la simpla trecere a timpului fără nicio depunere nouă), fiecare achiziție nouă pe piața deschisă (Form 4 cod `P`) a unui executiv sau care extinde un cluster de ≥ 3 insideri este un eveniment SEC nou, rar și cu semnal ridicat.
+3. **Triajul `P2` / `P3`:**
+   - **Intră în Sub-ciclul 3.1:** `QA-3.1` (`P1`), `QA-3.2` (`P2`), `QA-3.3` (`P2`), `QA-3.4` (`P2`), plus `P3`-urile locale cu risc minim pe fișierele deja deschise: `QA-3.5`, `QA-3.6`, `QA-3.7a`, `QA-3.8`, `QA-3.9`, `QA-3.14`. (`QA-3.11` a fost remediat direct de Arhitect în `docs/ARHITECTURA.md`, iar `QA-3.12` se închide prin noul `DEV_REPORT.md`.)
+   - **Amânate explicit pentru Ciclul 5 (`WP-14 — Polish & Ops`):** `QA-3.7b/c` (afișarea datei prețului vechi în jurnal), `QA-3.10` (traducerile preexistente `"Pret"` / `"Notes"` / `"Update"` din `dashboard.json`) și `QA-3.13` (redirectul generic `/admin/{job}/now` fără JS din `routes/admin.py`).
+
+---
+
+### Sarcini Exacte de Remediere pentru DEV (pe branch-ul `cycle-3-thesis-alerts`)
+
+#### Task 3.1.1 — Proveniență Exactă pe Metrică/Perioadă & Guard pe Preț Fără Dată (`QA-3.1` + `QA-3.5`)
+- **Fișiere vizate:** `app/services/verified_overlay.py`, `app/services/alert_types.py`, `app/services/analysis/watch.py`, `app/services/alert_detectors.py`, `app/web/thesis_views.py`, `app/locales/ro/thesis.json`, `tests/test_verified_overlay.py`, `tests/test_alerts.py`, `tests/test_thesis.py`.
+- **Design tehnic obligatoriu:**
+  1. **Interzicerea prețului fără dată (`S5`):** În `verified_overlay.overlay()`, un `PricePoint` cu `price.as_of is None` (fallback din `tickers.current_price`) **nu se scrie niciodată** în `valuation["price_usd"]` și nu primește dată! Un `PricePoint` cu `price.as_of is not None` se scrie când `analysed_on is None or price.as_of >= analysed_on or valuation.get("price_usd") is None` și înregistrează data efectivă `price.as_of`.
+  2. **Proveniență atașată rezultatului `overlay()` (`OverlayDict(dict)`):**
+     - `overlay(verified, snapshot, price, analysed_on)` întoarce o subclasă ușoară de `dict` (ex. `OverlayDict(dict)`, 100% compatibilă cu `isinstance(..., dict)` și cu apelurile existente `SymbolContext(..., verified=overlay(...))`, inclusiv blocul de reproducere din `QA_REPORT.md` §3!), purtând:
+       - `metric_dates: dict[str, date]` — populat inițial cu `analysed_on` **doar** când `analysed_on is not None` și **doar** pentru metricile din `watch.METRIC_KEYS` care au efectiv o valoare non-`None` în `verified`-ul de bază (ex. în `S5`, dacă analiza de azi are `verified = {}`, `price_usd` **nu** intră în `metric_dates`!);
+       - `period_dates: dict[str, date]` — populat inițial cu `analysed_on` (dacă `analysed_on is not None`) pentru fiecare cheie de perioadă (`"FY26"`, `"FY27"`, etc.) prezentă în `verified["eps_estimate_revisions"]`.
+     - La suprapunerea `snapshot` (`snapshot is not None` și `analysed_on is None or snapshot.as_of_date >= analysed_on`):
+       - Fiecare câmp scalar din `snapshot` (`pe_forward`, `ev_ebitda`, `gross_margin_ttm_pct`, `operating_margin_ttm_pct`, `revenue_growth_yoy_pct`, `current_ratio`) actualizează `metric_dates[metric] = snapshot.as_of_date` **numai dacă valoarea din `snapshot` nu a fost `None` și a fost scrisă efectiv** (`S1`);
+       - În `_revisions()`: **numai** etichetele de an fiscal scrise efectiv din `snapshot` primesc `period_dates[label] = snapshot.as_of_date`. Dacă anul fiscal s-a schimbat (`S2`), moneda diferă la un ADR (`S3`), sau lipsește `trend` (`S4`), perioadele nescrise păstrează `analysed_on` (sau nimic dacă `analysed_on is None`). Pentru `eps_rev_30d_pct` cu perioada `"latest"` / `None`, data efectivă este `period_dates.get(first_key)` pentru prima cheie din `eps_estimate_revisions` (exact rândul pe care îl evaluează `watch.metric_value`!).
+  3. **Potrivire metrică/perioadă în `watch.py` și `SymbolContext.is_current()`:**
+     - `watch.check_predicate` și `watch.check_watch` atașează pe rezultatul fiecărui item evaluat `"matched_metric"` și `"matched_period"` (inclusiv când un item textual legacy din raport potrivește reviziile sau o metrică prin `_revisions` / `_metric`).
+     - `SymbolContext.is_current(metric: str | None, period: str | None = None) -> bool` citește data efectivă din `self.verified` (`OverlayDict`), aplicând `STALE_DAYS = 14` pentru `MARKET_METRICS` și `REPORTED_DAYS = 100` pentru metricile raportate periodic. Dacă într-un test unitar izolat `self.verified` este un `dict` simplu (netrecut prin `overlay()`), fallback-ul nu creditează niciodată `self.snapshot.as_of_date` (folosește `self.price.as_of` doar pentru `price_usd` când e datat și mai nou, respectiv `self.analysed_on` doar dacă metrica există în `self.verified`).
+     - `alert_detectors._met` apelează `ctx.is_current(item.get("matched_metric") or _predicate(item).get("metric_key"), item.get("matched_period") or _predicate(item).get("period"))`.
+  4. **Alinierea UI pe `/watchlist/{symbol}` (`QA-3.5`):**
+     - În `app/web/thesis_views.py` (`_rules_view(ctx)`), dacă o regulă are `state["status"] in ("met", "not_met")`, dar `not ctx.is_current(rule["metric_key"], rule.get("period"))`, starea afișată devine `"stale"` cu eticheta `_("stale data")` (tradusă `"date vechi"` în `app/locales/ro/thesis.json`), astfel încât pagina tezei să nu mai afișeze `"met now"` pe cifre expirate de 200 de zile.
+  5. **Corectarea `tests/test_alerts.py:185` + Testele `S0`–`S5`:**
+     - În `test_an_old_number_meets_no_rule()` (`tests/test_alerts.py`), helperul `met()` trebuie să treacă `verified` prin `overlay(VERIFIED, snapshot, price, analysed_on)`: linia 185 cu `FundamentalsSnapshot(symbol="MU", as_of_date=TODAY)` **fără** `gross_margin` trebuie să dea `False` (`not met(...)`), iar un `FundamentalsSnapshot(symbol="MU", as_of_date=TODAY, gross_margin=0.65)` trebuie să dea `True`.
+     - Adaugă teste explicite pentru **toate cele 6 scenarii `S0`–`S5`** din `QA_REPORT.md` §3 (atât pentru regulile proprii ale tezei, cât și pentru pragurile din raportul AI și pentru afișarea `"stale data"` în `thesis_views`).
+
+#### Task 3.1.2 — Eliminarea Re-Alertării la Îmbătrânirea Ferestrei de 90 Zile la `insider:sales` (`QA-3.2`)
+- **Fișiere vizate:** `app/services/alert_detectors.py`, `app/services/alerts.py`, `tests/test_alerts.py`.
+- **Design tehnic obligatoriu:**
+  1. Păstrează `alert_detectors.py` 100% funcție pură (fără acces la DB): adaugă parametrul keyword opțional `covered_sales_until: str | None = None` la `insider_events(symbol, view, today, *, covered_sales_until=None)` și `_sales(...)`.
+  2. La emiterea unui `AlertDraft` pentru totalul vânzărilor (`insider:sales:{symbol}:{largest['date']}`), include în `params` și `"latest_date": max(r["date"] for r in unplanned)` (salvat automat în `detail_json`).
+  3. Când `covered_sales_until is not None`, `_sales()` emite o alertă `insider:sales` **numai dacă** vânzările neplanificate cu `r["date"] > covered_sales_until` însumează cel puțin `EXECUTIVE_BUY_USD` (`$100,000`). Astfel:
+     - ieșirea celei mai mari vânzări din fereastra de 90 de zile **fără depuneri noi** (`QA-3.2`: `new_sales_usd == 0`) produce **0 alerte**;
+     - o vânzare minoră ulterioară (`$1,000`, „a small one later is not news”) nu declanșează o alertă nouă nici după ieșirea vârfului anterior din fereastră;
+     - un nou val real de vânzări discreționare (`>= $100,000` după `covered_sales_until`, cu totalul pe 90z `> $5,000,000` și `0` cumpărări) emite normal alerta.
+  4. În `app/services/alerts.py`, încarcă într-o singură interogare batch (fără N+1!) pentru simbolurile urmărite ultima dată acoperită din rândurile `MarketAlert` existente cu `event_key LIKE 'insider:sales:%'` (`max` peste `detail_json.params.latest_date` sau sufixul `<YYYY-MM-DD>` al `event_key` pentru rândurile existente) și transmite `covered_sales_until` către `det.insider_events(...)`.
+  5. Adaugă în `tests/test_alerts.py` testul exact de regresie `QA-3.2` (vânzări de \$4.0M la `-80z`, \$3.0M la `-20z`, \$2.5M la `-10z` → 1 alertă azi; rulat din nou peste 11 zile fără depuneri noi → **0 alerte noi**; rulat cu o vânzare nouă de \$500k peste 15 zile → 1 alertă nouă).
+
+#### Task 3.1.3 — Repararea Testului de Ponderi Vechi (`QA-3.3`) & Testele de Graniță Anti-Mutanți (`QA-3.4`)
+- **Fișiere vizate:** `tests/test_thesis.py`, `tests/test_alerts.py`, `tests/test_watch.py` (sau modulul existent care testează `watch.py`).
+- **Cerințe exacte:**
+  1. **`QA-3.3` (`tests/test_thesis.py:352-358`):** În `test_weights_saved_before_the_new_factors_leave_them_at_zero`, scrie în `settings_kv` **doar cele 4 chei v1** (`KEY_WEIGHT_TREND`, `KEY_WEIGHT_SENTIMENT`, `KEY_WEIGHT_FUTURE`, `KEY_WEIGHT_MOMENTUM`) prin `kv.set_raw`, fără `save_scoring_weights` (care scria și cheile v2), astfel încât ramura `saved_before_v2` din `runtime_settings.py:117-120` să fie efectiv testată.
+  2. **`QA-3.4` (omorârea tuturor celor 6 mutanți rămași):**
+     - cumpărare executiv de `$99,999` → `0` alerte (`$100,000` → `1` alertă);
+     - total vânzări discreționare de exact `$5,000,000` → `0` alerte (`$5,000,001` → `1` alertă);
+     - vânzare individuală de exact `20.0%` din deținere → `0` alerte (`20.1%` → `1` alertă);
+     - vânzări mari cu `planned=None` (plan necunoscut) → excluse din totalul discreționar (`0` alerte);
+     - schimbarea procentuală a unui EPS negativ în `watch.py`: de la `-2.0` la `-1.0` este **`+50.0%`** (îmbunătățire), iar de la `-1.0` la `-2.0` este **`-100.0%`** (adâncirea pierderii).
+
+#### Task 3.1.4 — P3 Hardening Local (`QA-3.6`, `QA-3.7a`, `QA-3.8`, `QA-3.9`, `QA-3.14`)
+- **Fișiere vizate:** `app/web/routes/alerts.py`, `app/web/routes/watchlist.py`, `app/services/thesis.py`, `app/web/templates/thesis.html`, `app/web/templates/alerts.html`, `app/web/templates/partials/alert_row.html` (sau `routes/alerts.py`), plus testele aferente în `tests/test_thesis.py` și `tests/test_alert_center.py`.
+- **Cerințe exacte:**
+  1. **`QA-3.6`:** Adaugă `Path(..., ge=1, le=2**63 - 1)` pe `alert_id` în `app/web/routes/alerts.py` și pe `entry_id` în `app/web/routes/watchlist.py`, astfel încât ID-uri peste `int64` să întoarcă `422` (nu `500 OverflowError`).
+  2. **`QA-3.7a`:** În `app/services/thesis.py` (`add_journal_entry`), când apelantul/utilizatorul furnizează manual `price_at_entry` (câmp nevid), lasă `spy_price_at_entry = None` (întrucât data achiziției istorice nu e cunoscută, excesul față de SPY-ul de azi ar fi înșelător; când prețul acțiunii este preluat automat, `spy_price_at_entry` se populează identic ca până acum).
+  3. **`QA-3.8`:** În `app/services/thesis.py` (`_clean_text` / validarea textelor), normalizează `\r\n` → `\n` înainte de verificarea lungimii `MAX_TEXT = 20_000`.
+  4. **`QA-3.9`:** În `app/web/templates/thesis.html`, dezactivează și golește câmpul `period` din formularul de adăugare a unei reguli atunci când metrica selectată nu suportă perioadă fiscală (adică nu este în `QUARTER_METRICS + YEAR_METRICS`), cu un `placeholder` / `title` clar; păstrează comportamentul tolerant din `thesis_rules.py` astfel încât `test_rules_are_checked_normalized_and_kept_once` să rămână valid.
+  5. **`QA-3.14`:** Pe `/alerts`, la acțiunile HTMX `POST /alerts/{id}/read` și `POST /alerts/{id}/dismiss`, actualizează și linia de sumar (`X of Y alerts shown, Z unread in all` — ex. prin `hx-swap-oob="true"` pe elementul de sumar sau reîmprospătare ușoară la evenimentul `alerts-changed`).
+
+---
+
+### 3.5 Criterii de Acceptare (`AC`) pentru Sub-ciclul 3.1 (Verificate la Gate)
+
+- **`AC-3.1.1` (`QA-3.1` + `QA-3.5` închise):** Toate cele 6 scenarii `S0`–`S5` din `QA_REPORT.md` §3 produc **`0` alerte** (atât pe reguli proprii, cât și pe praguri din raport); `tests/test_alerts.py:185` este corectat; `/watchlist/{symbol}` afișează `"stale data"` / `"date vechi"` (nu `"met now"`) pentru cifre expirate; cifrele efectiv reîmprospătate de `snapshot` sau `price` datat continuă să funcționeze identic.
+- **`AC-3.1.2` (`QA-3.2` închis):** Ieșirea din fereastra de 90 de zile a celei mai mari vânzări fără depuneri noi (sau urmată doar de o vânzare nesemnificativă `< $100k`) produce **`0` alerte noi** `insider:sales`, iar `alert_detectors.py` rămâne modul pur fără acces la DB.
+- **`AC-3.1.3` (`QA-3.3` + `QA-3.4` închise):** `test_weights_saved_before_the_new_factors_leave_them_at_zero` scrie doar cele 4 chei v1 cu `kv.set_raw`, iar toți cei 7 mutanți semnalați de QA în `QA-3.3` / `QA-3.4` pică suita de teste.
+- **`AC-3.1.4` (`P3` selectate închise):** `QA-3.6` (`422` pe ID `10^30`), `QA-3.7a` (`spy_price_at_entry = None` la preț manual), `QA-3.8` (`\r\n` normalizat înainte de `MAX_TEXT`), `QA-3.9` (câmp `period` dezactivat pe metrici fără perioadă în `thesis.html`) și `QA-3.14` (sumarul `/alerts` actualizat la HTMX `read`/`dismiss`) au teste verzi și `test_i18n_coverage.py` trece 100%.
+- **`AC-3.1.5` (Invarianți Globali & Git):** `python -m pytest -q` verde cu **`0` warnings** și **`0` apeluri de rețea**; **toate** fișierele `.py` din `app/` au **`< 400` de linii**; `data/app.db*` este **100% neatinsă** (SHA-256 identic: `FCB34D43...`); commit curat & push pe branch-ul `cycle-3-thesis-alerts` (fără merge în `main` înainte de re-auditul QA!) și raport complet în `docs/workflow/DEV_REPORT.md`.

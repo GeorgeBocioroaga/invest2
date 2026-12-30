@@ -6,153 +6,268 @@
 
 ## Starea Curentă
 
-- **Ciclu / Sub-ciclu Auditare:** `Sub-ciclul 3.2 (WP-09.2)` și verdictul final pentru `Ciclul 3 (WP-09)`
+- **Ciclu / Sub-ciclu Auditare:** audit final `Ciclul 3 (WP-09)`, cu `Sub-ciclul 3.3 (WP-09.3)`
 - **Status:** `QA_COMPLETED`
-- **Verdict Propus:** `PASS_WITH_MINOR_NOTES` (0 `P0`, 0 `P1`, 2 `P2`, 3 `P3`)
+- **Verdict Propus:** `FAIL_NEEDS_FIX` (0 `P0`, 1 `P1`, 7 `P2`, 9 `P3`)
 - **Model QA:** `Claude Sonnet 5.6 (claude-sonnet-5-6)` — **nu** `Gemini 4 Neon`
-- **Base Git SHA:** `e221257` (Ciclul 3 și `main`: `8ff13e7`)
-- **HEAD SHA auditat:** `fd1de4c` (cod și teste `4c51a15`; `fd1de4c` atinge doar `DEV_REPORT.md`)
+- **Base Git SHA:** `527efff` (Ciclul 3 și `main`: `8ff13e7`)
+- **HEAD SHA auditat:** `bee7677` (cod și teste `dc299b4`)
 - **Data auditului:** `2026-12-30`
 
-### ⚠ Condiția de gate din plan NU este îndeplinită de acest audit
+### ⚠ Condiția de gate independent NU este îndeplinită
 
-`ARCHITECT_PLAN.md` §3.6 pct. 5 și `AC-3.2.4` cer, înainte de merge în `main`, un audit într-o **sesiune nouă cu `Gemini 4 Neon`**. Acesta a rulat ca `Claude Sonnet 5.6`, în **aceeași sesiune** care a implementat sub-ciclul 3.1 și a făcut ambele audituri anterioare. Designul „noutate după data depunerii” din 3.2 a fost propunerea mea. Codul 3.2 l-a scris alt model (`Claude Opus 5.6`), din același laborator. Atenuare parțială: un agent cu context curat (același model), fără `docs/workflow/`, a atacat logica; constatările lui preluate aici le-am reprodus separat. **Merge-ul cere ori auditul `Gemini 4 Neon`, ori renunțarea explicită a utilizatorului la condiție.**
+Nu sunt `Gemini 4 Neon` și aceasta nu e o sesiune nouă: e sesiunea care a implementat sub-ciclul 3.1 și a făcut toate auditurile anterioare ale Ciclului 3; designul din 3.2 a fost propunerea mea. Codul 3.2 și 3.3 l-a scris `Claude Opus 5.6`, din același laborator.
+
+Atenuare parțială: doi agenți cu context curat (același model), fără `docs/`, au atacat stratul web și motorul de alerte. Ce am preluat de la ei am reprodus cu scripturi proprii. **Defectele `QA-3.30` – `QA-3.37` existau și la auditurile mele anterioare, care le-au scăpat.** La `QA-3.36`, funcția `_tables_day` am adăugat-o eu în 3.1, doar pentru praguri, nu și pentru detectorul de revizii.
 
 ---
 
-## 1. Criteriile Sub-ciclului 3.2 (`AC-3.2.1` – `AC-3.2.4`)
+## 1. Criteriile Sub-ciclului 3.3 (`AC-3.3.1` – `AC-3.3.3`)
 
 | Criteriu | Verdict | Dovada verificării |
 |---|---|---|
-| **`AC-3.2.1`** (`QA-3.15` + `QA-3.16`) | `PASS` (limită: `QA-3.25`) | Blocul din auditul 3.1: `3.15a` în zilele 0, 10, 11, 12 (nimic în 81), `3.15b` în 0, 10, `3.16a` în 0, 1, `3.16b` în 0, 2. Pe fluxul real (XML Form 4 → `warm_insider_cache` → cache pe disc → `run_alerts(cached_only=True)`): depunerea de a doua zi anunțată; 99.999 $ nu, 100.000 $ da; total 5.000.000 nu, 5.000.001 da; val apărut în timpul unei cumpărări anunțat după ce ea iese din fereastră. |
-| **`AC-3.2.2`** (`QA-3.17` + `QA-3.18`) | `PASS` (note `QA-3.26`, `QA-3.28`) | `3.17` = `not_met 80.0 FY27`, și cu rândurile reordonate. `3.18`: actuală la 14 zile, veche la 15 și 100, identic prin regula proprie, predicatul din raport, textul din raport și pagina tezei. |
-| **`AC-3.2.3`** (`QA-3.23`) | `PASS` | Mutanții mei pentru (a), (b), (c) în două variante și (d) sunt toți opriți. |
-| **`AC-3.2.4`** (invarianți) | `PASS`, mai puțin auditul `Gemini 4 Neon` | `1024 passed` într-un singur proces, 0 warnings, 0 încercări de rețea (gardă pe socket, DNS, libcurl); `ticker-precision` 99,9%; maxim 399 de linii; SHA-256 pe `data/app.db*` identic; `main` neschimbat (`8ff13e7`). |
+| **`AC-3.3.1`** (`QA-3.26`) | `PASS` (limită: `QA-3.31`) | Ambele linii `3.26` din blocul auditului 3.2 dau `unknown None None`. Matrice de 26 de scrieri × 3 metrici × 3 tabele, `HEAD` față de `527efff`: nicio regresie; fiecare schimbare e de la cifra anului la rândul trimestrului sau la `unknown`, plus `matched_period` normalizat. Alerte: predicatele pe `Q2` alertează la 0 și 14 zile, nu la 15; `Q3` (absent) deloc. |
+| **`AC-3.3.2`** (`QA-3.29`) | `PASS` | Cei 5 mutanți, scriși de mine, pică testele („an pe 4 cifre” pe partea textului; pe partea cheii din tabel mutantul e echivalent). |
+| **`AC-3.3.3`** (invarianți, Git) | `PASS`, mai puțin auditul `Gemini 4 Neon` | `1068 passed`, 0 warnings, 0 încercări de rețea; maxim 399 de linii; SHA-256 pe `data/app.db*` identic; `main` neschimbat; branch egal cu referința `origin`. |
 
 ---
 
-## 2. Concluzie pentru tot Ciclul 3 (`AC-3.1` – `AC-3.6`)
+## 2. Tot Ciclul 3 (`AC-3.1` – `AC-3.6`)
 
 | Criteriu | Verdict | Dovada |
 |---|---|---|
-| **`AC-3.1`** (ponderi legacy, reset, `.env.example`) | `PASS` | Testele trec în suită. Codul e neschimbat din auditul 3.1, unde mutantul pe ponderi era oprit (preluat). |
-| **`AC-3.2`** (schema `0014`, `< 400` linii) | `PASS` | `0006` → `0014` din CLI cu backup în folder temporar; a doua rulare nu schimbă nimic; downgrade la `0013` scoate doar cele 3 tabele, rândurile celorlalte rămân; din nou `head`. Copia bazei reale: `0013` → `0014`, 0 încălcări FK, `integrity_check` ok. `init_db()` dă aceeași schemă pe cele 3 tabele. |
-| **`AC-3.3`** (teze, reguli, jurnal) | `PASS` | Testele trec; `thesis.py` neschimbat din auditul 3.1. Calculul manual P&L / exces vs SPY e din auditul Ciclului 3 (preluat). |
-| **`AC-3.4`** (motorul de alerte) | `PASS` (limite: `QA-3.25` – `QA-3.27`) | `S0`–`S5` dau `[]`. Pe copia bazei reale: 7 alerte, apoi 0 noi la o oră și la o zi, 0 verificări eșuate, chei unice. Niciun client LLM în serviciile de alerte și teză. |
-| **`AC-3.5`** (UI, i18n, 0 scrieri pe `GET`) | `PASS` | 11 pagini / rute `GET`, EN și RO, pe copie: toate 200, 0 scrieri, 0 rețea, maxim 196 ms. Pe `/alerts` și `/watchlist` în RO n-a rămas text englezesc din catalog. 9 rute `POST` cu `Origin` străin: 403. `POST /watchlist` și `/watchlist/toggle`: 12 cereri cu răspuns și stare a bazei identice cu `8ff13e7`. La 375 px, `/alerts`, `/watchlist`, `/watchlist/{s}` fără scroll orizontal (EN și RO). |
-| **`AC-3.6`** (invarianți, Git) | `PASS` | Ca `AC-3.2.4`. În plus: domeniul nu importă `app.web`; 0 secrete în diff; 28 din 28 de analize salvate se încarcă prin `load_payload`. |
-
-`/analiza/NVDA` are scroll orizontal la 375 px (310 px în RO, 250 în EN) din tabelul `an-table`. La `8ff13e7` depășirea e aceeași, deci nu vine din acest ciclu; merită un rând în backlog.
+| **`AC-3.1`** (ponderi) | `PASS` | Bază goală: 0,30/0,25/0,20/0,25. Profil v1 (4 chei): revizii, calitate și insideri 0. `/settings` arată zerourile și le păstrează la salvare; reset: toate 7 salvate; salvare completă respectată. `.env.example` complet. |
+| **`AC-3.2`** (schema `0014`) | `PASS` | `0006` → `0014` din CLI, cu backup într-un `BACKUP_DIR` temporar; a doua rulare nu schimbă nimic; downgrade la `0013` scoate doar cele 3 tabele; din nou `head`; `init_db()` dă aceeași schemă; 0 încălcări FK. Copia bazei reale: `0013` (20 de tabele) → `0014`, rânduri neschimbate. |
+| **`AC-3.3`** (teze, reguli, jurnal) | **`PARȚIAL`** (`QA-3.30`, `QA-3.34`, `QA-3.35`) | 31 de formulare greșite (NaN, inf, „1,5”, negative, peste 20.000 de caractere, metrică sau tip necunoscut): 400, nimic scris. Calcul manual: −25% / SPY +10% / exces −35%, identic. Preț tastat: fără exces. Dar o regulă se poate pierde la cereri simultane. |
+| **`AC-3.4`** (motorul de alerte) | `PASS`, cu `P2`: `QA-3.31` – `QA-3.33`, `QA-3.36`, `QA-3.37` | Limitele celor 6 detectori, la prag și imediat sub / peste: 0 nepotriviri. Copia bazei reale: 4 alerte, apoi 0 noi la o oră, la o zi, după ascunderea tuturor și la 35 de zile; chei unice. `S0`–`S5` dau `[]` (`S2`, `S4` cu scripturi proprii); blocul `3.15`–`3.18`: noutate doar la depuneri noi, `3.17` = `not_met 80.0 FY27`, `3.18` = `False`. 0 apeluri LLM în motor. |
+| **`AC-3.5`** (UI, i18n) | `PASS` (note `QA-3.44`, `QA-3.45`) | 14 rute `GET`, EN și RO: 200, 0 scrieri, 0 rețea, maxim 261 ms; paginile celor 7 companii analizate: 200. 10 `POST` + „Check now” cu `Origin` străin: 403. ID uriaș / inexistent: 422 / 404. 14 cereri pe `POST /watchlist` și `/toggle` (add, update, remove): răspuns și bază identice cu `8ff13e7`. HTMX și fără JavaScript merg. Browser, pe copie: `G L`, „Marchează ca citită”, perioada dezactivată pe preț, XSS inert, 375 px fără depășire pe `/alerts`, `/watchlist`, `/watchlist/{s}`, consolă curată. |
+| **`AC-3.6`** (invarianți) | `PASS` | Ca `AC-3.3.3`. Niciun import din `app/web` în afara stratului web; 0 secrete în diff; 28 din 28 de analize salvate se încarcă. |
 
 ---
 
-## 3. Verificări Adversariale & Comenzi Rulate Independent de QA
+## 3. Comenzi Rulate Independent de QA
 
 ```text
 git status -sb                      cycle-3-thesis-alerts...origin/cycle-3-thesis-alerts (+ docs/OPUS_5_5_IMPLEMENTATION_PLAN.md, neurmărit)
-git diff --stat e221257..HEAD       8 fișiere, +292 / -32
-git diff 8ff13e7..HEAD --check -- app tests alembic     curat
-python -m pytest -q                 1024 passed, 0 warnings (un proces; și cu rețeaua blocată: 0 încercări)
+git diff --stat 8ff13e7..HEAD       51 fișiere, +4355 / -195
+git diff --stat 527efff..HEAD       4 fișiere, +197 / -36
+python -m pytest -q                 1068 passed, 0 warnings (un proces; și cu rețeaua blocată: 0 încercări)
 python -m app.cli ticker-precision  94,6% pe etichete, 99,9% cu regulile curente
 python -m app.cli quality (copie)   6 din 10 măsurate, 5 trec, AVGO pică (ca înainte)
 module app/*.py >= 400 linii        niciunul (maxim 399, web_research.py)
 sha256 data/app.db*                 FCB34D43… / 3417CA4B… / 36C14DFC…, identic înainte și după
+bloc din auditul 3.2 (§4)           3.25a [], 3.25b [], control ['$56 M'], 3.26 ×2 unknown None None
 ```
 
-Toate probele au folosit copii din `%TEMP%` (șterse), serverul cu `SCHEDULER_ENABLED=0` pe alte porturi; „Check now” nu a fost apăsat.
+**Mutanți proprii** (copie din `git archive`, fără `.env` și `data/`): 22, din care 19 opriți; 1 echivalent și 2 reali care trec de toate testele (`QA-3.38`).
 
-**Mutanți proprii** (copie din `git archive`, fără `.env` și `data/`): 22, din care **17 opriți** și 5 care trec de toate cele 1024 de teste (`QA-3.29`).
+Toate probele au folosit copii din `%TEMP%` (șterse), serverul cu `SCHEDULER_ENABLED=0` pe alt port; „Check now” nu a fost apăsat.
 
 ---
 
 ## 4. Defecte Identificate (ordonate `P0` → `P3`)
 
-**Niciun defect `P0` sau `P1`.**
+**Niciun defect `P0`.**
 
-| ID | Sev. | Fișier:linie | Constatare | Direcție de remediere |
-|---|---|---|---|---|
-| `QA-3.25` | P2 | `app/services/alert_detectors.py:112-116`; `app/services/insider_scoring.py:73,170-181` | **Pragul de noutate este o singură dată, deci un formular care ajunge în cache după alertă cu o dată de depunere ≤ prag nu e anunțat niciodată.** (a) Al doilea formular din aceeași zi: 6 mil. $ anunțate, 50 mil. $ pierdute. (b) Un formular mai vechi a cărui descărcare eșuează o dată, în timp ce unul mai nou reușește: 20 mil. $ pierdute. Vânzarea intră în totalul alertei următoare și alerta pe persoană (% din deținere) rămâne. Probabilitate mică: formularele se descarcă de jobul zilnic (`jobs.py`, `_refresh_insiders`) și la generarea unei analize, deci o descărcare trebuie să cadă între două depuneri din aceeași zi sau să eșueze (agentul curat a reprodus și varianta cu alertele rulate în timpul descărcării). `P2`: codul urmează întocmai designul prescris. | Reține în detaliul alertei formularele deja numărate (URL / număr de depunere) și judecă noutatea după ele. Atenție: cheia `insider:sales:{symbol}:{latest_seen}` trebuie schimbată și ea, altfel `ON CONFLICT` blochează a doua alertă din aceeași zi. |
-| `QA-3.26` | P2 | `app/services/analysis/watch.py:199-207,252-260` | **Un predicat din raport pe un trimestru care nu e în tabelul de estimări citește anul fiscal.** `eps_rev_30d_pct > 5` cu `period="Q3 FY27"` dă alertă „high” cu +80% (cifra FY27); la `eps_consensus_0y` consensul anual apare etichetat `Q3 FY27`. Este oglinda lui `QA-3.17`, pe calea structurată, care e cea principală. Promptul permite trimestre (`report_prompts.py:51-54`), iar tabelul ține doar trimestrul curent și următorul (`verified_data.py:19-25`). Regulile proprii refuză un trimestru aici. În baza reală: 0 predicate pe metrici EPS. Preexistent, scăpat și de auditurile anterioare. | În `_period_row` și `_period_read`, un trimestru absent din tabel nu are rând (ca un an fiscal absent). |
-| `QA-3.27` | P3 | `app/services/analysis/form4.py:37,78`; `app/services/insider_scoring.py:72` | **Se citesc doar cele mai noi 80 de formulare.** O cumpărare depusă acum 59 de zile, aflată după 80 de formulare mai noi, dispare, iar alerta spune „fără cumpărări”; o vânzare de 40 mil. $ în aceeași poziție nu dă alertă. În cache-ul real nicio companie din 11 nu depășește limita (maxim 72 în 120 de zile). Preexistent. | Plafon după dată în fereastra citită sau mențiune că lista e incompletă. |
-| `QA-3.28` | P3 | `app/services/analysis/watch.py:25,104,115-128` | **Formulări din text, doar pentru praguri fără predicat.** „first quarter FY27”, „primul trimestru FY27”, „trim. 1 FY27” citesc rândul anual (până la 3.2 citeau, din ordinea cheilor, un trimestru). Invers, „EPS FY27 revisions after Q1 results” dă `unknown`. „FY2027” nu e citit. „insider sales” în engleză nu e recunoscut (se caută „sell” / „vanzar”). | Lărgește `_ANY_QUARTER_RE` la cuvinte; acceptă anul pe 4 cifre. |
-| `QA-3.29` | P3 | `tests/test_alerts.py:154,454`; `tests/test_watch.py:155` | **5 mutanți supraviețuiesc:** pragul de noutate `>` în loc de `>=` la 100.000 $; `covered_sales` citește și `insider:sale:` pe persoană (ar amuți definitiv alerta pe total); sufixul cheii vechi ignorat; trimestrul comparat fără an; anul trimestrului pe 4 cifre. **`test_an_alert_saved_without_its_latest_sale_counts_from_its_key` a rămas gol din 3.2:** cheia nouă coincide cu cea semănată, iar `ON CONFLICT` ascunde mutantul (pe `e221257` testul pica, pe `fd1de4c` trece). Codul actual e corect în toate cazurile. | În testul vechi, adaugă o vânzare mică mai nouă (ca la `3.23d`), plus cazurile de limită. |
+### `P1`
 
-### Reproducere (`QA-3.25`, `QA-3.26`)
+**`QA-3.30` — condiție de cursă: o regulă salvată se pierde fără eroare.** `app/web/routes/watchlist.py:137-144` (citește lista, apoi o scrie întreagă, fără tranzacție de scriere); `app/services/thesis.py:64-83` (verifică, apoi inserează).
+
+- Două reguli diferite trimise simultan: ambele `303`, rămâne una (20 din 20 de încercări).
+- Prima salvare trimisă de două ori simultan pe un simbol nou: `303` și `500` (20 din 20).
+
+`WORKFLOW_PROTOCOL.md` §5 pune „race condition real” la `P1`. Declanșarea cere două trimiteri suprapuse de la același utilizator (de exemplu din două file), deci în folosire normală probabilitatea e mică. **Dacă Arhitectul îl retrogradează la `P2`, verdictul devine `PASS_WITH_MINOR_NOTES`** (tot fără gate).
+
+*Remediere:* `begin_immediate` (`app/db/session.py:63`) în jurul citirii și scrierii din rutele `POST`, sau `ON CONFLICT DO NOTHING` la inserările de ticker și teză; test cu două cereri simultane.
+
+### `P2`
+
+| ID | Fișier:linie | Constatare | Direcție de remediere |
+|---|---|---|---|
+| `QA-3.31` | `app/services/analysis/watch.py:231-236,275` | **Metrici trimestriale cu perioada scrisă altfel citesc ultimul trimestru raportat.** `FY27`, `FY27 Q1`, `1Q FY27`, `next quarter` dau `met` pe `eps_actual_quarter`, `revenue_quarter`, `gross_margin_quarter`, iar `matched_period` repetă cererea. Promptul permite `FY27` (`report_prompts.py:52-54`). Contrazice „Consecința 1” din `DEV_REPORT.md` pentru aceste metrici. Aceeași familie, pe estimări: formele lipite sau în cuvinte citesc anul (§6.4 DEV). Regulile proprii refuză asemenea perioade. În baza reală: 3 predicate, toate `latest`. | Un singur cititor de perioade: orice în afară de gol, `latest` sau un trimestru recunoscut dă `unknown`. |
+| `QA-3.32` | `app/services/analysis/watch.py:163-180` | **Alertă falsă pe datele reale.** Pe copia bazei, singura alertă de prag este SMCI „Net Debt Decrease from $2.3 billion (now $2.27 B)”. Pragul e „îndeplinit” chiar pe cifrele raportului din 23.11 care l-a scris (2.265.954.304 $, rotunjit în text la 2,3 miliarde), deși raportul cere urmărirea la următorul trimestru. Citirea textului e identică la `8ff13e7`; alerta „mare” e nouă. Va apărea la prima rulare după merge. | „from X” / „de la X” → `unknown`; sau nu anunța un prag din raport deja îndeplinit pe datele raportului. |
+| `QA-3.33` | `app/services/analysis/watch.py:137-162` | **Revizii din text, `met` fals.** „>5 downward revisions vs <3 upward” compară numărul 5 cu consensul EPS în dolari (`met` la 4,00). Pragul cu acest tipar există în raportul GEV; azi nu se declanșează doar fiindcă EPS e 25,96. „downward revisions of more than 10%” dă `met` la −0,1%. La fel la `8ff13e7`. | Număr de revizii → `unknown`; compară mărimea când pragul are procent. |
+| `QA-3.34` | `app/services/thesis.py:128-133` | **Excesul față de SPY poate folosi o închidere SPY mult mai veche decât prețul**, iar valoarea se salvează definitiv. Preț de azi, SPY de acum 30 de zile: pagina arată −10%, excesul real e 0%. Apare când companiile primesc snapshot înaintea descărcării prețurilor (companie abia adăugată, descărcare eșuată). Codul urmează planul („ultima închidere SPY”). În baza reală SPY e la 25.11, snapshoturile la 27.11. | SPY doar la câteva zile de data prețului, altfel `None` („—”). |
+| `QA-3.35` | `app/services/thesis_desk.py:79`; `app/web/thesis_views.py:57-61` | **Jurnalul rămâne inaccesibil din interfață** după scoaterea din watchlist (sau ștergerea tezei): nicio pagină nu mai leagă la `/watchlist/{s}`, deși mesajele spun că jurnalul rămâne. | Adaugă simbolurile cu note în desk sau afișează bara pe `/analiza`. |
+| `QA-3.36` | `app/services/alert_detectors.py:237-249` | **Detectorul de revizii ignoră `tables_at`.** Tabele repetate de `keep_last_tables` trec drept noi: alertă pe date de 21 de zile și a doua alertă cu aceleași tabele peste granița de lună. `ARHITECTURA.md` §5 spune 14 zile. | Folosește `verified_overlay._tables_day` pentru vârstă și pentru luna din cheie. |
+| `QA-3.37` | `app/services/verified_overlay.py:44-55` | **Schimbarea anului fiscal nu e observată când EPS a crescut sub 2%.** Rândul `FY27` primește cifrele `FY28`; regula „FY27 < −5%” dă „−9,1%”. | Decide anul după data de încheiere a exercițiului, nu după apropierea EPS. |
+
+### `P3`
+
+| ID | Fișier:linie | Constatare |
+|---|---|---|
+| `QA-3.38` | `tests/test_watch.py` | 2 mutanți supraviețuiesc: un an fiscal absent răspuns de cel curent (`_period_key`); `matched_period` la `eps_consensus_1y` mutat pe anul curent (`_period_read`). Codul e corect. |
+| `QA-3.39` | `watch.py:196-215` | „FY 27”, „FY'27”, „fy27”, „FY2027” într-un predicat nu se evaluează niciodată (`unknown`). Preexistent. |
+| `QA-3.40` | `alert_detectors.py:178` | Un prag din text care numește un trimestru, fără predicat, e anunțat din nou la fiecare raport nou. |
+| `QA-3.41` | `verified_overlay.py:85-131` | Consensul EPS nu e reîmprospătat, deci regulile `eps_consensus_0y/1y` pot da alertă doar 14 zile după o analiză. |
+| `QA-3.42` | `finance_provider.py:342` | O dată de raportare mutată lasă rândul vechi, care poate da „raportare așteptată” pe data greșită. |
+| `QA-3.43` | `alerts.py:59` | Un JSON salvat cu formă greșită (`valuation_and_price` listă) oprește toată rularea. Aplicația nu scrie asemenea forme. |
+| `QA-3.44` | `templates/base.html:46` | Schimbarea limbii pe o pagină venită dintr-un `POST` refuzat duce la `405`. |
+| `QA-3.45` | `web/routes/alerts.py:29-30` | Un filtru de simbol nevalid (`$ZZZZ`) e ignorat și se văd toate alertele. |
+| `QA-3.46` | diverse | `thesis_desk.py:3` promite o interogare pe tip de date (40 pentru 30 de companii fără raport); ținta „1_5” e acceptată ca 15; o regulă salvată cu metrică necunoscută se șterge la următoarea salvare; `CERINTE.md:199` spune 1024 de teste (sunt 1068). |
+
+### Observații (nenumărate în verdict)
+
+- **Antet `Host` străin pe `GET`:** `/watchlist/{s}` răspunde `200`; un atac DNS rebinding ar putea citi tezele și jurnalul (atacul nu l-am încercat). Preexistent pe toate paginile; jurnalul îi ridică miza. De arbitrat (`TrustedHostMiddleware`).
+- **Split de acțiuni:** țintele de preț și regulile `price_usd` nu se ajustează (după 10:1, ținta de intrare se declanșează). Jurnalul spune în pagină că splitul nu e ajustat.
+- **Acceptate sau documentate:** fiecare cumpărare nouă de insider se anunță (decizia Arhitectului, `ARCHITECT_PLAN.md` §3.4 pct. 2); hype o dată pe zi; cifre trimestriale valabile 100 de zile; `QA-3.25`.
+- `/analiza/NVDA` are scroll orizontal la 375 px (310 px), preexistent, în backlog. Simboluri nevalide acceptate de vechiul `POST /watchlist` au în desk un link care dă `404`.
+
+### Reproducere (`QA-3.31` – `QA-3.33`, `QA-3.36`, `QA-3.37`)
 
 Din rădăcina proiectului, cu `PYTHONPATH=.`; funcții pure, fără bază și fără rețea.
 
 ```python
+import json
 from datetime import date, timedelta
 
+from app.db.models import FundamentalsSnapshot
 from app.services import alert_detectors as det
+from app.services.alert_types import SymbolContext
 from app.services.analysis import watch
+from app.services.verified_overlay import overlay
 
-TODAY = date(2026, 12, 30)
-
-
-def sale(value, traded, filed):
-    return {"kind": "sell", "value": value, "date": str(TODAY + timedelta(days=traded)),
-            "filed": str(TODAY + timedelta(days=filed)), "planned": False, "insider": "X"}
+T = date(2026, 12, 30)
 
 
-def total_alert(rows, covered_day):
-    view = {"summary": {"recent": {"buys": 0, "discretionary_sell_value": sum(r["value"] for r in rows)}}, "transactions": rows}
-    drafts = det.insider_events("MU", view, TODAY + timedelta(days=1),
-                                covered_sales_until=str(TODAY + timedelta(days=covered_day)))
-    return [d.params["value"] for d in drafts if d.event_key.startswith("insider:sales:")]
+def check(indicator, threshold, verified, predicate=None):
+    [r] = watch.check_watch([{"indicator": indicator, "threshold": threshold, "predicate": predicate}], verified)
+    return r["status"], r["value"], r.get("matched_period")
 
 
-# covered_day = the newest filing the previous alert counted
-print("3.25a same filing day ", total_alert([sale(6e6, -1, 0), sale(50e6, -1, 0)], 0))
-print("3.25b older, cached late", total_alert([sale(6e6, -2, -1), sale(20e6, -4, -2)], -1))
-print("control next day       ", total_alert([sale(6e6, -1, 0), sale(50e6, -1, 1)], 0))
+history = {"quarterly_history": [{"quarter": "Q4 FY26", "eps_actual_usd": 4.1, "revenue_usd": 1e9}]}
+for period in ("Q1 FY27", "FY27", "FY27 Q1", "1Q FY27"):
+    rule = {"metric_key": "eps_actual_quarter", "operator": ">", "value": 4.0, "period": period}
+    print("3.31", repr(period), check("EPS", "x", history, rule))
 
-verified = {"eps_estimate_revisions": {"Q1 FY27": {"current": 1.0, "days_ago_30": 1.2},
-                                       "Q2 FY27": {"current": 1.1, "days_ago_30": 1.0},
-                                       "FY27": {"current": 9.0, "days_ago_30": 5.0}},
-            "consensus_estimates": {"eps_usd": {"FY27": {"mean": 10.0}}}}
-for key, value in (("eps_rev_30d_pct", 5), ("eps_consensus_0y", 9)):
-    rule = {"metric_key": key, "operator": ">", "value": value, "period": "Q3 FY27"}
-    [item] = watch.check_watch([{"indicator": "EPS Q3 FY27", "threshold": "x", "predicate": rule}], verified)
-    print("3.26", key, item["status"], item["value"], item["matched_period"])
+debt = {"profitability_and_health": {"cash_usd": 1_000_000_000, "total_debt_usd": 3_265_954_304}}
+print("3.32", check("Net Debt", "Decrease from $2.3 billion", debt))
+
+eps = {"eps_estimate_revisions": {"FY27": {"current": 4.0, "days_ago_30": 4.004}}}
+print("3.33a", check("EPS FY27 revisions", ">5 downward revisions vs <3 upward", eps))
+print("3.33b", check("EPS FY27 revisions", "downward revisions of more than 10%", eps))
+
+tables = {"revisions": {"trend": {p: {"current": 1.2, "30daysAgo": 1.0} for p in ("0y", "+1y")}}}
+snap = FundamentalsSnapshot(symbol="A", as_of_date=date(2027, 1, 8),
+                            notes_json=json.dumps({**tables, "tables_at": "2027-01-01"}))
+found = det.revision_events(SymbolContext(symbol="A", today=date(2027, 1, 22), snapshot=snap))
+print("3.36 tables read 21 days before:", [d.event_key for d in found])
+
+analysis = {"eps_estimate_revisions": {"FY27": {"current": 11.0, "days_ago_30": 11.0}},
+            "consensus_estimates": {"eps_usd": {"FY27": {"mean": 11.0, "year_ago": 10.0}}}}
+for year_ago in (10.15, 10.5):  # FY27 is over, 0y is now FY28
+    snap = FundamentalsSnapshot(symbol="A", as_of_date=T, notes_json=json.dumps(
+        {"revisions": {"trend": {"0y": {"current": 10.0, "30daysAgo": 11.0}}},
+         "estimates": {"0y": {"yearAgoEps": year_ago}}}))
+    row = overlay(analysis, snap, None, T - timedelta(days=40))["eps_estimate_revisions"]["FY27"]
+    print("3.37 year_ago 10.00 ->", year_ago, "| FY27 row now", row["current"])
 ```
 
-Rezultat pe `4c51a15`:
+Rezultat pe `dc299b4`:
 
 ```text
-3.25a same filing day  []
-3.25b older, cached late []
-control next day        ['$56 M']
-3.26 eps_rev_30d_pct met 80.0 FY27
-3.26 eps_consensus_0y met 10.0 Q3 FY27
+3.31 'Q1 FY27' ('pending', None, 'Q1 FY27')
+3.31 'FY27' ('met', 4.1, 'FY27')
+3.31 'FY27 Q1' ('met', 4.1, 'FY27 Q1')
+3.31 '1Q FY27' ('met', 4.1, '1Q FY27')
+3.32 ('met', 2265954304, None)
+3.33a ('met', 4.0, 'FY27')
+3.33b ('met', -0.1, 'FY27')
+3.36 tables read 21 days before: ['rev30d:A:up:2027-01']
+3.37 year_ago 10.00 -> 10.15 | FY27 row now 10.0
+3.37 year_ago 10.00 -> 10.5 | FY27 row now 11.0
+```
+
+### Reproducere (`QA-3.30`, `QA-3.34`)
+
+Din rădăcina proiectului, cu `PYTHONPATH=.`. Scriptul își face singur o bază temporară (nu atinge `data/`) și nu cere nimic din rețea.
+
+```python
+import asyncio
+import json
+import os
+import shutil
+import tempfile
+from datetime import date, timedelta
+
+# never the real database: a throwaway file, set before the app is imported
+FOLDER = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = "sqlite:///" + FOLDER.replace("\\", "/") + "/qa.db"
+os.environ["SCHEDULER_ENABLED"] = "0"
+
+import httpx
+
+from app.db.models import DailyPrice, FundamentalsSnapshot, InvestmentThesis, Ticker
+from app.db.session import SessionLocal, engine, init_db
+from app.main import app
+from app.services import thesis
+from app.web.routes import watchlist as routes
+
+init_db()
+routes._warm_ticker = lambda bind, symbol: None  # no request to Yahoo
+today = date.today()
+
+
+async def together(path, forms):
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
+        return sorted(r.status_code for r in await asyncio.gather(*(http.post(path, data=f) for f in forms)))
+
+
+with SessionLocal() as db:
+    db.add_all([Ticker(symbol="MU", is_valid=True), Ticker(symbol="SPY", is_valid=True)])
+    db.flush()
+    db.add(DailyPrice(symbol="SPY", date=today - timedelta(days=30), close=500.0))
+    db.add(FundamentalsSnapshot(symbol="MU", as_of_date=today, current_price=100.0))
+    db.commit()
+    thesis.save_thesis(db, "MU", status="watching")
+    db.commit()
+
+rules = [{"metric_key": "price_usd", "operator": op, "value": v} for op, v in (("<", "1"), (">", "2"))]
+codes = asyncio.run(together("/watchlist/MU/rules", rules))
+with SessionLocal() as db:
+    print("3.30 two rules at once:", codes, "kept", len(json.loads(db.get(InvestmentThesis, "MU").custom_rules_json)))
+print("3.30 first save twice at once:", asyncio.run(together("/watchlist/NEW/thesis", [{"status": "watching"}] * 2)))
+
+asyncio.run(together("/watchlist/MU/journal", [{"body": "buy", "entry_type": "note"}]))
+with SessionLocal() as db:
+    db.add(DailyPrice(symbol="SPY", date=today, close=550.0))  # the price job runs later; SPY was 550 all day
+    db.commit()
+    e = thesis.journal_entries(db, "MU")[0]
+    print(f"3.34 price {e['price_at_entry']} of today, SPY stored {e['spy_price_at_entry']}: excess {e['excess_pct']:+.1f}% (true 0.0%)")
+engine.dispose()
+shutil.rmtree(FOLDER, ignore_errors=True)
+```
+
+Rezultat pe `dc299b4` (plus jurnalul erorii pentru cererea cu `500`):
+
+```text
+3.30 two rules at once: [303, 303] kept 1
+3.30 first save twice at once: [303, 500]
+3.34 price 100.0 of today, SPY stored 500.0: excess -10.0% (true 0.0%)
 ```
 
 ---
 
-## 5. Deciziile DEV și punctele din `DEV_REPORT.md` §6
+## 5. „Consecințe de știut” și `DEV_REPORT.md` §6
 
 | Subiect | Judecată |
 |---|---|
-| Decizia 1: un trimestru numit își citește propriul rând | **Acceptată.** Corectă și acoperită de teste. |
-| Decizia 2: trimestru scris altfel → `unknown` | **Acceptată** ca direcție; incompletă (`QA-3.28`). |
-| §6.1: două depuneri din aceeași zi | Confirmat; `P2`, `QA-3.25`. |
-| §6.2: alerte 3.0 / 3.1 repetate o dată | Confirmat pe ambele forme (o singură repetare). Acceptabil: baza reală e la `0013`, fără tabelul `market_alerts`. Rămâne la `QA-3.19`. |
-| §6.3: vânzarea de 1.000 $ în testul `3.23d` | Corect. Aceeași precauție lipsește în testul cheii vechi (`QA-3.29`). |
-| §6.4: `alert_detectors.py` 268 de linii | Acceptabil (limita activă e 400). |
-| §6.5: `docs/CERINTE.md` spune 968 de teste | Confirmat (`CERINTE.md:199`); de actualizat de Arhitect la închidere. |
-| Suita în 4 grupuri paralele | Rulată de mine într-un singur proces: 1024 trecute. |
-
-**Observație:** o regulă pe `insider_discretionary_sell_90d_usd` nu mai poate da alertă din ziua 15 după analiză, deși pe disc pot fi vânzări noi; reîmprospătarea zilnică Form 4 nu scrie suma în datele verificate. E consecința deciziei de 14 zile; detectorul `insider` acoperă separat vânzările curente.
-
-**Backlog cunoscut** (`QA-3.19` – `QA-3.22`, `QA-3.24`, `QA-3.7b/c`, `QA-3.10`, `QA-3.13`): codul vizat nu a fost schimbat în 3.2; în afară de `QA-3.19`, nu le-am reprodus din nou.
+| Consecința 1: trimestru scris altfel → `unknown` | Adevărat pentru estimări (formele separate); **fals pentru metricile trimestriale** (`QA-3.31`). |
+| Consecința 2: `FY29` fără `matched_period`; textul liber arată anul citit | Acceptată. |
+| Consecința 3: `QA-3.25` neschimbat | Confirmat. |
+| §6.2: în baza reală 0 predicate EPS | Confirmat (3 predicate, niciunul pe EPS). |
+| §6.4: „FY27Q3”, „third quarter FY27” citesc anul | Confirmat și preexistent (la fel la `527efff`; și „FQ3 FY27”). Familia `QA-3.28`; se poate repara odată cu `QA-3.31`. |
+| §6.5: revizie independentă fără regresii | Matricea mea confirmă. |
 
 ---
 
 ## 6. Ce nu am putut verifica
 
 - **Independența** (vezi avertismentul de la început).
-- Date SEC vii: probele pe fluxul de formulare au folosit XML sintetic; nicio cerere în rețea.
-- Badge-ul `G L` și „Mark as read” / „Dismiss” prin HTMX nu au fost repetate în browser (cod neschimbat din auditul 3.1).
+- Date SEC / Yahoo vii: nicio cerere în rețea. Scheduler-ul nu a rulat viu.
+- Fișierele de test atinse nu le-am citit integral în această tură; le-am verificat prin rulare și mutanți. CSS-ul și cataloagele RO nu le-am citit rând cu rând.
+- Raportate de agenți și **nereproduse de mine** (toate preexistente, în afara ciclului): `form4.py` supraestimează procentul vândut când un formular acoperă mai multe zile; „fără cumpărări” când un formular listat nu e încă descărcat; două `POST /watchlist` simultane pe un simbol nou dau `500`.
 - Fără analiză statică: `ruff` nu e instalat.
 - Sincronizarea cu GitHub este cea din referința locală de urmărire.
 
@@ -160,7 +275,7 @@ control next day        ['$56 M']
 
 ## 7. Concluzie pentru Arhitect
 
-`QA-3.15` – `QA-3.18` și `QA-3.23` sunt remediate, iar Ciclul 3 îndeplinește `AC-3.1` – `AC-3.6`. Rămân două `P2` înguste: `QA-3.26` (reparație locală, câteva linii) și `QA-3.25` (cere o schimbare de design la memorarea vânzărilor numărate). Recomandare: `QA-3.26` și testul gol din `QA-3.29` la începutul Ciclului 4 sau într-un sub-ciclu scurt 3.3; `QA-3.25` la decizia Arhitectului; restul în backlog. **Înainte de merge în `main`: auditul `Gemini 4 Neon` cerut de plan sau renunțarea explicită a utilizatorului la el.**
+Sub-ciclul 3.3 își îndeplinește criteriile. Pe tot Ciclul 3 rămân un `P1` (`QA-3.30`) și șapte `P2`. Recomandare pentru un Sub-ciclu 3.4 pe același branch, în ordinea efectului: `QA-3.30`, `QA-3.32` (alertă falsă vizibilă pe datele reale), `QA-3.31` + `QA-3.33` (același cititor de praguri), apoi `QA-3.34` – `QA-3.37` la arbitraj. **Merge-ul cere și auditul `Gemini 4 Neon` într-o sesiune nouă, sau renunțarea explicită a utilizatorului la el.**
 
 ---
 
@@ -173,3 +288,4 @@ control next day        ['$56 M']
 
 - **Iterația 1 (`d968464`, `Claude Sonnet 5.6`):** `FAIL_NEEDS_FIX` — `QA-3.1` (P1), `QA-3.2`–`QA-3.4` (P2), `QA-3.5`–`QA-3.14` (P3). Raportul integral, cu blocul de reproducere `S0`–`S5` la care trimite `ARCHITECT_PLAN.md`: `git show 6220c9c:docs/workflow/QA_REPORT.md`.
 - **Sub-ciclul 3.1 (`acb313a`, `Claude Sonnet 5.6`, neindependent):** `FAIL_NEEDS_FIX` — `QA-3.15` (P1), `QA-3.16`–`QA-3.18` și `QA-3.23` (P2), `QA-3.19`–`QA-3.22` și `QA-3.24` (P3). Raportul integral, cu blocul de reproducere `3.15`–`3.18`: `git show e221257:docs/workflow/QA_REPORT.md`.
+- **Sub-ciclul 3.2 (`fd1de4c`, `Claude Sonnet 5.6`, neindependent):** `PASS_WITH_MINOR_NOTES` — `QA-3.25`, `QA-3.26` (P2), `QA-3.27`–`QA-3.29` (P3). Raportul integral, cu blocul de reproducere `3.25`–`3.26`: `git show 527efff:docs/workflow/QA_REPORT.md`.

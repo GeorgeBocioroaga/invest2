@@ -2,9 +2,9 @@
 
 > **Arhitect:** Gemini 4 Carbon (High)  
 > **Ultima actualizare:** 2026-12-30  
-> **Baseline Git SHA (`main`):** `8ff13e7` | **Branch Activ:** `cycle-3-thesis-alerts` (`HEAD` auditat în 3.2: `fd1de4c`, cod `4c51a15`)  
-> **Ciclu Activ Curent:** **SUB-CICLUL 3.3 (`WP-09.3` — Remediere `QA-3.26` Predicat Trimestru Absent & `QA-3.29` Teste Anti-Mutanți)**  
-> **Stare Ciclu Activ:** `READY_FOR_DEV` | **Gate QA 3.3 Planificat (emis de DEV la final):** `Gemini 4 Neon (High)` *(sesiune nouă independentă)*
+> **Baseline Git SHA (`main`):** `8ff13e7` | **Branch Activ:** `cycle-3-thesis-alerts` (`HEAD` auditat în 3.3: `bee7677`, cod `dc299b4`)  
+> **Ciclu Activ Curent:** **SUB-CICLUL 3.4 (`WP-09.4` — Atomicitate `begin_immediate` pe Rute Teză/Reguli, Alerte False `watch.py`, Aliniere SPY Jurnal & `tables_at` pe `revision_events`)**  
+> **Stare Ciclu Activ:** `READY_FOR_DEV` | **Gate QA 3.4 Obligatoriu înainte de Merge:** `Gemini 4 Neon (High)` *(sesiune nouă independentă; sau renunțarea explicită a utilizatorului)*
 
 ---
 
@@ -29,7 +29,7 @@ Toate pachetele de mai jos sunt implementate și integrate pe `main` (și sincro
 |---|---|---|---|
 | **Ciclul 1** | **`WP-07B` (Hardening Post-v6)** | `.dockerignore` + `D5`, thread-safety `runs.py`, protocol tool-calls `web_research.py`, Windows-safe `SecDiskCache`, `GET /settings` read-only + `TRUSTED_PROXY_HOSTS`, fallback `trailingPegRatio`, 0 warnings, `cli db-upgrade`. | ✅ **ÎNCHIS (`0271942`)** |
 | **Ciclul 2** | **`WP-08` (Quant Engine v2)** | Split `runtime_settings.py`, `future_scoring` v2, `revision_scoring`, `quality_scoring`, `insider_scoring`, `mom_12_1_vol` + `sector_pct`, migrarea `0013`, UI & evaluare `/performance`. | ✅ **ÎNCHIS (`9957e3f`)** |
-| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟡 **SUB-CICLUL 3.3 ACTIV (`READY_FOR_DEV` pe `cycle-3-thesis-alerts`)** |
+| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟡 **SUB-CICLUL 3.4 ACTIV (`READY_FOR_DEV` pe `cycle-3-thesis-alerts`)** |
 | **Ciclul 4** | **`WP-10` + `WP-11` (Compare & Lab)** | Pagina `/compare` (matrice 2–6 simboluri pe 7 blocuri + preseturi AI Value-Chain + sinteză comparativă AI verificată) și `valuation_lab.js` (simulator interactiv client-side Reverse/Forward DCF & Burry Capex/SBC Stress-Test cu paritate matematică față de Python). | ⏳ `PLANNED` |
 | **Ciclul 5** | **`WP-12` + `WP-13` + `WP-14` (Search, Export & Ops)** | Migrarea `0015_fts5_search_index.py` + căutare globală `FTS5` sanitizată + Command Palette `Ctrl+K`, export dosar Markdown (`/analiza/{symbol}/export.md`) + selector versiuni istorice & diff arbitrar + `@media print`, comanda `python -m app.cli doctor` + `pyproject.toml` (`ruff`/`pytest`) + `scripts/verify.ps1` + notele `P3` (`Makefile`, `_binds`, `design-demos/`) + sincronizare finală documentație. | ⏳ `PLANNED` |
 
@@ -353,3 +353,89 @@ Conform ștafetei stricte **`ARHITECT → DEV → QA → ARHITECT`** și pentru 
 - **`AC-3.3.1` (`QA-3.26` închis):** Cazurile `3.26` din `QA_REPORT.md` §4 întorc `status == "unknown"` și `value is None` (nicio alertă falsă pe anul fiscal când predicatul cere un trimestru absent).
 - **`AC-3.3.2` (`QA-3.29` închis):** Toți cei 5 mutanți din `QA-3.29` (inclusiv fallback-ul pe sufixul cheii vechi fără `detail_json`) sunt opriți de teste.
 - **`AC-3.3.3` (Invarianți Globali, Git & Ștafetă către QA `Gemini 4 Neon`):** `python -m pytest -q` într-un singur proces trece 100% cu **`0` warnings** și **`0` rețea**; toate fișierele `.py` din `app/` au **`< 400` de linii**; `data/app.db*` are exact aceleași SHA-256 (`FCB34D43...`); commit curat și `git push origin cycle-3-thesis-alerts` (fără merge în `main`!), completarea `docs/workflow/DEV_REPORT.md` și **emiterea de către DEV la final a promptului gata de lipit pentru QA într-o sesiune nouă `Gemini 4 Neon (High)`** (audit final pe tot Ciclul 3 `8ff13e7..HEAD`).
+
+---
+
+## 3.10 Specificație Detaliată pentru SUB-CICLUL 3.4 (ACTIV) — `WP-09.4: Remediere QA-3.30..3.36 & Pregătire Gate Final`
+
+### Context, Condiție de Gate & Instrucțiune Post-Merge (`db-upgrade`)
+
+Sub-ciclul 3.3 (`dc299b4` / `bee7677`, `1068 passed, 0 warnings`) a închis integral `AC-3.3.1`–`AC-3.3.3` (`QA-3.26` și `QA-3.29`). Auditul extins de pe `bee7677` (rulat încă pe `Claude Sonnet 5.6`, deci **condiția de Gate independent cross-lab NU este încă îndeplinită**) a scos la iveală câteva defecte preexistente scăpate de turele anterioare, toate reproduse direct de Arhitect pe cod:
+
+> **Reguli de Gate & Migrare Bază Reală (obligatorii):**
+> 1. **Înainte de orice merge în `main` (`8ff13e7`)**, este obligatoriu **auditul QA independent cu `Gemini 4 Neon (High)` într-o sesiune nouă** (sau **renunțarea explicită a utilizatorului** la această condiție).
+> 2. **Baza de date reală `data/app.db` este încă la versiunea Alembic `0013`:** testele și auditurile nu o ating; **după** merge-ul Ciclului 3 în `main`, utilizatorul va rula cu aplicația oprită `python -m app.cli db-upgrade` (care creează automat backup-ul dedicat în `data/backups/` și aplică migrarea `0014_thesis_and_alerts`).
+
+### Arbitraj Arhitect pe Constatările `QA-3.30` .. `QA-3.46` & Observația `Host`
+
+1. **`QA-3.30` (`P1` — păstrat ca `P1`, intră în `Task 3.4.1`):** Condiție de cursă reală pe `POST /watchlist/{symbol}/rules` (`[303, 303]`, o regulă pierdută din două) și pe prima salvare dublă `POST /watchlist/NEW/thesis` (`[303, 500]`). Avem deja `begin_immediate(db)` în `app/db/session.py:63`; serializarea citirii+scrierii în rutele `POST /watchlist/{symbol}/*` sub `begin_immediate(db)` elimină curat atât pierderea regulii, cât și eroarea `500`.
+2. **`QA-3.32` (`P2` — intră în `Task 3.4.2`):** Alertă falsă reală pe `SMCI` (`"Net Debt"` / `"Decrease from $2.3 billion"` → `met` pe `$2.27B` chiar pe cifrele raportului din 23.11 care rotunjise `2.266B` la `2.3B`). Expresiile fără prag țintă (`"decrease/increase/drop/rise/scădere/creștere ... from / de la <X>"`) devin `"unknown"`.
+3. **`QA-3.31` & `QA-3.33` (`P2`), plus `QA-3.38` & `QA-3.39` (`P3`, în același fișier `watch.py` / `test_watch.py` — intră în `Task 3.4.2`):**
+   - `3.31`: pe metricile trimestriale (`eps_actual_quarter`, `revenue_quarter`, `gross_margin_quarter`), orice perioadă diferită de gol / `"latest"` care nu este un trimestru recunoscut întoarce `unknown` (`None`), nu ultimul trimestru raportat; iar `_ANY_QUARTER_RE` acoperă și formele lipite / în cuvinte (`FY27Q3`, `3QFY27`, `FQ3`, `first..fourth quarter`, `primul..al patrulea trimestru`, `trim. 1..4`);
+   - `3.33`: în `watch._revisions`, comparația în dolari cu consensul EPS cere explicit `$` sau `USD` (nu numere de revizii ca `">5 downward revisions vs <3 upward"` → `unknown`), iar pragurile procentuale (`"downward revisions of more than 10%"`) compară magnitudinea procentului (`change < -10%`), nu doar semnul;
+   - `3.38` & `3.39`: `_period_key` normalizează și formele `"fy27"`, `"FY 27"`, `"FY'27"`, `"FY2027"` către cheia anuală din tabel, iar cele 2 aserțiuni anti-mutant din `3.38` se adaugă în `tests/test_watch.py`.
+   - *(Atenție la `Q-10`: `app/services/analysis/watch.py` are `360` de linii; păstrează-l strict `< 400` linii sau extrage parsarea textuală într-un helper mic `watch_text.py` dacă se apropie de `390`!)*
+4. **`QA-3.34` & `QA-3.35` (`P2` — intră în `Task 3.4.3`):**
+   - `3.34`: în `thesis._benchmark` (și la calculul curent din `journal_entries`), închiderea `SPY` se asociază doar cu un preț datat al acțiunii (`price.as_of is not None`) și doar dacă `abs((price.as_of - spy.as_of).days) <= 5` zile calendaristice (`MAX_BENCHMARK_LAG_DAYS = 5`, acoperind weekenduri/sărbători și refuzând un `SPY` vechi de 30 de zile → `None`);
+   - `3.35`: simbolurile care au intrări în `ThesisJournalEntry` apar în `desk_rows()` (când nu e filtrat după un status de teză) și afișează `thesis_bar` pe `/analiza/{symbol}`, astfel încât jurnalul să nu devină niciodată orfan după ștergerea tezei sau scoaterea din watchlist.
+5. **`QA-3.36` (`P2` — intră în `Task 3.4.4`):** `alert_detectors.revision_events` folosește `verified_overlay.tables_day(metrics, ctx.snapshot)` atât pentru verificarea de prospețime (`ctx.is_recent(read_on)`), cât și pentru luna din cheia `rev30d:{symbol}:{dir}:{read_on:%Y-%m}`.
+6. **Amânate explicit în Backlog-ul Ciclului 5 (`WP-14 — Security & Ops Hardening`):**
+   - **`QA-3.37` (`P2`):** schimbarea anului fiscal când EPS anual a variat cu `< 2%` (cere câmpul nou `nextFiscalYearEnd` în `fundamentals_extra.py` și `verified_data.py`, absent din snapshoturile și cele 28 de analize existente);
+   - **`P3` `QA-3.40` – `QA-3.45` și restul micro-notelor `QA-3.46`** (numărul de teste din `docs/CERINTE.md:199` a fost actualizat acum de Arhitect);
+   - **Observația `Host` header pe `GET` (protecție DNS rebinding citire locală):** validarea antetului `Host` față de `LOCAL_NAMES + extra_local_hosts + ("testserver",)` în middleware-ul HTTP global se va integra dedicat în `WP-14` (aplicația ascultă exclusiv pe `127.0.0.1`, iar toate mutațiile `POST/PUT/PATCH/DELETE` sunt deja protejate de `SameOriginMiddleware`).
+
+---
+
+### Sarcini Exacte de Remediere pentru DEV (pe branch-ul `cycle-3-thesis-alerts`)
+
+#### Task 3.4.1 — Serializare Atomică `begin_immediate` pe Rutele `POST /watchlist/{symbol}/*` (`QA-3.30`)
+- **Fișiere vizate:** `app/web/routes/watchlist.py`, `app/services/thesis.py`, `tests/test_thesis.py`.
+- **Design tehnic obligatoriu:**
+  1. În `app/web/routes/watchlist.py`, în rutele `thesis_save`, `thesis_rules`, `journal_add` și `journal_delete` (inclusiv ramura `action == "delete"` din `thesis_save`):
+     - execută citirea stării curente (`saved = load_rules(...)` în `thesis_rules`!) și scrierea (`ensure_ticker`, `save_thesis`, `save_rules`, `add_journal_entry`, `delete_thesis`, `delete_journal_entry`) **în interiorul unui bloc `with begin_immediate(db):`** (din `app.db.session`), astfel încât SQLite să ia lock-ul de scriere *înainte* de citirea listei de reguli și înainte de verificarea existenței în `tickers` / `investment_theses`;
+     - ajustează `_saved(...)` să nu mai facă un al doilea `db.commit()` redundant după ieșirea din `begin_immediate(db)`, iar la `ValueError` ieșirea prin excepție din `begin_immediate(db)` face automat `rollback()` înainte de `_refused(...)`.
+  2. Adaugă în `tests/test_thesis.py` un test de concurență pe un fișier SQLite temporar (`tmp_path`, 0 atingere `data/app.db`!) cu `httpx.AsyncClient(transport=ASGITransport(app=app))` și `asyncio.gather`:
+     - două cereri `POST /watchlist/MU/rules` cu reguli diferite trimise simultan → ambele `303` și **ambele reguli (`2`) rămân salvate**;
+     - două cereri `POST /watchlist/NEW/thesis` pe un simbol nou trimise simultan → ambele `303` (**`0` răspunsuri `500`**).
+
+#### Task 3.4.2 — Eliminarea Alertelor False în `watch.py` (`QA-3.31`, `QA-3.32`, `QA-3.33`, `QA-3.38`, `QA-3.39`)
+- **Fișiere vizate:** `app/services/analysis/watch.py` *(sau + un sub-modul mic `app/services/analysis/watch_text.py` dacă `watch.py` s-ar apropia de `400` linii!)*, `tests/test_watch.py`.
+- **Design tehnic obligatoriu:**
+  1. **`QA-3.31` (perioade pe metrici trimestriale + forme de trimestre lipite/în cuvinte):**
+     - În `metric_value` (și `_period_read`) pentru `quarterly = {"eps_actual_quarter", "revenue_quarter", "gross_margin_quarter"}`: **doar** când `not period or period == "latest"` se citește ultimul trimestru raportat (`history[-1]`). Dacă `period` este nevid și diferit de `"latest"`, trebuie să potrivească un trimestru recunoscut prin `_QUARTER_RE` (întorcând `(row, pending)` și perioada normalizată); orice altă scriere (`"FY27"`, `"FY27 Q1"`, `"1Q FY27"`, `"next quarter"`) întoarce `(None, unit, False)` și `matched_period = None` (`status = "unknown"`).
+     - Lărgește `_ANY_QUARTER_RE` să includă și formele lipite / în cuvinte (`FY\s*'?\d{2,4}\s*Q[1-4]`, `[1-4]Q\s*FY`, `\bFQ[1-4]\b`, `\b(first|second|third|fourth)\s+quarter\b`, `\b(primul|al\s+doilea|al\s+treilea|al\s+patrulea)\s+trimestru\b`, `\btrim\.\s*[1-4]\b`), astfel încât nici pe metricile de estimări să nu cadă pe rândul anual.
+  2. **`QA-3.32` (`"Decrease from $2.3 billion"` pe `SMCI` → `"unknown"`):**
+     - În `watch._condition(threshold, unit)`, dacă singurul număr este precedat imediat de `"from"` / `"de la"` / `"fata de"` într-o formulare relativă (`decrease/increase/drop/rise/scadere/crestere ... from/de la <număr>`) fără un comparator de prag țintă distinct (`below`, `under`, `sub`, `above`, `over`, `peste`, `<`, `≤`, `>`, `≥`), întoarce `None` (`status = "unknown"`). Actualizează `tests/test_watch.py:27` (`"Decrease from $2.3 billion"` → `"unknown"` și adaugă `"below $2.3 billion"` → `"not_met"`).
+  3. **`QA-3.33` (număr de revizii vs. nivel EPS în `$` și prag procentual la revizii din text):**
+     - În `watch._revisions(indicator, threshold, verified)`:
+       * ramura care compară nivelul consensului EPS (`row["current"]`) cu un număr se activează **doar** când pragul menționează explicit moneda (`$` sau `USD`, ex. `"below 15.00 USD"` / `"sub $15"`), și **nu** când numărul numără revizii/analiști (`">5 downward revisions vs <3 upward"` → `"unknown"`);
+       * când pragul conține un procent (`found and found[1] == "%"`), compară magnitudinea schimbării (`change < -abs(found[0])` pentru regulă negativă, respectiv `change > abs(found[0])` pentru regulă pozitivă, sau cu semnul explicit dacă pragul scrie `"-10%"`), astfel încât `"downward revisions of more than 10%"` la `-0.1%` să dea `"not_met"`, iar la `-12.0%` să dea `"met"`.
+  4. **`QA-3.38` & `QA-3.39`:**
+     - În `_period_key`, când `period` este un an fiscal scris cu spațiu/apostrof/4 cifre/litere mici (`"fy27"`, `"FY 27"`, `"FY'27"`, `"FY2027"`), normalizează-l la `FY{yy}` și caută-l în `fiscal_years(rows)` (întorcând cheia găsită sau `None` dacă anul lipsește din tabel).
+     - Adaugă în `tests/test_watch.py` cele 2 aserțiuni din `QA-3.38` (`period="FY29"` absent pe `eps_consensus_0y` → `unknown`, `value is None`; `eps_consensus_1y` cu `period="latest"` → `matched_period == "FY28"`).
+
+#### Task 3.4.3 — Aliniere Maxim 5 Zile la Benchmark-ul SPY (`QA-3.34`) & Vizibilitate Jurnal Fără Teză/Watchlist (`QA-3.35`)
+- **Fișiere vizate:** `app/services/thesis.py`, `app/services/thesis_desk.py`, `app/web/thesis_views.py`, `app/web/templates/partials/analysis/thesis_bar.html`, `app/locales/ro/thesis.json`, `tests/test_thesis.py`.
+- **Design tehnic obligatoriu:**
+  1. **`QA-3.34` (`app/services/thesis.py`):**
+     - Definește `MAX_BENCHMARK_LAG_DAYS = 5`.
+     - În `_benchmark(db, price)`: întoarce închiderea `SPY` (până la `price.as_of`) **numai dacă** `price is not None and price.as_of is not None` și `spy is not None and spy.as_of is not None and abs((price.as_of - spy.as_of).days) <= MAX_BENCHMARK_LAG_DAYS`; altfel întoarce `None` (deci `spy_price_at_entry = None`, fără exces fals din SPY vechi de 30 de zile). Aplică aceeași regulă de aliniere (`<= 5` zile) și în `journal_entries()` pentru prețul curent `SPY` folosit la `spy_return_pct` / `excess_pct`.
+  2. **`QA-3.35` (`app/services/thesis_desk.py`, `app/web/thesis_views.py`, `thesis_bar.html`, `thesis.json`):**
+     - În `desk_rows(db, status=None, symbols=None)`: când `symbols is None`, include în `wanted` și simbolurile care au cel puțin o notă în `ThesisJournalEntry` (`select(ThesisJournalEntry.symbol).distinct()`), astfel încât un simbol scos din watchlist și fără teză activă, dar cu istoric în jurnal, să rămână accesibil pe `/watchlist` (când `status in THESIS_STATUSES`, filtrul pe statusul tezei rămâne neschimbat).
+     - În `thesis_views.thesis_bar(db, symbol)`: afișează cardul pe `/analiza/{symbol}` și când simbolul are cel puțin o intrare în `ThesisJournalEntry` (chiar fără teză și fără watchlist activ), afișând în `thesis_bar.html` textul `_("Saved notes in your decision journal")` (tradus `"Note salvate în jurnalul de decizii"` în `app/locales/ro/thesis.json`).
+
+#### Task 3.4.4 — `tables_at` în Detectorul `revision_events` (`QA-3.36`)
+- **Fișiere vizate:** `app/services/verified_overlay.py`, `app/services/alert_detectors.py`, `tests/test_alerts.py`.
+- **Design tehnic obligatoriu:**
+  1. Expune public `tables_day(metrics: dict[str, Any], snapshot: FundamentalsSnapshot) -> date` în `app/services/verified_overlay.py` (păstrând aliasul `_tables_day = tables_day` dacă vreun test îl importă).
+  2. În `app/services/alert_detectors.py` (`revision_events`), citește `metrics = snapshot_to_dict(ctx.snapshot)` și `read_on = tables_day(metrics, ctx.snapshot)`, verifică `if not ctx.is_recent(read_on): return []`, și construiește cheia cu **`{read_on:%Y-%m}`** (nu `{ctx.snapshot.as_of_date:%Y-%m}`), astfel încât tabelele preluate prin `keep_last_tables` să nu dea nici alerte după > 14 zile, nici alerte dublate la trecerea într-o lună nouă.
+
+---
+
+### 3.11 Criterii de Acceptare (`AC`) pentru Sub-ciclul 3.4
+
+- **`AC-3.4.1` (`QA-3.30` închis):** Testul de concurență cu două `POST /watchlist/MU/rules` simultane păstrează ambele reguli (`[303, 303]`, `kept == 2`), iar două `POST /watchlist/NEW/thesis` simultane pe un simbol nou răspund ambele `303` (`0` erori `500`).
+- **`AC-3.4.2` (`QA-3.31`, `3.32`, `3.33`, `3.38`, `3.39` închise):** În blocul de reproducere din `QA_REPORT.md` §4: `3.31` întoarce `pending` pentru `'Q1 FY27'` și `unknown` pentru `'FY27'`, `'FY27 Q1'`, `'1Q FY27'`; `3.32` (`"Decrease from $2.3 billion"`) întoarce `unknown` (și pe copia bazei reale `SMCI` nu mai emite alerta falsă); `3.33a` întoarce `unknown`, `3.33b` întoarce `not_met` la `-0.1%` și `met` la `-12.0%`; `3.38` și `3.39` trec integral.
+- **`AC-3.4.3` (`QA-3.34` + `QA-3.35` închise):** În reproducerea `3.34`, un `SPY` vechi de 30 de zile față de prețul de azi lasă `spy_price_at_entry = None` (`excess_pct is None`), iar un `SPY` din aceeași zi sau la ≤ 5 zile funcționează normal; după ștergerea tezei și scoaterea din watchlist, un simbol cu note în jurnal rămâne vizibil în `/watchlist` și are bară cu link pe `/analiza/{symbol}` (EN + RO, `test_i18n_coverage.py` verde).
+- **`AC-3.4.4` (`QA-3.36` închis):** În reproducerea `3.36`, tabelele citite cu 21 de zile în urmă (`tables_at = 2027-01-01`, `as_of_date = 2027-01-08`, `today = 2027-01-22`) produc `[]`, iar tabelele din `2027-01-28` purtate într-un snapshot din `2027-02-02` păstrează cheia `rev30d:...:2027-01` (fără dublură la schimbarea lunii).
+- **`AC-3.4.5` (Invarianți Globali, `< 400` linii, DB intactă & Ștafetă către QA `Gemini 4 Neon`):** `python -m pytest -q` într-un singur proces trece 100% cu **`0` warnings** și **`0` rețea**; **absolut toate** fișierele `.py` din `app/` (inclusiv `watch.py`!) au **`< 400` de linii**; `data/app.db*` are exact aceleași SHA-256 (`FCB34D43...`); commit curat & `git push origin cycle-3-thesis-alerts` (fără merge în `main`!), completarea `docs/workflow/DEV_REPORT.md` și **emiterea la final de către DEV a promptului gata de lipit pentru QA (`Gemini 4 Neon`, sesiune nouă)**.

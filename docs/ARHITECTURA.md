@@ -213,14 +213,14 @@ watchlist-ul activ, tezele care nu sunt respinse sau vândute și companiile ana
 | Categorie | Când apare | Importanță | Se repetă |
 |---|---|---|---|
 | `sec_filing` | 10-Q, 10-K, 20-F, 40-F, 6-K sau 8-K din ultimele 14 zile | mare; 8-K fără punctele 2.02, 1.01, 5.02: informativ | o dată pe depunere |
-| `insider` | cumpărare în grup (≥ 3 persoane în 30 de zile); conducerea cumpără ≥ 100.000 $; vânzări fără plan > 5 mil. $ în 90 de zile sau > 20% din deținere, fără cumpărări | mare; vânzările: medie | o dată pe grup / cumpărare; totalul vânzărilor, când apare una mai mare; vânzarea mare, o dată pe persoană și zi |
+| `insider` | cumpărare în grup (≥ 3 persoane în 30 de zile); conducerea cumpără ≥ 100.000 $; vânzări fără plan > 5 mil. $ în 90 de zile sau > 20% din deținere, fără cumpărări | mare; vânzările: medie | o dată pe grup / cumpărare; totalul vânzărilor, la depuneri noi de ≥ 100.000 $; vânzarea mare, o dată pe persoană și zi |
 | `watch_rule` | prag din ultimul raport sau regulă proprie, îndeplinite pe datele zilei | mare | o dată pe raport sau pe perioada numită; regulile proprii lunar |
 | `earnings` | raportare în ≤ 5 zile; rezultate publicate în ultimele 7 zile, cu surpriza EPS | informativ / mare | o dată |
 | `valuation` | prețul a atins ținta de intrare sau de ieșire | mare | lunar, cât timp rămâne acolo |
 | `revision` | consensul EPS s-a schimbat cu ≥ 5% în 30 de zile | medie | lunar |
 | `hype` | ultimul scor are avertismentul „hype risk” | medie | o dată pe zi |
 
-Un preț, un scor sau o estimare mai vechi de 14 zile nu dau alerte; o marjă sau un raport financiar, după 100 de zile. Joburile
+Un preț, un scor, o estimare sau suma vânzărilor pe 90 de zile mai vechi de 14 zile nu dau alerte; o marjă sau un raport financiar, după 100 de zile. Joburile
 zilnice (`earnings`, `fundamentals`, cu insiderii) aduc date pentru toate companiile urmărite, iar prețurile și pentru cele cu note în jurnal. Singura sursă din rețea a jobului e indexul de depuneri SEC
 (prin cache-ul de pe disc, maximum o oră vechime; fără `SEC_CONTACT_EMAIL` se citește doar discul; după 3 erori la rând, la fel).
 `verified_overlay.overlay` pune cifrele zilnice peste datele verificate ale ultimei analize doar în memorie, și doar dacă sunt mai

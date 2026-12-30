@@ -6,26 +6,26 @@
 
 ## Starea Curentă
 
-- **Ciclu / Sub-ciclu Auditare:** `Ciclu 3 (WP-09 — Investment Thesis Desk, Decision Journal & Automated Alerts)`
+- **Ciclu / Sub-ciclu Auditare:** `Sub-ciclul 3.1 (WP-09.1 — Remediere Constatări QA Ciclul 3)`
 - **Status:** `QA_COMPLETED`
-- **Verdict Propus:** `FAIL_NEEDS_FIX` (un defect P1: `QA-3.1`)
+- **Verdict Propus:** `FAIL_NEEDS_FIX` (un defect P1: `QA-3.15`)
 - **Model QA:** `Claude Sonnet 5.6 (claude-sonnet-5-6)`
-- **Base Git SHA verificat:** `8ff13e7`
-- **HEAD SHA auditat:** `d968464` (implementarea în `98de3e5`; `45b2bc4` și `d968464` ating doar `DEV_REPORT.md`)
-- **Data auditului:** `2026-12-29`
+- **Independență:** **auditul nu este independent.** Același model, în aceeași sesiune, a implementat sub-ciclul 3.1 (și a făcut auditul Ciclului 3). Ca atenuare parțială, atacul pe proveniență și pe vânzările insiderilor l-a făcut un agent cu context curat (același model), fără `DEV_REPORT.md`; constatările lui preluate aici le-am reprodus separat. Pentru un gate independent e nevoie de alt model, într-o sesiune nouă.
+- **Base Git SHA:** `6220c9c` (cod auditat anterior `d968464`; `main` `8ff13e7`)
+- **HEAD SHA auditat:** `acb313a` (cod și teste `9df22ce`; `acb313a` atinge doar `DEV_REPORT.md`)
+- **Data auditului:** `2026-12-30`
 
 ---
 
 ## 1. Verificarea Criteriilor de Acceptare (`AC`)
 
-| Criteriu | Verdict (`PASS` / `FAIL`) | Dovada verificării independente (fișier:linie / test / comandă rulată) |
+| Criteriu | Verdict | Dovada verificării |
 |---|---|---|
-| **`AC-3.1` (Polish Ciclul 2: ponderi legacy `settings_kv`, reset v2, `.env.example`)** | `PASS` (test slab: `QA-3.3`) | Script propriu pe 4 stări. Bază goală: future .30 / revisions .25 / quality .20 / momentum .25, restul 0. Profil vechi real (`0 / 0 / .5 / .5`): factorii noi rămân 0. După reset: toate 7 cheile, 30/25/20/25. Salvare v2 completă: respectată. `POST /settings/weights/reset` cu Origin străin → 403, `GET` → 405. `.env.example` la zi. |
-| **`AC-3.2` (Schema `0014`, `thesis_models.py` & `< 400` linii în tot `app/`)** | `PASS` | `0006` → `0014` din CLI cu backup în folder temporar; a doua rulare nu schimbă nimic; downgrade la `0013` scoate doar cele 3 tabele; din nou `head`. Bază creată de `init_db()` → `db-upgrade`: datele rămân. Coloane, FK, indexuri și unicitate identice între migrare și modele. Copia bazei reale: `0013` → `0014`, 0 încălcări FK. Niciun fișier din `app/` cu ≥ 400 de linii (maxim 399). |
-| **`AC-3.3` (Thesis CRUD, reguli custom `watch` & Jurnal P&L + Excess vs SPY)** | `PASS` (note `QA-3.6` – `QA-3.9`) | Toate formularele greșite (stare, convingere 0/6/2.5, NaN, inf, „1,5”, negative, 20.001 caractere, reguli invalide) → 400 și 0 rânduri scrise; simbol invalid → 404. Calcul manual: randament 10,0%, SPY 1,0%, exces 9,0%, identic cu aplicația. Fără preț → fără randament; fără SPY → fără exces; SPY luat la data prețului acțiunii; companie `exited` încă măsurată și reîmprospătată. |
-| **`AC-3.4` (Alert Engine: cei 6 detectori zero-LLM & idempotență `event_key`)** | **`FAIL`** (`QA-3.1`, `QA-3.2`) | Limitele fiecărui detector sunt corecte, formatele `event_key` respectă planul, 0 apeluri LLM, iar două rulări pe aceleași date dau 0 duplicate. **Dar** pragurile și regulile proprii dau alerte „mare” din cifre vechi, prezentate ca actuale (`QA-3.1`). |
-| **`AC-3.5` (UI `/alerts`, `/watchlist`, badge `G L`, `/analiza`, i18n RO, 0 DB writes pe GET)** | `PASS` (note `QA-3.5`, `QA-3.10`, `QA-3.13`, `QA-3.14`) | `GET` pe `/alerts`, `/watchlist`, `/watchlist/{s}`, `/analiza/{s}`, `/api/status/summary`, EN și RO: 0 `INSERT/UPDATE/DELETE`, 0 încercări de rețea, maxim 62 ms (105 ms cu 150 de companii). `POST /watchlist` și `/watchlist/toggle`: 11 pași identici cu `8ff13e7`. Browser pe copie: `G L`, badge, „Mark as read” / „Dismiss” prin HTMX, 375 px fără scroll orizontal pe 4 pagini, 0 erori în consolă. `test_i18n_coverage.py` trece în suită. |
-| **`AC-3.6` (Invarianți Globali: 0 warnings, 0 rețea, `data/app.db` intactă, Git curat)** | `PASS` | `968 passed`, 0 warnings; cu o gardă de socket/DNS/libcurl: doar loopback (portul mort 9) și IP-uri literale din testele SSRF. `ticker-precision` 99,9%, `quality` neschimbat. SHA-256 pe `data/app.db*` identic înainte și după. |
+| **`AC-3.1.1`** (`S0`–`S5`, `test_alerts.py:185`, „date vechi”, cifre reîmprospătate) | `PASS` | Blocul vechi neschimbat (`S0`, `S1`, `S3`, `S5`) dă `[]`; `S2` și `S4` cu script propriu dau `[]`. Testele noi acoperă reguli proprii, praguri structurate și textuale și pagina tezei (nu și regula neîndeplinită pe date vechi, `QA-3.23`). În browser, o regulă pe o analiză de 200 de zile arată „date vechi”, iar una reîmprospătată de snapshot „îndeplinită acum”. Cazurile din afara `S0`–`S5`: `QA-3.17`, `QA-3.18`. |
+| **`AC-3.1.2`** (fără re-alertare la ieșirea din fereastră; modul pur) | `PASS` pe textul criteriului; **`FAIL` pe `Task 3.1.2` pct. 3** (`QA-3.15`) | Ieșirea vârfului fără depuneri noi, sau cu o vânzare de 1.000 $, dă 0 alerte; `alert_detectors.py` nu atinge baza. Dar un val nou real nu este anunțat cât timp cea mai mare vânzare veche rămâne în fereastră. |
+| **`AC-3.1.3`** (profil v1 real; cei 7 mutanți) | `PASS` | Am aplicat din nou cei 7 mutanți ai auditului anterior, pe o copie a proiectului: toți sunt opriți. |
+| **`AC-3.1.4`** (`QA-3.6`, `3.7a`, `3.8`, `3.9`, `3.14`, i18n) | `PASS` | ID `-1`, `0`, `2**63`, `10**30` → 422 pe toate cele 3 rute; `2**63-1` → 404. Preț scris de mână → fără SPY; câmp gol sau cu spații → preț și SPY automate. Exact 20.000 de caractere cu CRLF acceptate, 20.001 refuzate. Browser: `period` activ exact pentru cele 6 metrici din 19; o valoare refuzată rămâne în câmp; sumarul urmează rândurile după „citit” și „ascunde”. Golirea câmpului și textul „doar ultima valoare” verificate doar în cod (`thesis.html:118-125`). |
+| **`AC-3.1.5`** (0 warnings, 0 rețea, `< 400` linii, baza intactă, Git curat) | `PASS` | `996 passed`, 0 warnings; 0 încercări de rețea cu gardă pe socket/DNS/libcurl. Niciun modul din `app/` cu ≥ 400 de linii. SHA-256 pe `data/app.db*` identic. Commit-urile ating 18 fișiere de cod, traduceri și teste plus `DEV_REPORT.md`; `main` neschimbat. |
 
 ---
 
@@ -33,150 +33,153 @@
 
 ```text
 git status -sb                      cycle-3-thesis-alerts...origin/cycle-3-thesis-alerts (+ docs/OPUS_5_5_IMPLEMENTATION_PLAN.md, neurmărit)
-git rev-parse --short HEAD          d968464
-git diff --stat 98de3e5..d968464    doar docs/workflow/DEV_REPORT.md
-git diff --stat 8ff13e7..d968464    46 fișiere, +3451 / -121
-
-python -m pytest -q                 968 passed, 0 warnings
-python -m app.cli ticker-precision  99,9% (țintă 90%), tickere reale păstrate 100%
-python -m app.cli quality           pe copie: 6 din 10 măsurate, 5 trec, roșu total 3,6% (AVGO) — identic cu DEV
-python -m app.cli db-upgrade --no-backup   pe copie: 0013_multifactor_v2 -> 0014_thesis_and_alerts, 0 FK
-Fișiere app/*.py >= 400 linii       niciunul
-
-SHA-256 data/app.db*, identic înainte și după:
-  app.db      FCB34D43EA715337D7286C9AA0FD3F5F7B954F5E40BCFDA1DE3AEF287260F5FB
-  app.db-shm  3417CA4B23947B88F08660ADDAE9BC76D65531DD32CE3307D3384D6454B979D9
-  app.db-wal  36C14DFC58071F842A446D8CD0D06CB07AAF585E8EDDB661FC8EB0A17D6A29BA
-
-Date reale (copie): toate cele 28 de analize se încarcă prin load_payload.
-run_alerts(cached_only=True): 11 companii urmărite; la 2026-11-27: 19 alerte, a doua rulare 0;
-la 2026-12-29: 5 alerte, a doua rulare 0; failed_checks = 0; nicio încercare de rețea.
-
-Limite de detector (toate corecte):
-  depuneri 14/15 zile, severități pe formular și puncte 8-K; grup 3 cumpărători în 30/31 zile, 2 cumpărători, o persoană de 3x;
-  conducere 100.000 / 99.999,99 $; vânzări 5.000.000 (nu) / 5.000.001 (da), 90/91 zile, plan sau plan necunoscut excluse;
-  deținere 20,0 (nu) / 20,1 (da); raportare T-6/T-5/T0/T+1, publicată 0/-7/-8, surpriză cu estimare negativă și zero;
-  preț = țintă (da), la 1 cent (nu), teză închisă (nu); revizii ±5,00 (da) / ±4,99 (nu); hype și preț 14/15 zile.
-
-Idempotență: rulările 2 și 3 -> 0; după ascunderea tuturor -> 0; lună nouă -> se repetă regulile, ținta, revizia, hype (conform
-planului); preț care iese și revine la țintă în aceeași lună -> nimic nou; vânzare mică în plus -> nimic nou.
-Cazul care dă duplicat: QA-3.2.
-
-Securitate: XSS în teză, jurnal, notă, indicator de regulă, titlu și detalii de alertă -> niciun marcaj brut (EN și RO);
-url javascript:, data:, http: -> fără link; 11 rute POST -> 403 cu Origin străin și cu Sec-Fetch-Site: cross-site
-(doar Referer străin trece, ca înainte: middleware-ul neschimbat verifică numai Origin și Sec-Fetch-Site);
-notă ștearsă prin alt simbol -> 404; id de alertă inexistent -> 404 (id uriaș: QA-3.6).
-
-Straturi: app/services, app/db, app/core nu importă din app/web sau app/tasks. Motorul de alerte nu importă niciun client LLM.
-
-Mutații (monkeypatch în memorie, cele 4 fișiere de test ale ciclului; 2 mutanți și pe toată suita): 34 valide, 27 prinse,
-7 supraviețuiesc (QA-3.3, QA-3.4). Cu 6 dintre cele 7 aplicate simultan, suita întreagă dă 968 passed; al 7-lea
-(semnul EPS), aplicat separat, dă tot 968 passed.
+git log -1 --format=%h HEAD / main  acb313a / 8ff13e7
+git diff 6220c9c..acb313a --stat    19 fișiere, +654 / -106
+git diff 6220c9c..acb313a --check   curat
+python -m pytest -q                 996 passed, 0 warnings (și cu rețeaua blocată: 0 încercări)
+python -m app.cli ticker-precision  99,9% (țintă 90%)
+module app/*.py >= 400 linii        niciunul
+sha256 data/app.db*                 FCB34D43… / 3417CA4B… / 36C14DFC…, identic înainte și după
 ```
 
-### Cele 6 decizii DEV din afara planului
+Probele pe date reale au folosit doar o copie a bazei din `%TEMP%` (ștearsă), cu `run_alerts(cached_only=True)` și serverul pe alt port cu `SCHEDULER_ENABLED=0`; „Check now” nu a fost apăsat. Singura eroare din consola browserului este răspunsul 400 provocat intenționat cu o perioadă greșită.
 
-| Decizie | Judecată |
+**Mutanți proprii pe testele noi**, pe o copie a proiectului (întâi testele atinse, apoi suita întreagă pentru supraviețuitori): 16 mutanți, **6 opriți**, 10 trec de toate cele 996 de teste.
+
+| Rezultat | Mutanți |
 |---|---|
-| 1. Cifrele vechi nu dau alerte (14 / 100 de zile) | **Justificată, dar implementată incomplet** — vezi `QA-3.1`. |
-| 2. Joburile zilnice acoperă toate companiile urmărite | **Justificată.** Fără ea, o companie doar analizată n-ar primi alerte de raportare sau revizii. Setul de candidați ai clasamentului e neschimbat. Numărul de cereri crește liniar cu companiile urmărite (azi: 11 urmărite, 7 în plus la fundamentale), iar insiderii au buget de 900 s. |
-| 3. Cheile vânzărilor | **Justificată** (planul nu dă format), dar cheia totalului re-alertează — `QA-3.2`. |
-| 4. Ancora `watch_rule` | **Justificată**, în limitele planului. |
-| 5. Module în plus | **Justificată** de limita de linii; straturile sunt respectate. |
-| 6. Semnul schimbării unui EPS negativ în `watch.py` | **Corecție reală** (verificat: pierdere −2 → −1 = +50%; −1 → −2 = −100%), dar fără test — `QA-3.4`. |
+| Opriți (6) | toate rândurile anuale datate după `tables_at`; revizia din text își pierde anul; prag de noutate 1 $; ziua deja acoperită numărată iar; limita ID din jurnal scoasă; preț scris de mână comparat cu SPY |
+| Goluri reale (8) | prospețimea ignoră anul numit; „neîndeplinit” pe date vechi arătat ca actual; data acoperită = ultimul rând, nu cea mai nouă; alertele ascunse uitate (`QA-3.23`); preț / snapshot / tabele din ziua analizei ignorate; `MAX_ROW_ID = 2**63` (`QA-3.24`) |
+| Echivalenți în aplicație (2) | ramura pentru `dict` simplu din `alert_types._day_of` (aplicația trimite mereu `OverlayDict`); `matched_period` pe pragurile trimestriale din text (nimeni nu îl citește pentru acele metrici) |
 
 ---
 
 ## 3. Defecte și Probleme Identificate (ordonate `P0` → `P3`)
 
-Niciun defect P0 identificat.
+Severitățile urmează tabelul din `WORKFLOW_PROTOCOL.md`. **`P0`:** niciunul.
 
-| ID | Severitate | Locație (`fișier:linie`) | Descrierea problemei | Reproducere / Caz care pică | Direcție de remediere |
-|---|---|---|---|---|---|
-| `QA-3.1` | **P1** | `app/services/alert_types.py:54-63`; `app/services/verified_overlay.py:46-55, 64-74` | **Alerte „mare” din cifre vechi.** `is_current()` consideră proaspătă orice metrică din `SNAPSHOT_METRICS` dacă *există* un snapshot recent, chiar dacă overlay-ul nu a scris metrica respectivă. Separat, overlay-ul scrie prețul fără dată din `tickers` când analiza nu are preț. | S1–S5 de mai jos. | Overlay-ul să întoarcă ce metrici a reîmprospătat efectiv (și din ce dată); `is_current()` să folosească data snapshotului numai pentru acelea. Prețul fără dată să nu fie evaluat. Teste pentru S1–S5 și corectarea `tests/test_alerts.py:185`. |
-| `QA-3.2` | **P2** | `app/services/alert_detectors.py:115-120` | Alerta pentru **totalul** vânzărilor e cheiată pe data celei mai mari vânzări din fereastra de 90 de zile. Când aceasta iese din fereastră, cheia se schimbă și apare o alertă nouă, fără nicio depunere nouă. | Vânzări de 4,0 mil. $ (acum 80 de zile), 3,0 și 2,5 mil. $ → 1 alertă. După 11 zile, aceleași depuneri → `insider:sales:MU:2026-12-31`, a doua alertă. | Alertă nouă pentru total numai dacă există o vânzare mai nouă decât cea deja anunțată (comparat cu alertele `insider:sales:{symbol}:*` existente). |
-| `QA-3.3` | **P2** | `tests/test_thesis.py:352-358` | Testul de ponderi vechi din `AC-3.1` **nu creează un profil vechi**: `save_scoring_weights` scrie toate cele 7 chei, deci protecția din `runtime_settings.py:117-120` nu e executată. `DEV_REPORT.md` §4 îl prezintă ca acoperire. | Înlocuit `return 0.0 if saved_before_v2 else value` cu `return value` → suita întreagă: **968 passed**. | În test, scrie doar cele 4 chei v1 cu `kv.set_raw`. Comportamentul din producție e corect. |
-| `QA-3.4` | **P2** | `tests/test_alerts.py:101-134`; `app/services/analysis/watch.py:108-110` | Cazuri-limită fără test (comportamentul actual e corect, verificat separat). | Mutanți care rămân verzi: prag conducere 99.000 $; total vânzări 4,9 mil. $; deținere 19%; vânzări cu plan necunoscut numărate; formula veche de semn EPS; preț fără dată scris peste analiză (ține de `QA-3.1`). | Câte o aserțiune imediat sub prag; un caz cu `planned=None`; un test pentru EPS negativ. |
-| `QA-3.5` | P3 | `app/web/thesis_views.py:65-75` | Pagina tezei arată „met now” / „îndeplinită acum” și pentru cifre prea vechi ca să dea alertă. | Marjă din analiză de acum 200 de zile: pagina spune `met · 60.0%`, motorul creează 0 alerte. | Aceeași verificare de vechime ca la alerte sau afișarea datei cifrei. De rezolvat împreună cu `QA-3.1`. |
-| `QA-3.6` | P3 | `app/web/routes/alerts.py:63-74`; `app/web/routes/watchlist.py:162-168` | HTTP 500 pe un ID foarte mare (`OverflowError` netratat). Doar cu un URL construit manual; fără efect asupra datelor. | `POST /alerts/10^30/read`, `…/dismiss`, `/watchlist/MU/journal/10^30/delete` → 500. | `Path(..., ge=1, le=2**63-1)`. |
-| `QA-3.7` | P3 | `app/services/thesis.py:128-133, 145-152` | Cifre de jurnal care pot induce în eroare. (a) Un preț scris de mână (cumpărare veche) e comparat cu SPY de azi. (b) Un preț vechi al unei companii nereîmprospătate e salvat fără avertisment. (c) Dacă seria SPY rămâne în urma prețului acțiunii, excesul devine egal cu randamentul. | (a) preț scris 50, închidere 100 → randament 100%, SPY 0%, exces 100%. | (a) fără SPY când prețul e scris de mână, sau cerută data; (b, c) afișată data prețului folosit. (a) respectă textul planului. |
-| `QA-3.8` | P3 | `app/services/thesis.py:57-61` | Limita de 20.000 numără `\r\n` ca 2 caractere, iar `maxlength` din browser ca 1. | 6.800 de linii „a”: 13.600 caractere scrise, 20.400 trimise → 400. | Normalizează `\r\n` → `\n` înainte de măsurare. |
-| `QA-3.9` | P3 | `app/services/thesis_rules.py:53-62` | O perioadă scrisă la o metrică TTM e ignorată fără mesaj. | `gross_margin_ttm_pct` cu `FY27` → salvată fără perioadă. | Mesaj de eroare sau câmp dezactivat pentru aceste metrici. |
-| `QA-3.10` | P3 (preexistent) | `app/locales/ro/dashboard.json:23, 55, 57`; `watchlist.html:19, 31`; `thesis.html:10, 133, 134` | În RO, paginile noi arată „Pret” (fără diacritică), „Notes” și „Update”. Valorile din catalog nu au fost schimbate în acest ciclu. | `/watchlist` și `/watchlist/MU` cu `lang=ro`. | „Preț”, „Note”, „Actualizează”. |
-| `QA-3.11` | P3 | `docs/ARHITECTURA.md:153-154` | Tabelul de straturi e stricat: rândul „domeniu A” a pierdut coloana a treia, iar rândul nou are 4 coloane. | Randare Markdown. | Mută „clienți, db, core” înapoi pe rândul „domeniu A”. |
-| `QA-3.12` | P3 | `docs/workflow/DEV_REPORT.md:117` | „153 de companii” pe copia bazei reale; am obținut 11, ca și `DEV_REPORT.md:282`. | `run_alerts(cached_only=True)` pe copie. | Corectează cifra. |
-| `QA-3.13` | P3 | `app/web/templates/alerts.html:29`; `app/web/routes/admin.py:138-150` | Fără JavaScript, „Check now” trimite utilizatorul pe `/admin/status`, nu înapoi pe `/alerts` (din cod; butonul nu a fost apăsat). | Formular simplu cu `Accept: text/html`. | Redirect înapoi la pagina de origine. |
-| `QA-3.14` | P3 | `app/web/templates/alerts.html:32-37` | După „Mark as read” / „Dismiss” (HTMX), rândul de sumar nu se actualizează; badge-ul din meniu da. | 5 alerte: una citită, una ascunsă → 4 rânduri, 4 necitite, dar textul rămâne „5 of 5 alerts shown, 5 unread in all”. | Actualizează rândul la evenimentul `alerts-changed` sau printr-un swap out-of-band. |
+| ID | Sev. | Fișier:linie | Constatare | Origine |
+|---|---|---|---|---|
+| `QA-3.15` | **P1** | `app/services/alert_detectors.py:123-127`; `app/services/alerts.py:166` | **Val nou de vânzări neanunțat.** Cheia alertei rămâne data celei mai mari vânzări, iar `on_conflict_do_nothing` o aruncă. 6 mil. $ acum 10 zile (alertă), apoi trei vânzări de 5 mil. $: următoarea alertă abia în ziua 81. Cu o singură vânzare nouă de 4 mil. $: niciodată. `Task 3.1.2` pct. 3 cere ca un val de ≥ 100.000 $ „să emită normal alerta”. `P1` după tabelul protocolului (cerință îndeplinită parțial); pct. 2 din același task prescrie însă cheia, deci Arhitectul poate arbitra. | Cheia e veche; cerința e nouă și neîndeplinită |
+| `QA-3.16` | P2 | `app/services/alert_detectors.py:107-110` | **Vânzare depusă târziu pierdută.** „Nou” se judecă după data tranzacției. 20 mil. $ depusă după alertă, tranzacționată înaintea celei numărate: `d968464` anunța „26 mil. $”, acum nimic. O vânzare de 1.000 $ datată în ziua primei alerte devine pragul și ascunde 50 mil. $ depuse peste două zile. | **Regresie** din 3.1; respectă litera specificației |
+| `QA-3.17` | P2 | `app/services/analysis/watch.py:121` | **„EPS FY27 revisions” (text) citește rândul trimestrului.** În payload-urile reale rândurile sunt `Q1 FY27, Q2 FY27, FY27, FY28`, iar prima cheie terminată în `FY27` e trimestrul. Alertă falsă (−16,7%) deși FY27 a crescut cu 80%; alertă ratată când FY27 scade cu 20%. | Preexistent, scăpat de auditul anterior. În cele 3 praguri reale de azi: niciunul pe revizii |
+| `QA-3.18` | P2 | `app/services/alert_types.py:17,57` | **Suma vânzărilor pe 90 de zile e actuală 100 de zile.** La 99–100 de zile regula „> 5 mil. $” dă alertă și „îndeplinită acum”, deși nicio vânzare din sumă nu mai e în fereastră. | Preexistent; respectă specificația (`REPORTED_DAYS`) |
+| `QA-3.23` | P2 | `tests/` (cod: `alert_types.py` `_day_of`, `thesis_views.py` `_rule_status`, `alerts.py:97-106`) | **Reparațiile din 3.1 pot fi stricate fără ca vreun test să pice.** (a) prospețimea ignoră anul fiscal numit: un FY28 vechi lângă un FY27 proaspăt ar da alertă, ca în `QA-3.1`; (b) o regulă neîndeplinită pe date vechi arătată „neîndeplinită acum”; (c) la mai multe alerte de vânzări, data acoperită luată de pe ultimul rând citit; (d) alertele ascunse nu mai acoperă nimic (`QA-3.2` revine). Codul actual este corect în toate patru. | Goluri în testele noi |
+| `QA-3.19` | P3 | `app/services/alerts.py:89-94`; `tests/test_alerts.py:436-437` | O alertă salvată de codul vechi (cheie = cea mai **mare** vânzare) se repetă o dată, fără depuneri noi. Testul folosește `_days(10)`, cea mai nouă vânzare, pe care codul vechi n-ar fi scris-o aici, deci ascunde cazul. | Prescris de specificație; în baza reală nu există astfel de rânduri |
+| `QA-3.20` | P3 | `app/services/analysis/watch.py:84-85` | „Operating margin Q4 FY27” (neraportat) este „îndeplinit” pe cifra TTM; la marja brută răspunsul corect e „în așteptare”. | Preexistent |
+| `QA-3.21` | P3 | `app/services/alert_detectors.py:230-232` | Detectorul de revizii ignoră `tables_at`: tabele citite acum 21 de zile dau `rev30d:MU:up`, iar regula proprie pe aceleași date arată „date vechi”. | Preexistent; reparația din 3.1 nu îl acoperă |
+| `QA-3.22` | P3 | `app/services/verified_overlay.py:44-55` | Dacă analiza nu are `year_ago`, schimbarea anului fiscal nu e detectată: `0y` al anului următor e scris ca FY26 și datat azi (alertă −16,7%). | Preexistent; cere un câmp lipsă de la Yahoo |
+| `QA-3.24` | P3 | `tests/` (cod: `verified_overlay.py:80-108`, `web/routes/alerts.py` `MAX_ROW_ID`) | Limite netestate: preț, snapshot și tabele din **aceeași zi** cu analiza; ID exact `2**63` pe rutele de alerte. Codul actual este corect. | Goluri în testele noi |
 
-### `QA-3.1` — reproducere
+### Reproducere (`QA-3.15` – `QA-3.18`)
+
+Din rădăcina proiectului, cu `PYTHONPATH=.`; funcții pure, fără bază și fără rețea.
 
 ```python
-# din rădăcina proiectului; fără bază de date și fără rețea
-import json
 from datetime import date, timedelta
-from app.db.models import FundamentalsSnapshot, InvestmentThesis
+
 from app.services import alert_detectors as det
 from app.services.alert_types import SymbolContext
-from app.services.latest_data import PricePoint
+from app.services.analysis import watch
 from app.services.verified_overlay import overlay
 
-today = date.today()
-old = today - timedelta(days=200)
+TODAY = date(2026, 12, 30)
 
-def alert(verified, metric, op, value, *, snapshot=None, price=None, analysed_on=old):
-    thesis = InvestmentThesis(symbol="MU", status="holding", custom_rules_json=json.dumps(
-        [{"metric_key": metric, "operator": op, "value": value}]))
-    ctx = SymbolContext(symbol="MU", today=today, thesis=thesis, snapshot=snapshot, price=price,
-                        analysed_on=analysed_on, verified=overlay(verified, snapshot, price, analysed_on))
-    return [(d.severity, d.params.get("value")) for d in det.watch_rules(ctx)]
 
-margin = {"profitability_and_health": {"gross_margin_ttm_pct": 60.0}}
-empty = FundamentalsSnapshot(symbol="MU", as_of_date=today)          # snapshot de azi, fără marjă
-print(alert(margin, "gross_margin_ttm_pct", "<", 65))                  # S0: []
-print(alert(margin, "gross_margin_ttm_pct", "<", 65, snapshot=empty))  # S1: [('high', '60.0%')]
+def day(offset):
+    return (TODAY + timedelta(days=offset)).isoformat()
 
-adr = FundamentalsSnapshot(symbol="TSM", as_of_date=today, notes_json=json.dumps(
-    {"extra": {"currency": "USD", "financial_currency": "TWD"},
-     "revisions": {"trend": {"0y": {"current": 11.0, "30daysAgo": 11.0}}}}))
-rows = {"eps_estimate_revisions": {"FY26": {"current": 10.0, "days_ago_30": 11.0}}}
-print(alert(rows, "eps_rev_30d_pct", "<", -5, snapshot=adr))           # S3: [('high', '-9.1%')]
 
-print(alert({}, "price_usd", "<", 60, price=PricePoint(55.0, None), analysed_on=today))  # S5: [('high', '$55.00')]
+def sale(value, traded, filed=None):
+    return {"kind": "sell", "value": value, "date": day(traded), "filed": day(traded if filed is None else filed),
+            "planned": False, "insider": "X"}
+
+
+def announced(rows, days):
+    """(day, total) of each new insider:sales alert over daily runs; covered date as alerts.covered_sales keeps it."""
+    keys, covered, found = set(), None, []
+    for offset in days:
+        today = TODAY + timedelta(days=offset)
+        seen = [r for r in rows if r["filed"] <= today.isoformat() and r["date"] >= day(offset - 90)]
+        total = sum(r["value"] for r in seen)
+        view = {"summary": {"recent": {"buys": 0, "discretionary_sell_value": total}}, "transactions": seen}
+        for draft in det.insider_events("MU", view, today, covered_sales_until=covered):
+            if draft.event_key.startswith("insider:sales:") and draft.event_key not in keys:
+                keys.add(draft.event_key)
+                found.append((offset, draft.params["value"]))
+                covered = max(covered or "", draft.params["latest_date"])
+    return found
+
+
+print("3.15a", announced([sale(6e6, -10), sale(5e6, 10), sale(5e6, 11), sale(5e6, 12)], range(86)))
+print("3.15b", announced([sale(6e6, -10), sale(4e6, 10)], range(111)))
+print("3.16a", announced([sale(6e6, -1, 0), sale(20e6, -3, 1)], range(6)))
+print("3.16b", announced([sale(6e6, -5), sale(1_000, 0), sale(50e6, -2, 2)], range(6)))
+
+rows = {"eps_estimate_revisions": {"Q1 FY27": {"current": 1.0, "days_ago_30": 1.2},  # the order of real payloads
+                                   "Q2 FY27": {"current": 1.1, "days_ago_30": 1.1},
+                                   "FY27": {"current": 9.0, "days_ago_30": 5.0}}}
+text = [{"indicator": "EPS FY27 revisions", "threshold": "negative revisions"}]
+[item] = watch.check_watch(text, overlay(rows, None, None, TODAY))
+print("3.17", item["status"], item["value"], item["matched_period"])
+
+sold = {"insiders": {"last_90_days": {"discretionary_sell_value_usd": 8e6}}}
+old = SymbolContext(symbol="MU", today=TODAY, analysed_on=TODAY - timedelta(days=100),
+                    verified=overlay(sold, None, None, TODAY - timedelta(days=100)))
+print("3.18", old.is_current("insider_discretionary_sell_90d_usd"))
 ```
 
-| Caz | Situație | Rezultat | Așteptat |
-|---|---|---|---|
-| S0 | Marjă de acum 200 de zile, fără date mai noi (control) | 0 alerte | 0 alerte |
-| S1 | La fel, plus un snapshot de azi **fără** marjă brută | „now 60.0%” | 0 alerte |
-| S2 | Anul fiscal s-a schimbat (`year_ago` 8 → 10): overlay-ul păstrează corect rândurile vechi, dar ele trec drept actuale | „now -9.1%” | 0 alerte |
-| S3 | ADR cu altă monedă în rapoarte (USD / TWD): reviziile rămân pentru totdeauna cele din analiză | „now -9.1%”, repetat lunar prin cheia cu luna (`alert_detectors.py:176`) | 0 alerte |
-| S4 | Snapshot fără tabelul de trend EPS (cerere Yahoo eșuată) | „now -9.1%” | 0 alerte |
-| S5 | Preț fără dată în `tickers`, analiză de azi fără preț | „price_usd < $60.00 (now $55.00)” | 0 alerte (decizia DEV 1) |
+Rezultat pe `9df22ce`:
 
-Afectează și pragurile din raport, nu doar regulile proprii (ambele trec prin `alert_detectors.py:157`). Contrazice decizia DEV 1, docstring-ul `verified_overlay.py` și `docs/ARHITECTURA.md` („o estimare mai veche de 14 zile nu dă alerte”). `tests/test_alerts.py:185` cere explicit comportamentul din S1 (snapshot gol → marja veche contează), deci testul trebuie schimbat odată cu codul.
+```text
+3.15a [(0, '$6 M'), (81, '$15 M')]
+3.15b [(0, '$6 M')]
+3.16a [(0, '$6 M')]
+3.16b [(0, '$6 M')]
+3.17 met -16.7 Q1 FY27
+3.18 True
+```
 
-### Observații pentru Arhitect (nu sunt defecte)
+### Direcții de remediere (decizia e a Arhitectului)
 
-- Cheile `insider:cluster` și `insider:exec` urmează planul, deci fiecare cumpărare nouă dă o alertă nouă (un al patrulea director cu 500 $; CEO-ul cu încă 1.000 $). Se poate aplica aceeași regulă „o tranzacție mică ulterioară nu e un eveniment nou” ca la vânzări.
-- Pe baza reală rămâne activ profilul vechi salvat (`future .5 / momentum .5`, factorii noi 0) până când utilizatorul apasă resetarea pe `/settings`.
-- `.env` de pe această mașină are încă ponderile vechi (`trend .20 / sentiment .10 / fundamental .70`); pe o bază fără ponderi salvate, suma ar fi 1,7. `.env.example` e corect.
-
-### Ce nu am putut verifica
-
-- **Cât de des apare `QA-3.1` pe date reale:** snapshoturile existente sunt dinaintea câmpurilor `revisions` / `extra` din Ciclul 2.
-- **Cereri reale la SEC:** interzise în audit; rularea cu rețea raportată de DEV (11 companii, 4 depuneri) nu e confirmată.
-- **Scheduler-ul în timp real** (intervalul de 60 de minute): verificată doar înregistrarea și ordinea jobului, prin teste.
-- **Browser cu JavaScript dezactivat:** verificat doar prin formulare HTTP simple. „Check now” nu a fost apăsat în browser.
-- **Procentul de acoperire** a testelor nu a fost măsurat.
+- **`QA-3.15`:** specificația se contrazice (pct. 2 prescrie cheia după cea mai mare vânzare, pct. 3 cere alertă la val nou). Variantă probată pe o copie a detectorului: cheia `insider:sales:{symbol}:{latest_date}`. Valurile noi sunt anunțate (zilele 10, 11, 12), iar îmbătrânirea ferestrei și vânzarea de 1.000 $ rămân tăcute. `test_large_sales_outside_a_plan` trebuie actualizat. De testat: val nou cu vârful vechi încă în fereastră.
+- **`QA-3.16`:** prag pe data depunerii (`filed`, prezentă pe rândurile SEC; lipsește pe cele Yahoo, unde rămâne data tranzacției).
+- **`QA-3.17`:** potrivire doar pe `fiscal_years(rows)`; test cu chei pe trimestre înaintea celor anuale.
+- **`QA-3.18`:** adăugarea metricii în `MARKET_METRICS` (14 zile).
 
 ---
 
-## 4. Concluzie pentru Arhitect
+## 4. Abaterile și punctele deschise din `DEV_REPORT.md` §6
 
-Ciclul 3 **nu poate fi închis** încă: `AC-3.4` pică din cauza `QA-3.1` (P1), alerte „mare” calculate din cifre vechi și prezentate ca actuale.
-Pentru sub-ciclul `3.1`: `QA-3.1` cu testele S1–S5 (inclusiv `test_alerts.py:185`), de preferat împreună cu `QA-3.5`.
-`QA-3.2` – `QA-3.4` sunt mici și merită preluate în aceeași rundă; restul P3 rămân la latitudinea Arhitectului.
-`AC-3.1`, `3.2`, `3.3`, `3.5` și `3.6` trec; nu am găsit probleme de securitate, de migrare sau de compatibilitate.
+| # | Subiect | Acceptabil? | Severitate / observație |
+|---|---|---|---|
+| 1 | `tables_at` în loc de `snapshot.as_of_date` | **Da** | Corect și necesar; specificația ar trebui actualizată. Incomplet: `QA-3.21`. |
+| 2 | `alert_detectors.py` 261 de linii (`Task 3.4` cerea `< 250`) | **Da** | Fără severitate: invariantul activ este `< 400`. |
+| 3 | `QA-3.14` prin actualizare în pagină | **Da** | Nu e abatere: specificația permite explicit reîmprospătarea la `alerts-changed`. Cu filtrul „doar necitite”, rândul citit rămâne numărat până la reîncărcare, în acord cu ce se vede. |
+| 4 | Vânzare depusă târziu | **Nu** | P2, `QA-3.16`. |
+| 5 | Suma pe 90 de zile, actuală 100 de zile | De decis | P2, `QA-3.18`. |
+| 6 | Cheia alertei pe total neschimbată | **Nu** | **P1**, `QA-3.15`. `DEV_REPORT.md` o descrie drept „comportament neschimbat”, fără să spună că specificația cere alerta. |
+| 7 | Alerte vechi fără `latest_date` | Da, cu corecția testului | P3, `QA-3.19`. |
+
+### Observații (nu sunt defecte)
+
+- O regulă pe trimestru nereportat, pe o analiză de 200 de zile, arată „nepublicat încă”, nu „date vechi”; specificația acoperă doar `met` / `not_met`.
+- Comportamentul JavaScript din cele două șabloane nu are test de execuție; testele verifică doar prezența codului în pagină.
+- Cheile noi `matched_metric` / `matched_period` ajung și în `previous_watch` din `diff.py`; șablonul nu le folosește, iar nimic nu validează strict cheile.
+- Cazuri atacate fără rezultat: preț fără dată; preț vechi; multiplu pe care snapshot-ul nu l-a adus; praguri în română; ADR; companie fără analiză; copiere a `OverlayDict` care să piardă datele; alerte ascunse; cumpărare în fereastră; rulare repetată pe aceleași date.
+
+### Ce nu am putut verifica
+
+- Lățimea de 375 px și interfața în engleză nu au fost parcurse din nou în browser.
+- Nu sunt instalate `ruff`, `mypy`, `bandit`; nicio analiză statică.
+- Sincronizarea cu GitHub este cea din referința locală de urmărire; nu am contactat rețeaua.
+- Etichetarea monedei pentru prețuri non-USD nu a fost atacată.
+
+---
+
+## 5. Concluzie pentru Arhitect
+
+`QA-3.1`–`QA-3.4` și `P3`-urile alese sunt remediate. Gate-ul nu trece din cauza `QA-3.15`: o cerință din `Task 3.1.2` este îndeplinită doar parțial, iar efectul este un val de vânzări ale insiderilor neanunțat. Propunere pentru Sub-ciclul 3.2: `QA-3.15` (obligatoriu), `QA-3.16`, `QA-3.17` și testele din `QA-3.23` (recomandate, locale), decizie pe `QA-3.18`; `QA-3.19`–`QA-3.22` și `QA-3.24` în backlog. Re-auditul ar trebui făcut de alt model.
 
 ---
 
@@ -184,3 +187,7 @@ Pentru sub-ciclul `3.1`: `QA-3.1` cu testele S1–S5 (inclusiv `test_alerts.py:1
 
 - **Ciclu 1 (`WP-07B — Hardening Post-v6`):** Auditat `PASS_WITH_MINOR_NOTES` de `Gemini 4 Neon (High)`, închis la `0271942`.
 - **Ciclu 2 (`WP-08 — Multi-Factor Quant Engine v2`):** Închis prin review direct Arhitect la `9957e3f` (Varianta B confirmată de utilizator; `891 passed, 0 warnings`).
+
+## Istoric Iterații Ciclu 3
+
+- **Iterația 1 (`d968464`, `Claude Sonnet 5.6`):** `FAIL_NEEDS_FIX` — `QA-3.1` (P1), `QA-3.2`–`QA-3.4` (P2), `QA-3.5`–`QA-3.14` (P3). Raportul integral, cu blocul de reproducere `S0`–`S5` la care trimite `ARCHITECT_PLAN.md`: `git show 6220c9c:docs/workflow/QA_REPORT.md`.

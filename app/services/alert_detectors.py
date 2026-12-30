@@ -18,6 +18,7 @@ from app.services.insider_scoring import EXECUTIVE_BUY_USD, MASSIVE_SALES_USD, c
 from app.services.revision_scoring import compute_revision_score
 from app.services.sec_client import ARCHIVE_URL
 from app.services.thesis_rules import load_rules
+from app.services.verified_overlay import tables_day
 
 FILING_DAYS = 14
 EARNINGS_AHEAD_DAYS = 5
@@ -235,16 +236,21 @@ def valuation_events(ctx: SymbolContext) -> list[AlertDraft]:
 
 
 def revision_events(ctx: SymbolContext) -> list[AlertDraft]:
-    """The mean 30-day change of the EPS consensus for this fiscal year and the next one, as in the score."""
-    if ctx.snapshot is None or not ctx.is_recent(ctx.snapshot.as_of_date):
+    """The mean 30-day change of the EPS consensus for this fiscal year and the next one, as in the score. Its day is the
+    one the tables were read, not that of a newer snapshot that only repeats them."""
+    if ctx.snapshot is None:
         return []
-    found = compute_revision_score(snapshot_to_dict(ctx.snapshot)).explanation.get("change_30d")
+    metrics = snapshot_to_dict(ctx.snapshot)
+    read_on = tables_day(metrics, ctx.snapshot)
+    if not ctx.is_recent(read_on):
+        return []
+    found = compute_revision_score(metrics).explanation.get("change_30d")
     if not found or abs(found["value_pct"]) < REVISION_PCT:
         return []
     change = found["value_pct"]
     up = change > 0
     return [AlertDraft(
-        ctx.symbol, f"rev30d:{ctx.symbol}:{'up' if up else 'down'}:{ctx.snapshot.as_of_date:%Y-%m}", "revision", "medium",
+        ctx.symbol, f"rev30d:{ctx.symbol}:{'up' if up else 'down'}:{read_on:%Y-%m}", "revision", "medium",
         "Analysts raised the EPS consensus by %(change)s%% in 30 days" if up
         else "Analysts cut the EPS consensus by %(change)s%% in 30 days", {"change": f"{abs(change):.1f}"})]
 

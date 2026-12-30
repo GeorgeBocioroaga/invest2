@@ -1,4 +1,4 @@
-{# the thesis of the company, on /analiza/{symbol}; `thesis` is None when it is neither watched nor has one #}
+{# the thesis of the company, on /analiza/{symbol}; `thesis` is None when it is not watched and has neither a thesis nor notes #}
 {% if thesis %}
 <div class="card thesis-bar">
   {% if thesis.thesis %}
@@ -6,8 +6,10 @@
     {% if thesis.thesis.conviction %}<span>{{ _("Conviction") }} <b class="mono">{{ thesis.thesis.conviction }}/5</b></span>{% endif %}
     {% if thesis.thesis.target_entry_price %}<span>{{ _("Entry target") }} <b class="mono">${{ '{:,.2f}'.format(thesis.thesis.target_entry_price) }}</b></span>{% endif %}
     {% if thesis.thesis.target_exit_price %}<span>{{ _("Exit target") }} <b class="mono">${{ '{:,.2f}'.format(thesis.thesis.target_exit_price) }}</b></span>{% endif %}
-  {% else %}
+  {% elif thesis.watched %}
     <span class="muted">{{ _("On your watchlist, without a written thesis") }}</span>
+  {% else %}
+    <span class="muted">{{ _("Saved notes in your decision journal") }}</span>
   {% endif %}
   <a href="/watchlist/{{ symbol }}">{{ _("Edit thesis & journal →") }}</a>
 </div>

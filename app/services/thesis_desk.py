@@ -1,5 +1,6 @@
-"""The rows of the Portfolio & Thesis Desk (/watchlist, WP-09): every company on the watchlist or with a thesis, with
-its price against the targets, the latest score, the AI verdict, the next earnings date and its unread alerts.
+"""The rows of the Portfolio & Thesis Desk (/watchlist, WP-09): every company on the watchlist, with a thesis or
+with notes in the journal, with its price against the targets, the latest score, the AI verdict, the next earnings date
+and its unread alerts.
 Read only, no network; one query per kind of data, whatever the number of companies."""
 
 from __future__ import annotations
@@ -76,7 +77,8 @@ def unread_by_symbol(db: Session, symbols: list[str]) -> dict[str, int]:
 def desk_rows(db: Session, status: str | None = None, symbols: list[str] | None = None) -> list[dict[str, Any]]:
     """`status`: only the theses in this state. `symbols`: these companies instead, on the desk or not."""
     watched, written = active_watchlist(db), theses(db)
-    wanted = symbols if symbols is not None else sorted(set(watched) | set(written))
+    # the journal outlives the thesis: its notes must stay within reach
+    wanted = symbols if symbols is not None else sorted({*watched, *written, *journal_symbols(db)})
     if status in THESIS_STATUSES:
         wanted = [s for s in wanted if s in written and written[s].status == status]
     if not wanted:

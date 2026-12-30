@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.i18n import _
 from app.db.models import InvestmentThesis, WatchlistItem
 from app.db.thesis_models import THESIS_STATUSES
-from app.db.session import get_db
+from app.db.session import begin_immediate, get_db
 from app.services.finance_provider import get_ratios_and_financials, refresh_earnings
 from app.services import thesis as desk
 from app.services.thesis import ensure_ticker
@@ -87,6 +87,8 @@ def watchlist_post(
 
 
 # ── One company: thesis, rules, decision journal (WP-09) ─────────────────────
+# Every POST reads and writes inside begin_immediate: two requests sent at once run one after the other, so neither
+# overwrites what the other saved nor inserts the same company twice. It commits at the end; a refused form undoes it.
 
 @router.get("/watchlist/{symbol}", response_class=HTMLResponse)
 def thesis_view(request: Request, symbol: str, db: Session = Depends(get_db)):
@@ -95,13 +97,11 @@ def thesis_view(request: Request, symbol: str, db: Session = Depends(get_db)):
 
 def _refused(request: Request, db: Session, symbol: str, error: ValueError, submitted: dict) -> HTMLResponse:
     """The page again with the message and everything the user typed: a refused form must not lose a long text."""
-    db.rollback()
     return templates.TemplateResponse(request, "thesis.html", thesis_page(db, symbol, submitted, str(error)),
                                       status_code=400)
 
 
 def _saved(db: Session, symbol: str, is_new: bool, background: BackgroundTasks, anchor: str) -> RedirectResponse:
-    db.commit()
     if is_new:  # never seen before: its name, price and earnings dates are fetched after the answer
         background.add_task(_warm_ticker, db.get_bind(), symbol)
     return RedirectResponse(url=f"/watchlist/{symbol}#{anchor}", status_code=303)
@@ -114,15 +114,16 @@ def thesis_save(request: Request, symbol: str, background: BackgroundTasks, acti
                 target_entry_price: str = Form(""), target_exit_price: str = Form(""), db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
     if action == "delete":
-        desk.delete_thesis(db, symbol)
-        db.commit()
+        with begin_immediate(db):
+            desk.delete_thesis(db, symbol)
         return RedirectResponse(url="/watchlist", status_code=303)
     form = {"status": status, "conviction": conviction, "thesis_summary": thesis_summary, "bull_case": bull_case,
             "bear_case": bear_case, "invalidation_criteria": invalidation_criteria,
             "target_entry_price": target_entry_price, "target_exit_price": target_exit_price}
     try:
-        is_new = ensure_ticker(db, symbol)
-        desk.save_thesis(db, symbol, **form)
+        with begin_immediate(db):
+            is_new = ensure_ticker(db, symbol)
+            desk.save_thesis(db, symbol, **form)
     except ValueError as exc:
         return _refused(request, db, symbol, exc, {"thesis": form})
     return _saved(db, symbol, is_new, background, "thesis")
@@ -134,13 +135,15 @@ def thesis_rules(request: Request, symbol: str, background: BackgroundTasks, act
                  indicator: str = Form(""), rule: str = Form(""), db: Session = Depends(get_db)):
     """action=add with the fields of a rule; action=delete with `rule`, the id shown on the page."""
     symbol = normalize_symbol(symbol)
-    saved = load_rules(db.get(InvestmentThesis, symbol))
     form = {"metric_key": metric_key, "operator": operator, "value": value, "period": period, "indicator": indicator}
-    if action == "delete" and not any(rule_id(r) == rule for r in saved):
-        return RedirectResponse(url=f"/watchlist/{symbol}#rules", status_code=303)
     try:
-        is_new = ensure_ticker(db, symbol)
-        desk.save_rules(db, symbol, [r for r in saved if rule_id(r) != rule] if action == "delete" else [*saved, form])
+        with begin_immediate(db):
+            saved = load_rules(db.get(InvestmentThesis, symbol))
+            if action == "delete" and not any(rule_id(r) == rule for r in saved):
+                return RedirectResponse(url=f"/watchlist/{symbol}#rules", status_code=303)
+            is_new = ensure_ticker(db, symbol)
+            desk.save_rules(db, symbol,
+                            [r for r in saved if rule_id(r) != rule] if action == "delete" else [*saved, form])
     except ValueError as exc:
         return _refused(request, db, symbol, exc, {"rule": form})
     return _saved(db, symbol, is_new, background, "rules")
@@ -151,8 +154,9 @@ def journal_add(request: Request, symbol: str, background: BackgroundTasks, body
                 entry_type: str = Form("note"), price_at_entry: str = Form(""), db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
     try:
-        is_new = ensure_ticker(db, symbol)
-        desk.add_journal_entry(db, symbol, entry_type, body, price_at_entry)
+        with begin_immediate(db):
+            is_new = ensure_ticker(db, symbol)
+            desk.add_journal_entry(db, symbol, entry_type, body, price_at_entry)
     except ValueError as exc:
         return _refused(request, db, symbol, exc, {"journal": {"entry_type": entry_type, "body": body,
                                                                "price_at_entry": price_at_entry}})
@@ -162,7 +166,7 @@ def journal_add(request: Request, symbol: str, background: BackgroundTasks, body
 @router.post("/watchlist/{symbol}/journal/{entry_id}/delete")
 def journal_delete(symbol: str, entry_id: int = Path(..., ge=1, le=2**63 - 1), db: Session = Depends(get_db)):
     symbol = normalize_symbol(symbol)
-    if not desk.delete_journal_entry(db, symbol, entry_id):
-        raise HTTPException(status_code=404, detail=_("Unknown journal entry"))
-    db.commit()
+    with begin_immediate(db):
+        if not desk.delete_journal_entry(db, symbol, entry_id):
+            raise HTTPException(status_code=404, detail=_("Unknown journal entry"))
     return RedirectResponse(url=f"/watchlist/{symbol}#journal", status_code=303)

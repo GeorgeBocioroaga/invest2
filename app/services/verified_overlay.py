@@ -68,7 +68,7 @@ def _revisions(verified: dict[str, Any], metrics: dict[str, Any]) -> dict[str, A
     return fresh
 
 
-def _tables_day(metrics: dict[str, Any], snapshot: FundamentalsSnapshot) -> date:
+def tables_day(metrics: dict[str, Any], snapshot: FundamentalsSnapshot) -> date:
     """The day the estimate tables were read: a snapshot can repeat those of an earlier one (keep_last_tables)."""
     read_on = metrics.get("tables_at")
     return date.fromisoformat(read_on) if isinstance(read_on, str) else snapshot.as_of_date
@@ -95,7 +95,7 @@ def overlay(verified: dict[str, Any] | None, snapshot: FundamentalsSnapshot | No
         ratios = {name: round(value * 100, 4) for source, name in PERCENT_FIELDS.items()
                   if (value := number(metrics.get(source))) is not None}
         ratios |= _known({"current_ratio": number((metrics.get("extra") or {}).get("current_ratio"))})
-        read_on = _tables_day(metrics, snapshot)
+        read_on = tables_day(metrics, snapshot)
         rows = _revisions(result, metrics) if analysed_on is None or read_on >= analysed_on else {}
         valuation.update(multiples)
         health.update(ratios)

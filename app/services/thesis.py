@@ -20,6 +20,7 @@ from app.services.thesis_rules import RULE_METRICS, load_rules  # noqa: F401 - r
 from app.services.thesis_rules import finite_number, rule_id, validate_rule
 
 BENCHMARK = "SPY"
+MAX_BENCHMARK_LAG_DAYS = 5  # calendar days: a long weekend
 MAX_TEXT = 20_000
 MAX_RULES = 30
 TEXT_FIELDS = ("thesis_summary", "bull_case", "bear_case", "invalidation_criteria")
@@ -126,11 +127,14 @@ def save_rules(db: Session, symbol: str, rules: list[dict[str, Any]]) -> list[di
 # ── The decision journal ─────────────────────────────────────────────────────
 
 def _benchmark(db: Session, price: PricePoint | None) -> PricePoint | None:
-    """The SPY close of the day the stock's price is from, so both returns cover the same days; the last one when the
-    price has no date."""
-    until = price.as_of if price is not None else None
-    return (latest_closes(db, [BENCHMARK], until).get(BENCHMARK) if until else None) or (
-        latest_closes(db, [BENCHMARK]).get(BENCHMARK))
+    """The last SPY close on the day the stock's price is from, so both returns cover the same days. None when the price
+    has no date, or when that close is more than MAX_BENCHMARK_LAG_DAYS older: no excess is better than a false one."""
+    if price is None or price.as_of is None:
+        return None
+    spy = latest_closes(db, [BENCHMARK], price.as_of).get(BENCHMARK)
+    if spy is None or spy.as_of is None or abs((price.as_of - spy.as_of).days) > MAX_BENCHMARK_LAG_DAYS:
+        return None
+    return spy
 
 
 def add_journal_entry(db: Session, symbol: str, entry_type: str, body: str,

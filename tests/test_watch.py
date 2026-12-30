@@ -24,8 +24,11 @@ def test_thresholds_on_verified_values_in_english_and_romanian():
     assert check("Net Debt to EBITDA", "above 1.0")["status"] == "not_met"
     assert check("Datoria Netă pe EBITDA", "Menținerea sub 1.0x")["status"] == "met"
     assert check("Current ratio", "sub 0,80")["status"] == "met"
+    for quarter in ("3Q27", "Q3 FY27", "T3"):  # its digits are not the threshold
+        assert check("Gross margin", f"in {quarter} below 80%")["status"] == "met"
     assert check("Operating Cash Flow (TTM)", "Positive")["status"] == "not_met"
-    assert check("Net Debt", "Decrease from $2.3 billion")["status"] == "not_met"  # 2.3 bn now: not below 2.3 bn
+    assert check("Net Debt", "Decrease from $2.3 billion")["status"] == "unknown"  # where it started, not a threshold
+    assert check("Net Debt", "below $2.3 billion")["status"] == "not_met"  # 2.3 bn now: not below 2.3 bn
     sells = check("Discretionary insider sell value", "above $500 million per quarter")
     assert sells["status"] == "met" and format_value(sells["value"], sells["unit"]) == "$947 M"
 
@@ -175,6 +178,11 @@ def test_a_quarter_written_another_way_does_not_read_the_year(named):
 
 # ── A structured predicate on a quarter of the estimate table (QA-3.26) ──────
 
+OTHER_QUARTER_WORDINGS = (
+    "FY27 Q3", "3Q FY27", "T3 FY27", "FY27Q3", "FY2027Q3", "3QFY27", "3Q27", "FQ3", "FQ3 FY27", "FY27 T3", "T3FY27",
+    "third quarter FY27", "third-quarter FY27", "quarter 3 FY27", "Q-3 FY27", "al 3-lea trimestru FY27",
+    "al III-lea trimestru", "third fiscal quarter", "3rd quarter FY27", "First Quarter FY28", "fourth quarter",
+    "al treilea trimestru FY27", "primul trimestru", "trimestrul 3 FY27", "trimestrul III", "trim. 3", "trim 3 FY27")
 ESTIMATED = {"eps_estimate_revisions": BY_QUARTER, "consensus_estimates": {"eps_usd": {
     "Q1 FY27": {"mean": 1.0}, "Q2 FY27": {"mean": 1.1}, "FY27": {"mean": 9.0}, "FY28": {"mean": 8.0}}}}
 ESTIMATE_METRICS = {"eps_rev_30d_pct": (10.0, 80.0), "eps_consensus_0y": (1.1, 9.0), "eps_consensus_1y": (1.1, 8.0)}
@@ -187,7 +195,7 @@ def _estimate(metric: str, period: str) -> tuple:
 
 
 @pytest.mark.parametrize("metric", ESTIMATE_METRICS)
-@pytest.mark.parametrize("period", ["Q3 FY27", "q3 fy27", "Q3FY27", "Q1 FY28", "FY27 Q3", "3Q FY27", "T3 FY27"])
+@pytest.mark.parametrize("period", ["Q3 FY27", "q3 fy27", "Q3FY27", "Q1 FY28", *OTHER_QUARTER_WORDINGS])
 def test_a_quarter_missing_from_the_estimates_never_reads_the_year(metric, period):
     assert _estimate(metric, period) == ("unknown", None, None)
 
@@ -204,3 +212,143 @@ def test_a_quarter_of_the_estimates_reads_its_own_row(metric, period):
 def test_a_period_that_names_no_quarter_still_reads_the_fiscal_year(metric, period):
     status, value, _read = _estimate(metric, period)
     assert status == "met" and value == pytest.approx(ESTIMATE_METRICS[metric][1])
+
+
+# ── A fiscal year however it is written (QA-3.38, QA-3.39) ───────────────────
+
+@pytest.mark.parametrize("metric, value", [("eps_rev_30d_pct", -20.0), ("eps_consensus_0y", 8.0), ("eps_consensus_1y", 8.0)])
+@pytest.mark.parametrize("period", ["FY28", "fy28", "FY 28", "FY'28", "FY2028", "fy 2028", " FY28 ", "FY28E", "FY-28", "fiscal 2028",
+                                    "fiscal year 2028", "anul fiscal 2028", "2028"])
+def test_a_fiscal_year_reads_its_own_row_however_written(metric, value, period):
+    status, read_value, read = _estimate(metric, period)
+    assert read_value == pytest.approx(value) and read == "FY28" and status == ("met" if value > 0 else "not_met")
+
+
+@pytest.mark.parametrize("metric", ESTIMATE_METRICS)
+@pytest.mark.parametrize("period", ["FY29", "fy29", "FY 29", "FY2029", "FY202", "fiscal 2029", "2029"])
+def test_a_fiscal_year_missing_from_the_estimates_is_unknown(metric, period):
+    assert _estimate(metric, period) == ("unknown", None, None)
+
+
+@pytest.mark.parametrize("period", ["growth over FY27", "year after FY27", "FY2027/28"])
+def test_a_period_that_only_mentions_a_year_reads_the_year_of_the_metric(period):
+    assert _estimate("eps_consensus_1y", period)[1:] == (8.0, "FY28")
+
+
+def test_the_latest_consensus_names_the_year_it_read():
+    assert _estimate("eps_consensus_1y", "latest")[1] == pytest.approx(8.0)
+    [item] = check_watch([{"predicate": {"metric_key": "eps_consensus_1y", "operator": ">", "value": 0,
+                                         "period": "next report"}}], ESTIMATED)
+    assert item["matched_period"] == "FY28"
+
+
+# ── Quarterly figures: the latest quarter only when asked for it (QA-3.31) ────
+
+QUARTER_VALUES = {"eps_actual_quarter": 1.05, "revenue_quarter": 57e9, "gross_margin_quarter": 73.4}
+
+
+def _reported(metric: str, period: str | None) -> tuple:
+    got = check_predicate({"metric_key": metric, "operator": ">", "value": 0, "period": period}, VERIFIED)
+    return got["status"], got["value"], got["matched_period"]
+
+
+@pytest.mark.parametrize("metric", QUARTER_VALUES)
+def test_a_quarterly_figure_reads_the_quarter_it_names(metric):
+    latest = QUARTER_VALUES[metric]
+    assert _reported(metric, None) == _reported(metric, "") == _reported(metric, "latest") == ("met", latest, None)
+    assert _reported(metric, "Q3 FY27") == _reported(metric, "q3fy2027") == ("met", latest, "Q3 FY27")
+    status, value, read = _reported(metric, "Q2 FY27")
+    assert (status, read) == ("met", "Q2 FY27") and value != latest
+    assert _reported(metric, "Q4 FY27") == ("pending", None, "Q4 FY27")
+
+
+@pytest.mark.parametrize("metric", QUARTER_VALUES)
+@pytest.mark.parametrize("period", ["FY27", "next quarter", "next report", "Q3", "Q3 2027", *OTHER_QUARTER_WORDINGS])
+def test_any_other_period_of_a_quarterly_figure_is_unknown(metric, period):
+    assert _reported(metric, period) == ("unknown", None, None)
+
+
+# ── "from X" is where a number started, not a threshold (QA-3.32) ─────────────
+
+@pytest.mark.parametrize("threshold, status", [
+    ("Decrease from $2.3 billion", "unknown"), ("Increase from $2.0 billion", "unknown"),
+    ("a drop from the current $2.5 billion", "unknown"), ("Rise from ~$2.0 billion", "unknown"),
+    ("Scădere de la 2,5 miliarde USD", "unknown"), ("Creștere față de 2,0 miliarde USD", "unknown"),
+    ("Scădere faţă de 2,5 miliarde USD", "unknown"), ("Decrease from $2.5 billion to $2.4 billion", "unknown"),
+    ("Decrease from $2.5 billion to below $2.4 billion", "met"), ("Drop from $2.5 billion to under $2.0 billion", "not_met"),
+    ("Scădere de la 2,5 miliarde la sub 2,0 miliarde USD", "not_met"), ("Increase from $2.0 billion to over $2.2 billion", "met"),
+    ("below $2.4 billion, down from $2.5 billion", "met"), ("above $2.4 billion, a rise from $2.0 billion", "not_met"),
+    ("Decrease from Q3's $2.5 billion", "unknown"), ("Decrease from Q3 FY27 level of $2.5 billion", "unknown"),
+    ("Decrease vs. Q2 level of $2.5 billion", "unknown"), ("Decrease from 3Q27 $2.5 billion", "unknown"),
+    ("Scădere de la nivelul din T3 de 2,5 miliarde USD", "unknown"), ("Scădere față de T2 (2,5 miliarde USD)", "unknown"),
+    ("Decrease from FY2026 level of $2.5 billion", "unknown"), ("Decrease compared to $2.5 billion", "unknown"),
+    ("Decrease from the level reported in the last quarterly report of $2.5 billion", "unknown"),
+    ("Decrease from Q3's $2.5 billion to below $2.0 billion", "not_met"),
+    ("Increase from $2.0 billion to at least $2.2 billion", "met"),
+    ("Increase from over $2.0 billion", "unknown"), ("Decrease from levels guided to investors of $2.5 billion", "unknown"),
+    ("Scădere de la nivelul raportat la T3 de 2,5 miliarde USD", "unknown"),
+    ("Decrease over the year from $2.5 billion to $2.4 billion", "unknown"),
+    ("falls from $2.5 billion to $2.4 billion over the next year", "unknown"),
+    ("falls from $2.5 billion by more than $300 million", "unknown"),
+    ("Scădere față de 2,5 miliarde USD cu peste 100 milioane", "unknown"),
+    ("below $2.4 billion for at least 2 quarters", "met"), ("below $2.0 billion over the next year", "not_met"),
+    ("compared to $2.5 billion, below $2.0 billion", "not_met"),
+    ("decrease below $2.4 billion", "met"), ("Decrease to $2.0 billion", "not_met")])
+def test_a_starting_point_is_not_a_threshold(threshold, status):
+    assert check("Net Debt", threshold)["status"] == status
+
+
+@pytest.mark.parametrize("threshold", [
+    "Scădere față de 78% cu peste 2 puncte", "drop vs. 78% of more than 3 points", "falls from 78% by more than 200 bps",
+    "falls from 78% to over 2 points lower", "Scădere de la 78% cu cel puțin 100 puncte de bază"])
+def test_the_size_of_a_fall_is_not_a_level(threshold):
+    assert check("Gross margin", threshold)["status"] == "unknown"
+
+
+# ── Revisions: how many, how much, or which level (QA-3.33) ──────────────────
+
+def _revision(threshold: str, change: float = -0.1, current: float = 4.0) -> str:
+    table = {"FY27": {"current": current, "days_ago_30": current / (1 + change / 100)}}
+    return check_watch([{"indicator": "EPS FY27 revisions", "threshold": threshold}],
+                       {"eps_estimate_revisions": table})[0]["status"]
+
+
+@pytest.mark.parametrize("threshold", [
+    ">5 downward revisions vs <3 upward", ">5 downward revisions", "more than 5 negative revisions",
+    "peste 5 revizii în jos", "0 revizii în jos", "below 5 upward revisions", "below 15.00",
+    "downward revisions of more than 5% (consensus $4.50)", "revizii în jos de peste 5% (consens 4,50 USD)"])
+def test_what_is_neither_a_change_nor_a_level_is_unknown(threshold):
+    for change in (-12.0, 12.0):
+        assert _revision(threshold, change) == "unknown"
+
+
+@pytest.mark.parametrize("threshold, met, not_met", [
+    ("downward revisions of more than 10%", -12.0, -0.1), ("revizii în jos cu peste 10%", -12.0, -9.9),
+    ("upward revisions of more than 10%", 12.0, 9.9), ("upward revisions above 10%", 12.0, -12.0),
+    ("revizii negative de peste 10% în 30 de zile", -12.0, -9.0), ("<-5%", -6.0, -4.0),
+    ("sub -2% în 30 zile", -3.0, -1.0), ("negative revisions below -10%", -12.0, -9.0), ("above +5%", 6.0, 4.0),
+    ("negative revisions (below 0%)", -0.1, 0.1),
+    ("negative revisions over the last 30 days", -0.1, 0.1), ("negative revisions in the next 2 quarters", -0.1, 0.1),
+    ("negative revisions after Q3 FY27", -0.1, 0.1)])
+def test_a_percent_is_compared_with_the_size_of_the_change(threshold, met, not_met):
+    assert (_revision(threshold, met), _revision(threshold, not_met)) == ("met", "not_met")
+
+
+@pytest.mark.parametrize("threshold", [
+    "downward revisions of less than 10%", "downward revisions of no more than 10%", "downward revisions of at most 10%",
+    "downward revisions of up to 10%", "downward revisions of 10% or less", "revizii în jos de cel mult 10%",
+    "downward revisions from 5% to 10%", "revisions below 10%", "10%"])
+def test_a_percent_without_a_clear_side_is_unknown(threshold):
+    assert _revision(threshold, -12.0) == _revision(threshold, -1.0) == "unknown"
+
+
+@pytest.mark.parametrize("threshold, met, not_met", [
+    ("below $4", 3.9, 4.1), ("sub 4,00 USD", 3.9, 4.0), ("sub 4 dolari", 3.9, 4.0), ("above 4.00 USD", 4.1, 4.0), ("falls below US$4.00", 3.9, 4.1),
+    ("drops from $5.00 to below $4.00", 3.9, 4.5), ("consensus over the next 90 days below $4", 3.9, 4.1)])
+def test_a_level_in_dollars_is_compared_with_the_consensus(threshold, met, not_met):
+    assert (_revision(threshold, current=met), _revision(threshold, current=not_met)) == ("met", "not_met")
+
+
+def test_a_consensus_that_only_says_where_it_started_is_unknown():
+    for threshold in ("drops from $4.50", "decrease from 4.50 USD", "drops over the month from $5.00 to $3.00"):
+        assert _revision(threshold) == "unknown"

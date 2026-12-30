@@ -264,6 +264,18 @@ def test_eps_revisions_of_five_percent():
     assert found(4) == [] and found(6, 15) == [] and det.revision_events(_ctx()) == []
 
 
+@pytest.mark.parametrize("read_on, saved_on, today, keys", [
+    ("2027-01-01", "2027-01-08", "2027-01-22", []),  # tables of 21 days ago in a newer snapshot
+    ("2027-01-08", "2027-01-15", "2027-01-22", ["rev30d:MU:up:2027-01"]),
+    ("2027-01-28", "2027-02-02", "2027-02-02", ["rev30d:MU:up:2027-01"]),  # still the January tables
+    (None, "2027-02-02", "2027-02-02", ["rev30d:MU:up:2027-02"])])
+def test_eps_revisions_have_the_day_their_tables_were_read(read_on, saved_on, today, keys):
+    trend = {"current": 12.0, "30daysAgo": 10.0}
+    tables = {"revisions": {"trend": {"0y": trend, "+1y": trend}}, **({"tables_at": read_on} if read_on else {})}
+    snapshot = FundamentalsSnapshot(symbol="MU", as_of_date=date.fromisoformat(saved_on), notes_json=json.dumps(tables))
+    assert _keys(det.revision_events(_ctx(snapshot=snapshot, today=date.fromisoformat(today)))) == keys
+
+
 def test_hype_only_with_the_flag_of_a_recent_score():
     def found(explanation: str, days_ago: int = 0) -> list[str]:
         score = ScoreSnapshot(symbol="MU", as_of_ts=NOW - timedelta(days=days_ago), explanation_json=explanation)

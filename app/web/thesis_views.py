@@ -6,10 +6,11 @@ from __future__ import annotations
 from itertools import groupby
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import _
-from app.db.models import InvestmentThesis, MarketAlert, WatchlistItem
+from app.db.models import InvestmentThesis, MarketAlert, ThesisJournalEntry, WatchlistItem
 from app.services import alerts
 from app.services.analysis import watch
 from app.services.thesis import MAX_TEXT, TEXT_FIELDS, desk_rows, journal_entries
@@ -55,11 +56,14 @@ def alerts_by_day(rows: list[MarketAlert]) -> list[tuple[str, list[dict[str, Any
 
 
 def thesis_bar(db: Session, symbol: str) -> dict[str, Any] | None:
-    """The card at the top of /analiza/{symbol}; None when the company is neither watched nor has a thesis."""
+    """The card at the top of /analiza/{symbol}; None when the company is not watched and has neither a thesis nor notes
+    in the journal."""
     thesis, item = db.get(InvestmentThesis, symbol), db.get(WatchlistItem, symbol)
-    if thesis is None and not (item and item.active):
+    watched = bool(item and item.active)
+    if thesis is None and not watched and db.scalar(
+            select(ThesisJournalEntry.id).where(ThesisJournalEntry.symbol == symbol).limit(1)) is None:
         return None
-    return {"thesis": thesis, "status_label": status_labels().get(thesis.status, thesis.status) if thesis else None}
+    return {"thesis": thesis, "watched": watched, "status_label": status_labels().get(thesis.status, thesis.status) if thesis else None}
 
 
 def _rule_status(ctx: Any, rule: dict[str, Any], state: dict[str, Any]) -> str:

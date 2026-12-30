@@ -3,15 +3,21 @@ and the pages. No network."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.i18n import catalog
+from app.db.base import Base
 from app.db.models import (
     CompanyAnalysis,
     DailyPrice,
@@ -25,7 +31,7 @@ from app.db.models import (
     WatchlistItem,
 )
 from app.db import kv
-from app.db.session import get_db
+from app.db.session import get_db, make_engine
 from app.main import app
 from app.services import runtime_settings as rs
 from app.services import thesis as desk
@@ -174,6 +180,31 @@ def test_the_stock_and_spy_are_measured_over_the_same_days(db):
     assert view["spy_return_pct"] == pytest.approx(10.0) and view["excess_pct"] == pytest.approx(10.0)
 
 
+@pytest.mark.parametrize("lag, spy_price", [(0, 500.0), (5, 500.0), (6, None), (30, None)])
+def test_an_old_spy_close_does_not_go_with_a_newer_price(db, lag, spy_price):
+    _close(db, "MU", 100.0)
+    _close(db, "SPY", 500.0, lag)
+    entry = desk.add_journal_entry(db, "MU", "note", "x")
+    assert (entry.price_at_entry, entry.spy_price_at_entry) == (100.0, spy_price)
+    view = desk.journal_entries(db, "MU")[0]
+    assert view["return_pct"] == 0.0 and view["excess_pct"] == (0.0 if spy_price else None)
+
+
+def test_a_note_is_not_measured_with_an_old_spy_close_of_today(db):
+    _close(db, "MU", 100.0, 40)
+    _close(db, "SPY", 500.0, 40)
+    desk.add_journal_entry(db, "MU", "note", "x")
+    _close(db, "MU", 120.0)  # the prices of SPY stopped 40 days ago
+    view = desk.journal_entries(db, "MU")[0]
+    assert view["return_pct"] == pytest.approx(20.0) and view["spy_return_pct"] is None and view["excess_pct"] is None
+
+
+def test_a_price_without_a_date_has_no_spy_close(db):
+    _close(db, "SPY", 500.0)
+    entry = desk.add_journal_entry(db, "MU", "note", "x")  # 90.0, the undated price of the ticker
+    assert (entry.price_at_entry, entry.spy_price_at_entry) == (90.0, None)
+
+
 def test_a_note_without_known_prices_shows_no_return(db):
     db.get(Ticker, "MU").current_price = None
     db.flush()
@@ -287,6 +318,28 @@ def test_the_analysis_page_links_the_thesis_only_when_followed(client, db):
     page = client.get("/analiza/MU").text
     assert "thesis-bar" in page and "5/5" in page and "$125.00" in page and 'href="/watchlist/MU"' in page
     assert "without a written thesis" in client.get("/analiza/AMD").text
+
+
+def test_the_journal_stays_reachable_without_a_thesis_or_the_watchlist(client, db):
+    _full_desk(db)
+    for symbol in ("MU", "AMD"):
+        client.post(f"/watchlist/{symbol}/journal", data={"body": "why I bought"})
+    assert "Saved notes" not in client.get("/analiza/MU").text + client.get("/analiza/AMD").text
+    client.post("/watchlist/MU/thesis", data={"action": "delete"})
+    client.post("/watchlist", data={"symbol": "AMD", "action": "remove"})
+    assert [row["symbol"] for row in desk.desk_rows(db)] == ["AMD", "MU"]
+    assert desk.desk_rows(db, status="holding") == []
+    table = client.get("/watchlist").text
+    for symbol in ("MU", "AMD"):
+        page = client.get(f"/analiza/{symbol}").text
+        assert f'href="/watchlist/{symbol}"' in table and f'href="/watchlist/{symbol}"' in page
+        assert "Saved notes in your decision journal" in page and "On your watchlist" not in page
+    client.cookies.set("lang", "ro")
+    assert "Note salvate în jurnalul de decizii" in client.get("/analiza/MU").text
+    client.cookies.clear()
+    for entry in db.execute(select(ThesisJournalEntry)).scalars().all():
+        client.post(f"/watchlist/{entry.symbol}/journal/{entry.id}/delete")
+    assert desk.desk_rows(db) == [] and "thesis-bar" not in client.get("/analiza/MU").text
 
 
 def test_get_pages_write_nothing(client, db):
@@ -413,3 +466,85 @@ def test_an_old_number_is_shown_as_stale_not_as_met(client, db):
 def test_an_id_too_large_for_the_database_is_refused(client):
     assert client.post(f"/watchlist/MU/journal/{10 ** 30}/delete").status_code == 422
     assert client.post("/watchlist/MU/journal/0/delete").status_code == 422
+
+
+# ── Two requests at the same time (QA-3.30) ──────────────────────────────────
+
+@pytest.fixture()
+def file_db(tmp_path, monkeypatch):
+    """A database file with a session per request, as in the app: the in-memory one of the other tests is shared. The
+    first write of a request waits until the other request has read too, so without a lock both write from the same
+    state; with one the other cannot read yet, and the wait ends by itself."""
+    engine = make_engine(f"sqlite:///{tmp_path / 'desk.db'}")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(Ticker(symbol="MU", is_valid=True))
+        desk.save_thesis(session, "MU")
+        session.commit()
+    both_have_read = engine.both_have_read = threading.Barrier(2)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _wait_for_the_other(conn, cursor, statement, *rest):
+        if statement.startswith(("INSERT", "UPDATE", "DELETE")):
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both_have_read.wait(timeout=0.5)
+
+    def _override():
+        with Session(engine, autoflush=False, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override
+    monkeypatch.setattr("app.web.routes.watchlist._warm_ticker", lambda bind, symbol: None)
+    yield engine
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def _together(path: str, forms: list[dict]) -> list[int]:
+    async def send() -> list[int]:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
+            answers = await asyncio.gather(*(http.post(path, data=form) for form in forms))
+        return sorted(answer.status_code for answer in answers)
+
+    return asyncio.run(send())
+
+
+def test_two_rules_sent_at_once_are_both_kept(file_db):
+    forms = [{"metric_key": "price_usd", "operator": "<", "value": "1"},
+             {"metric_key": "price_usd", "operator": ">", "value": "2"}]
+    assert _together("/watchlist/MU/rules", forms) == [303, 303]
+    with Session(file_db) as db:
+        assert len(desk.load_rules(db.get(InvestmentThesis, "MU"))) == 2
+
+
+@pytest.mark.parametrize("path, form, model, rows", [
+    ("/watchlist/NEW/thesis", {"status": "watching"}, InvestmentThesis, 1),
+    ("/watchlist/NEW/journal", {"body": "x"}, ThesisJournalEntry, 2)])
+def test_a_new_company_saved_twice_at_once_gives_no_error(file_db, path, form, model, rows):
+    assert _together(path, [form, form]) == [303, 303]
+    with Session(file_db) as db:
+        assert db.get(Ticker, "NEW") is not None
+        assert db.scalar(select(func.count()).select_from(model).where(model.symbol == "NEW")) == rows
+
+
+@pytest.mark.filterwarnings("error")  # SQLAlchemy warns when a row to delete is already gone
+def test_the_same_thing_deleted_twice_at_once(file_db):
+    assert _together("/watchlist/MU/thesis", [{"action": "delete"}] * 2) == [303, 303]
+    with Session(file_db) as db:
+        assert db.get(InvestmentThesis, "MU") is None
+
+
+@pytest.mark.filterwarnings("error")
+def test_the_same_note_deleted_twice_at_once(file_db):
+    with Session(file_db) as db:
+        entry_id = desk.add_journal_entry(db, "MU", "note", "x").id
+        db.commit()
+    file_db.both_have_read.reset()
+    assert _together(f"/watchlist/MU/journal/{entry_id}/delete", [{}, {}]) == [303, 404]
+
+
+def test_a_refused_form_releases_the_database(file_db):
+    assert _together("/watchlist/NEW/thesis", [{"conviction": "9"}, {"status": "watching"}]) == [303, 400]
+    with Session(file_db) as db:
+        assert db.get(InvestmentThesis, "NEW").conviction is None

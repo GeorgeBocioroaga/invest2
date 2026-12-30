@@ -456,6 +456,24 @@ def test_an_alert_saved_without_its_latest_sale_counts_from_its_key(db, monkeypa
                        severity="medium", title="t"))
     db.commit()
     assert _sales_runs(db, monkeypatch, WAVE, 0) == 0
+    small = [*WAVE, _row("sell", 1_000, -12, planned=False)]  # another newest day: the unique key alone cannot stop it
+    assert _sales_runs(db, monkeypatch, small, 13) == 0
+
+
+@pytest.mark.parametrize("value, announced", [(100_000, 1), (99_999, 0)])
+def test_new_sales_are_news_from_100k(db, monkeypatch, value, announced):  # QA-3.29
+    assert _sales_runs(db, monkeypatch, WAVE, 0) == 1
+    assert _sales_runs(db, monkeypatch, [*WAVE, _row("sell", value, -12, planned=False)], 13) == announced
+
+
+def test_an_alert_about_one_person_does_not_cover_the_total(db, monkeypatch):  # QA-3.29
+    db.add(MarketAlert(symbol="MU", created_at=NOW, event_key=f"insider:sale:MU:{_days(1)}:Doe Jane", category="insider",
+                       severity="medium", title="t", detail_json=json.dumps(
+                           {"text": "t", "params": {"insider": "Doe Jane", "date": str(_days(1)), "pct": "35"}})))
+    db.commit()
+    assert alerts.covered_sales(db, ["MU"]) == {}
+    assert _sales_runs(db, monkeypatch, WAVE, 0) == 1
+    assert alerts.covered_sales(db, ["MU"]) == {"MU": str(_days(10))}
 
 
 def _sale(value: float, traded: int, filed: int | None = None) -> dict:

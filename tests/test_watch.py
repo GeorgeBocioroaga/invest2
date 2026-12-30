@@ -151,7 +151,8 @@ BY_QUARTER = {"Q1 FY27": {"current": 1.0, "days_ago_30": 1.2}, "Q2 FY27": {"curr
 @pytest.mark.parametrize("indicator, status, value, period", [
     ("EPS FY27 revisions", "not_met", 80.0, "FY27"), ("Revizii EPS pentru FY28", "met", -20.0, "FY28"),
     ("EPS Q1 FY27 revisions", "met", -16.7, "Q1 FY27"), ("EPS Q2 FY27 revisions", "not_met", 10.0, "Q2 FY27"),
-    ("EPS Q3 FY27 revisions", "unknown", None, None), ("EPS FY29 revisions", "unknown", None, None)])
+    ("EPS Q3 FY27 revisions", "unknown", None, None), ("EPS FY29 revisions", "unknown", None, None),
+    ("EPS Q1 FY28 revisions", "unknown", None, None), ("EPS Q1 FY2027 revisions", "met", -16.7, "Q1 FY27")])
 def test_revisions_read_the_year_or_the_quarter_they_name(indicator, status, value, period):
     [item] = check_watch([{"indicator": indicator, "threshold": "negative revisions"}],
                          {"eps_estimate_revisions": BY_QUARTER})
@@ -170,3 +171,36 @@ def test_a_quarter_written_another_way_does_not_read_the_year(named):
     [item] = check_watch([{"indicator": f"EPS {named} revisions", "threshold": "negative revisions"}],
                          {"eps_estimate_revisions": BY_QUARTER})
     assert item["status"] == "unknown"
+
+
+# ── A structured predicate on a quarter of the estimate table (QA-3.26) ──────
+
+ESTIMATED = {"eps_estimate_revisions": BY_QUARTER, "consensus_estimates": {"eps_usd": {
+    "Q1 FY27": {"mean": 1.0}, "Q2 FY27": {"mean": 1.1}, "FY27": {"mean": 9.0}, "FY28": {"mean": 8.0}}}}
+ESTIMATE_METRICS = {"eps_rev_30d_pct": (10.0, 80.0), "eps_consensus_0y": (1.1, 9.0), "eps_consensus_1y": (1.1, 8.0)}
+
+
+def _estimate(metric: str, period: str) -> tuple:
+    rule = {"metric_key": metric, "operator": ">", "value": 0, "period": period}
+    [item] = check_watch([{"indicator": "EPS", "threshold": "x", "predicate": rule}], ESTIMATED)
+    return item["status"], item["value"], item["matched_period"]
+
+
+@pytest.mark.parametrize("metric", ESTIMATE_METRICS)
+@pytest.mark.parametrize("period", ["Q3 FY27", "q3 fy27", "Q3FY27", "Q1 FY28", "FY27 Q3", "3Q FY27", "T3 FY27"])
+def test_a_quarter_missing_from_the_estimates_never_reads_the_year(metric, period):
+    assert _estimate(metric, period) == ("unknown", None, None)
+
+
+@pytest.mark.parametrize("metric", ESTIMATE_METRICS)
+@pytest.mark.parametrize("period", ["Q2 FY27", "q2 fy27", "Q2FY27", "Q2 FY2027"])
+def test_a_quarter_of_the_estimates_reads_its_own_row(metric, period):
+    status, value, read = _estimate(metric, period)
+    assert (status, read) == ("met", "Q2 FY27") and value == pytest.approx(ESTIMATE_METRICS[metric][0])
+
+
+@pytest.mark.parametrize("metric", ESTIMATE_METRICS)
+@pytest.mark.parametrize("period", ["latest", "next report"])
+def test_a_period_that_names_no_quarter_still_reads_the_fiscal_year(metric, period):
+    status, value, _read = _estimate(metric, period)
+    assert status == "met" and value == pytest.approx(ESTIMATE_METRICS[metric][1])

@@ -112,16 +112,23 @@ def _change_pct(now: float, before: float) -> float:
     return (now / before - 1) * (100 if before > 0 else -100)
 
 
+def _named_quarter(rows: dict[str, Any], text: str) -> tuple[bool, str | None]:
+    """(whether the text names a quarter, the row of the estimate table for it). None when the table does not have that
+    quarter, or when it is written another way ("FY27 Q1", "T1 FY27")."""
+    quarter = _QUARTER_RE.search(text)
+    if not quarter:
+        return bool(_ANY_QUARTER_RE.search(text)), None
+    wanted = (quarter.group(1), int(quarter.group(2)) % 100)
+    named = ((key, _QUARTER_RE.fullmatch(str(key).strip())) for key in rows)
+    return True, next((key for key, got in named if got and (got.group(1), int(got.group(2)) % 100) == wanted), None)
+
+
 def _estimate_period(indicator: str, rows: dict[str, Any]) -> str | None:
     """The row of the estimate table the indicator names: a quarter ("Q1 FY27") or a fiscal year ("FY27"), never one for
-    the other; a quarter written another way ("FY27 Q1", "T1 FY27") has none."""
-    quarter = _QUARTER_RE.search(indicator)
-    if quarter:
-        wanted = (quarter.group(1), int(quarter.group(2)) % 100)
-        named = ((key, _QUARTER_RE.fullmatch(str(key).strip())) for key in rows)
-        return next((key for key, got in named if got and (got.group(1), int(got.group(2)) % 100) == wanted), None)
-    if _ANY_QUARTER_RE.search(indicator):
-        return None
+    the other."""
+    is_quarter, key = _named_quarter(rows, indicator)
+    if is_quarter:
+        return key
     year = re.search(r"\bFY\s*'?(\d{2})\b", indicator, re.IGNORECASE)
     return next((key for key in fiscal_years(rows)
                  if year and key.replace(" ", "").upper().endswith(f"FY{year.group(1)}")), None)
@@ -196,15 +203,21 @@ def fiscal_years(rows: dict[str, Any]) -> list[str]:
     return [k for k in rows if _FISCAL_YEAR_RE.fullmatch(str(k).strip())]
 
 
-def _period_row(rows: dict[str, Any], period: str, offset: int) -> dict[str, Any] | None:
-    """The row of `period` (e.g. FY27) when given, else the fiscal year `offset` (0 = current, 1 = next). A fiscal year
-    that is not in the table has no row: another year must not answer for it."""
+def _period_key(rows: dict[str, Any], period: str, offset: int) -> str | None:
+    """The row name of `period` (FY27, Q2 FY27) when given, else the fiscal year `offset` (0 = current, 1 = next). A
+    fiscal year or a quarter that is not in the table has none: another period must not answer for it."""
     if period and period in rows:
-        return rows[period]
-    if _FISCAL_YEAR_RE.fullmatch(period or ""):
-        return None
+        return period
+    is_quarter, key = _named_quarter(rows, period or "")
+    if is_quarter or _FISCAL_YEAR_RE.fullmatch(period or ""):
+        return key
     years = fiscal_years(rows)
-    return rows[years[offset]] if len(years) > offset else None
+    return years[offset] if len(years) > offset else None
+
+
+def _period_row(rows: dict[str, Any], period: str, offset: int) -> dict[str, Any] | None:
+    key = _period_key(rows, period, offset)
+    return rows[key] if key is not None else None
 
 
 def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> tuple[float | None, str, bool]:
@@ -235,7 +248,7 @@ def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> 
         return (_change_pct(now, before) if now is not None and before else None), unit, False
     if key in ("eps_consensus_0y", "eps_consensus_1y"):
         rows = (verified.get("consensus_estimates") or {}).get("eps_usd") or {}
-        row = _period_row(rows, "" if period == "latest" else period, 0 if key.endswith("0y") else 1) or {}
+        row = _period_row(rows, period, 0 if key.endswith("0y") else 1) or {}
         return _num(row.get("mean")), unit, False
     if key == "capex_to_depreciation_ttm":
         return _num(((verified.get("capex_depreciation") or {}).get("ttm") or {}).get("capex_to_depreciation")), unit, False
@@ -250,14 +263,16 @@ def metric_value(key: str, verified: dict[str, Any], period: str = "latest") -> 
 
 
 def _period_read(key: str, verified: dict[str, Any], period: str) -> str | None:
-    """The period of the number metric_value() read; None for the latest figure. An EPS revision always has one: its
-    fiscal year, the first of the table when the period names none."""
+    """The period of the number metric_value() read; None for the latest figure, or when the estimate table does not have
+    the period. An EPS revision always has one: the first fiscal year of the table when the period names none."""
     if key == "eps_rev_30d_pct":
-        rows = verified.get("eps_estimate_revisions") or {}
-        if period in rows:
-            return period
-        return None if _FISCAL_YEAR_RE.fullmatch(period) else next(iter(fiscal_years(rows)), None)
-    return None if period == "latest" else period
+        return _period_key(verified.get("eps_estimate_revisions") or {}, period, 0)
+    if period == "latest":
+        return None
+    if key in ("eps_consensus_0y", "eps_consensus_1y"):
+        rows = (verified.get("consensus_estimates") or {}).get("eps_usd") or {}
+        return _period_key(rows, period, 0 if key.endswith("0y") else 1)
+    return period
 
 
 def metric_unit(key: str) -> str:

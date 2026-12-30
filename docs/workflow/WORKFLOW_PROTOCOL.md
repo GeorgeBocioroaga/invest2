@@ -46,6 +46,7 @@ Toată comunicarea dintre roluri se face determinist prin aceste 4 fișiere din 
 │ • Rulează bateria obligatorie de verificări offline (§4).                │
 │ • Completează integral docs/workflow/DEV_REPORT.md (suprascrie secțiunea │
 │   ciclului curent, păstrând un istoric scurt jos dacă există).           │
+│ • Emite la final promptul exact, gata de lipit, pentru QA!               │
 └───────────────────────────────────┬──────────────────────────────────────┘
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -56,16 +57,18 @@ Toată comunicarea dintre roluri se face determinist prin aceste 4 fișiere din 
 │ • Rulează `pytest`, CLI checks și teste adversariale (edge cases,        │
 │   concurență, securitate, i18n RO/EN, limite de linii, zero rețea).      │
 │ • Scrie constatările și verdictul în docs/workflow/QA_REPORT.md.         │
+│ • Emite la final promptul exact, gata de lipit, pentru ARHITECT!         │
 └───────────────────────────────────┬──────────────────────────────────────┘
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ PASUL 4 — ARHITECT (Arbitraj & Gate)                                     │
+│ PASUL 4 — ARHITECT (Arbitraj & Gate — emite ÎNTOTDEAUNA prompt pt. DEV!) │
 │ • Citește DEV_REPORT.md + QA_REPORT.md și verifică în cod punctele       │
 │   semnalate de QA.                                                       │
-│ • CAZ A (Există P0 / P1 / P2 valide): deschide Sub-ciclul N.1 în         │
-│   ARCHITECT_PLAN.md și emite promptul de remediere pentru DEV.           │
-│ • CAZ B (Verdict PASS curat): marchează Ciclul N ca ÎNCHIS ✅ în          │
-│   ARCHITECT_PLAN.md, activează Ciclul N+1 și emite promptul DEV următor. │
+│ • CAZ A (Există P0 / P1 / P2 valide sau Gate neîndeplinit): deschide     │
+│   Sub-ciclul N.x în ARCHITECT_PLAN.md și emite promptul pentru DEV.      │
+│ • CAZ B (Verdict PASS curat + Gate îndeplinit): merge în `main` + push,  │
+│   marchează Ciclul N ÎNCHIS ✅, activează Ciclul N+1 și emite promptul   │
+│   pentru DEV pe Ciclul N+1. (Ștafeta este STRICT: ARHITECT→DEV→QA→ARH.)  │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 

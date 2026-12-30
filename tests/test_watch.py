@@ -140,3 +140,33 @@ def test_the_change_of_a_negative_eps(before, now, change):
     assert check_predicate(rule, verified)["value"] == pytest.approx(change)
     text = check_watch([{"indicator": "EPS revisions FY27", "threshold": "negative revisions"}], verified)[0]
     assert text["value"] == pytest.approx(change) and text["status"] == ("met" if change < 0 else "not_met")
+
+
+# ── A fiscal year is not one of its quarters (QA-3.17) ───────────────────────
+
+BY_QUARTER = {"Q1 FY27": {"current": 1.0, "days_ago_30": 1.2}, "Q2 FY27": {"current": 1.1, "days_ago_30": 1.0},
+              "FY27": {"current": 9.0, "days_ago_30": 5.0}, "FY28": {"current": 8.0, "days_ago_30": 10.0}}
+
+
+@pytest.mark.parametrize("indicator, status, value, period", [
+    ("EPS FY27 revisions", "not_met", 80.0, "FY27"), ("Revizii EPS pentru FY28", "met", -20.0, "FY28"),
+    ("EPS Q1 FY27 revisions", "met", -16.7, "Q1 FY27"), ("EPS Q2 FY27 revisions", "not_met", 10.0, "Q2 FY27"),
+    ("EPS Q3 FY27 revisions", "unknown", None, None), ("EPS FY29 revisions", "unknown", None, None)])
+def test_revisions_read_the_year_or_the_quarter_they_name(indicator, status, value, period):
+    [item] = check_watch([{"indicator": indicator, "threshold": "negative revisions"}],
+                         {"eps_estimate_revisions": BY_QUARTER})
+    assert (item["status"], item.get("value"), item.get("matched_period")) == (status, value, period)
+
+
+def test_a_quarter_never_answers_for_a_year_that_is_missing():
+    rows = {key: row for key, row in BY_QUARTER.items() if key != "FY27"}
+    [item] = check_watch([{"indicator": "EPS FY27 revisions", "threshold": "negative revisions"}],
+                         {"eps_estimate_revisions": rows})
+    assert item["status"] == "unknown"
+
+
+@pytest.mark.parametrize("named", ["FY27 Q1", "Q1-FY27", "Q1 of FY27", "1Q FY27", "T1 FY27", "trimestrul 1 FY27"])
+def test_a_quarter_written_another_way_does_not_read_the_year(named):
+    [item] = check_watch([{"indicator": f"EPS {named} revisions", "threshold": "negative revisions"}],
+                         {"eps_estimate_revisions": BY_QUARTER})
+    assert item["status"] == "unknown"

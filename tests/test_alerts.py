@@ -120,11 +120,12 @@ def test_an_executive_purchase_from_100k():
 def test_large_sales_outside_a_plan():
     big = [_row("sell", 6e6, 40, planned=False), _row("sell", 1e6, 3, planned=False, pct_of_holding=35.0)]
     total, one = det.insider_events("MU", _view(big, discretionary_sell_value=7e6), TODAY)
-    assert (total.event_key, total.severity) == (f"insider:sales:MU:{_days(40)}", "medium")
+    assert (total.event_key, total.severity) == (f"insider:sales:MU:{_days(3)}", "medium")
     assert (one.event_key, one.severity) == ("insider:sale:MU:2026-12-25:Doe Jane", "medium")
     assert "35% of their holding" in _title(one)
-    small = [*big[:1], _row("sell", 1_000, 1, planned=False)]  # a small sale later is not another event
-    assert _keys(det.insider_events("MU", _view(small, discretionary_sell_value=6_001_000), TODAY)) == [total.event_key]
+    assert total.params["latest_date"] == str(_days(3))
+    small = _view([*big[:1], _row("sell", 1_000, 1, planned=False)], discretionary_sell_value=6_001_000)
+    assert det.insider_events("MU", small, TODAY, covered_sales_until=str(_days(40))) == []  # not another event
     other = _row("sell", 1e6, 2, "Roe Rick", planned=False, pct_of_holding=80.0)  # another person selling is one
     assert len(det.insider_events("MU", _view([*big, other], discretionary_sell_value=8e6), TODAY)) == 3
     assert det.insider_events("MU", _view(big, discretionary_sell_value=7e6, buys=1), TODAY) == []
@@ -133,6 +134,21 @@ def test_large_sales_outside_a_plan():
     old = [_row("sell", 1e6, 31, planned=False, pct_of_holding=35.0)]
     assert det.insider_events("MU", _view(old, discretionary_sell_value=1e6), TODAY) == []
     assert det.insider_events("MU", None, TODAY) == []
+
+
+def test_the_total_of_the_sales_is_named_by_its_newest_filing():
+    late = [_row("sell", 6e6, 5, planned=False, filed=str(_days(4))),
+            _row("sell", 2e6, 9, planned=False, filed=str(_days(1))), _row("sell", 1e6, 3, planned=False, filed=None)]
+
+    def total(rows: list[dict], covered: str | None = None) -> list[AlertDraft]:
+        return det.insider_events("MU", _view(rows, discretionary_sell_value=9e6), TODAY, covered_sales_until=covered)
+
+    [draft] = total(late)
+    assert draft.event_key == f"insider:sales:MU:{_days(1)}" and draft.params["latest_date"] == str(_days(1))
+    assert len(total(late, str(_days(2)))) == 1 and total(late, str(_days(1))) == []  # by the day it was filed
+    assert total(late[:1] + late[2:])[0].event_key == f"insider:sales:MU:{_days(3)}"  # not filed: the day of the sale
+    left = [{**late[0], "date": str(_days(91)), "filed": str(_days(0))}, late[2]]  # the window is on the day of the sale
+    assert total(left)[0].params["latest_date"] == str(_days(3))
 
 
 def test_the_limits_of_the_insider_alerts():
@@ -408,7 +424,9 @@ def test_the_live_overlay_reads_the_newest_price(db):
 # ── The total of the insider sales, over several runs (QA-3.2) ───────────────
 
 def _sales_view(rows: list[dict], day: date) -> dict:
-    inside = [r for r in rows if date.fromisoformat(r["date"]) >= day - timedelta(days=90)]
+    """What is known on that day: sales filed by then, traded in its last 90 days."""
+    inside = [r for r in rows if str(r.get("filed") or r["date"]) <= str(day)
+              and date.fromisoformat(r["date"]) >= day - timedelta(days=90)]
     return _view(inside, discretionary_sell_value=sum(r["value"] for r in inside))
 
 
@@ -438,3 +456,46 @@ def test_an_alert_saved_without_its_latest_sale_counts_from_its_key(db, monkeypa
                        severity="medium", title="t"))
     db.commit()
     assert _sales_runs(db, monkeypatch, WAVE, 0) == 0
+
+
+def _sale(value: float, traded: int, filed: int | None = None) -> dict:
+    """A sale outside a plan; the days are counted from TODAY, negative before it."""
+    return _row("sell", value, -traded, planned=False, filed=str(_days(-(traded if filed is None else filed))))
+
+
+SALES_OVER_TIME = {  # the sales, the last day of the daily runs, the days with an alert
+    "3.15a three new sales under an older, larger one": (
+        [_sale(6e6, -10), _sale(5e6, 10), _sale(5e6, 11), _sale(5e6, 12)], 85, [0, 10, 11, 12]),
+    "3.15b one new sale under an older, larger one": ([_sale(6e6, -10), _sale(4e6, 10)], 110, [0, 10]),
+    "3.16a an earlier sale filed a day later": ([_sale(6e6, -1, 0), _sale(20e6, -3, 1)], 5, [0, 1]),
+    "3.16b a small sale, then an earlier one filed late": (
+        [_sale(6e6, -5), _sale(1_000, 0), _sale(50e6, -2, 2)], 5, [0, 2]),
+    "a sale filed late leaves the window": ([_sale(4e6, -85, 0), _sale(3e6, -20), _sale(2.5e6, -10)], 12, [0]),
+    "a small sale after the total was announced": ([_sale(6e6, -5), _sale(1_000, 3)], 5, [0]),
+}
+
+
+@pytest.mark.parametrize("case", SALES_OVER_TIME)
+def test_only_newly_filed_sales_are_announced(db, monkeypatch, case):  # QA-3.15, QA-3.16
+    rows, last, expected = SALES_OVER_TIME[case]
+    assert [day for day in range(last + 1) if _sales_runs(db, monkeypatch, rows, day)] == expected
+
+
+@pytest.mark.parametrize("ages", [(3, 40), (40, 3)])
+def test_the_newest_sale_counts_whatever_the_order_of_the_alerts(db, ages):  # QA-3.23c
+    for age in ages:
+        db.add(MarketAlert(symbol="MU", created_at=NOW, event_key=f"insider:sales:MU:{_days(age)}", category="insider",
+                           severity="medium", title="t",
+                           detail_json=json.dumps({"text": "t", "params": {"latest_date": str(_days(age))}})))
+        db.commit()
+    assert alerts.covered_sales(db, ["MU", "AMD"]) == {"MU": str(_days(3))}
+
+
+def test_a_dismissed_alert_still_covers_its_sales(db, monkeypatch):  # QA-3.23d
+    assert _sales_runs(db, monkeypatch, WAVE, 0) == 1
+    [alert_id] = db.scalars(select(MarketAlert.id).where(MarketAlert.category == "insider"))
+    assert alerts.dismiss(db, alert_id).dismissed_at is not None
+    assert alerts.covered_sales(db, ["MU"]) == {"MU": str(_days(10))}
+    assert _sales_runs(db, monkeypatch, WAVE, 11) == 0  # the oldest sale left the window
+    small = [*WAVE, _row("sell", 1_000, -12, planned=False)]  # another newest day, so another key, but no news
+    assert _sales_runs(db, monkeypatch, small, 13) == 0

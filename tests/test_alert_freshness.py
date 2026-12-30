@@ -151,3 +151,30 @@ def test_a_context_built_without_the_overlay_never_borrows_the_snapshot_date():
     ctx = SymbolContext(symbol="MU", today=TODAY, verified=MARGIN, analysed_on=OLD, snapshot=_snapshot())
     assert not ctx.is_current("gross_margin_ttm_pct")
     assert not SymbolContext(symbol="MU", today=TODAY, verified={}, analysed_on=TODAY).is_current("price_usd")
+
+
+def test_a_fiscal_year_the_snapshot_did_not_bring_stays_old():  # QA-3.23a
+    verified = {"consensus_estimates": {"eps_usd": {"FY27": {"mean": 10.0, "year_ago": 8.0}, "FY28": {"mean": 12.0}}},
+                "eps_estimate_revisions": {"FY27": {"current": 10.0, "days_ago_30": 11.0},
+                                           "FY28": {"current": 12.0, "days_ago_30": 14.0}}}
+    data = {"snapshot": _snapshot(trend=True)}  # this year (0y) only, no +1y
+    for year, alerts, status in (("FY27", 1, "met"), ("FY28", 0, "stale")):
+        ctx = _own((*REVISION_RULE, year), verified, **data)
+        assert len(det.watch_rules(ctx)) == alerts and _rules_view(ctx)[0]["status"] == status
+        assert len(_reported(_text((f"EPS {year} revisions", "negative revisions")), verified, **data)) == alerts
+
+
+def test_a_condition_not_met_on_an_old_number_is_stale_too():  # QA-3.23b
+    rule = ("gross_margin_ttm_pct", "<", 50)
+    [old] = _rules_view(_own(rule, MARGIN))
+    assert (old["status"], old["status_label"]) == ("stale", "stale data")
+    assert _rules_view(_own(rule, MARGIN, analysed_on=TODAY))[0]["status"] == "not_met"
+
+
+@pytest.mark.parametrize("days, current", [(14, True), (15, False), (100, False)])
+def test_the_sales_of_90_days_are_current_for_14_days(days, current):  # QA-3.18
+    sold = {"insiders": {"last_90_days": {"discretionary_sell_value_usd": 8e6}}}
+    rule = ("insider_discretionary_sell_90d_usd", ">", 5e6)
+    ctx = _own(rule, sold, analysed_on=TODAY - timedelta(days=days))
+    assert ctx.is_current(rule[0]) is current and len(det.watch_rules(ctx)) == int(current)
+    assert _rules_view(ctx)[0]["status"] == ("met" if current else "stale")

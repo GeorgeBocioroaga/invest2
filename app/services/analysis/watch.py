@@ -22,6 +22,7 @@ import re
 from typing import Any, Callable
 
 _QUARTER_RE = re.compile(r"\bQ([1-4])\s*FY\s*'?(\d{2,4})\b", re.IGNORECASE)
+_ANY_QUARTER_RE = re.compile(r"\bQ\s*[1-4]\b|\b[1-4]Q\b|\bT[1-4]\b|\btrimestrul\s+[1-4]\b", re.IGNORECASE)
 _FISCAL_YEAR_RE = re.compile(r"FY\s*'?\d{2,4}", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*(%|x\b|×|mld\.?|miliarde?|billion|bn\b|mil\.?|milioane|million|mn\b)?",
                         re.IGNORECASE)
@@ -111,14 +112,28 @@ def _change_pct(now: float, before: float) -> float:
     return (now / before - 1) * (100 if before > 0 else -100)
 
 
+def _estimate_period(indicator: str, rows: dict[str, Any]) -> str | None:
+    """The row of the estimate table the indicator names: a quarter ("Q1 FY27") or a fiscal year ("FY27"), never one for
+    the other; a quarter written another way ("FY27 Q1", "T1 FY27") has none."""
+    quarter = _QUARTER_RE.search(indicator)
+    if quarter:
+        wanted = (quarter.group(1), int(quarter.group(2)) % 100)
+        named = ((key, _QUARTER_RE.fullmatch(str(key).strip())) for key in rows)
+        return next((key for key, got in named if got and (got.group(1), int(got.group(2)) % 100) == wanted), None)
+    if _ANY_QUARTER_RE.search(indicator):
+        return None
+    year = re.search(r"\bFY\s*'?(\d{2})\b", indicator, re.IGNORECASE)
+    return next((key for key in fiscal_years(rows)
+                 if year and key.replace(" ", "").upper().endswith(f"FY{year.group(1)}")), None)
+
+
 def _revisions(indicator: str, threshold: str, verified: dict[str, Any]) -> dict[str, Any] | None:
     """EPS estimate revisions: "negative revisions" / "revizii în jos" → the 30-day change of the consensus."""
     text, rule = _norm(indicator), _norm(threshold)
     if not ("revizi" in text or "revision" in text):
         return None
-    period = re.search(r"\bFY\s*'?(\d{2})\b", indicator, re.IGNORECASE)
     rows = verified.get("eps_estimate_revisions") or {}
-    key = next((k for k in rows if period and k.replace(" ", "").upper().endswith(f"FY{period.group(1)}")), None)
+    key = _estimate_period(indicator, rows)
     row = rows.get(key) if key else None
     read = {"matched_metric": "eps_rev_30d_pct", "matched_period": key}
     if not row or row.get("current") is None or row.get("days_ago_30") in (None, 0):

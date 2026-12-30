@@ -87,7 +87,7 @@ def live_verified_overlay(db: Session, symbol: str) -> dict[str, Any]:
 
 
 def _latest_sale(event_key: str, detail_json: str | None) -> str:
-    """The newest sale the alert counted; the date in its key for one saved before the detail had it."""
+    """The day the newest sale the alert counted was filed; the date in its key when the detail does not have it."""
     try:
         return str(json.loads(detail_json or "{}")["params"]["latest_date"])
     except (ValueError, KeyError, TypeError):
@@ -95,7 +95,8 @@ def _latest_sale(event_key: str, detail_json: str | None) -> str:
 
 
 def covered_sales(db: Session, symbols: Collection[str]) -> dict[str, str]:
-    """For each symbol, the newest insider sale its alerts on the total already counted, the dismissed ones too."""
+    """For each symbol, the newest insider sale (by filing) its alerts on the total already counted, the dismissed ones
+    too."""
     rows = db.execute(select(MarketAlert.symbol, MarketAlert.event_key, MarketAlert.detail_json).where(
         MarketAlert.symbol.in_(symbols), MarketAlert.event_key.like("insider:sales:%"))).all()
     covered: dict[str, str] = {}

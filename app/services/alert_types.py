@@ -12,9 +12,10 @@ from app.services.analysis import watch
 from app.services.latest_data import PricePoint
 from app.services.verified_overlay import OverlayDict
 
-STALE_DAYS = 14  # a price, score or estimate table older than this says nothing about today
+STALE_DAYS = 14  # a price, score, estimate table or sum over the last days older than this says nothing about today
 REPORTED_DAYS = 100  # a margin or a ratio changes with the quarterly report
-MARKET_METRICS = ("price_usd", "pe_forward", "ev_ebitda", "eps_rev_30d_pct", "eps_consensus_0y", "eps_consensus_1y")
+MARKET_METRICS = ("price_usd", "pe_forward", "ev_ebitda", "eps_rev_30d_pct", "eps_consensus_0y", "eps_consensus_1y",
+                  "insider_discretionary_sell_90d_usd")
 
 
 @dataclass(frozen=True)

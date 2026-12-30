@@ -213,7 +213,7 @@ watchlist-ul activ, tezele care nu sunt respinse sau vândute și companiile ana
 | Categorie | Când apare | Importanță | Se repetă |
 |---|---|---|---|
 | `sec_filing` | 10-Q, 10-K, 20-F, 40-F, 6-K sau 8-K din ultimele 14 zile | mare; 8-K fără punctele 2.02, 1.01, 5.02: informativ | o dată pe depunere |
-| `insider` | cumpărare în grup (≥ 3 persoane în 30 de zile); conducerea cumpără ≥ 100.000 $; vânzări fără plan > 5 mil. $ în 90 de zile sau > 20% din deținere, fără cumpărări | mare; vânzările: medie | o dată pe grup / cumpărare; totalul vânzărilor, la depuneri noi de ≥ 100.000 $; vânzarea mare, o dată pe persoană și zi |
+| `insider` | cumpărare în grup (≥ 3 persoane în 30 de zile); conducerea cumpără ≥ 100.000 $; vânzări fără plan > 5 mil. $ în 90 de zile sau > 20% din deținere, fără cumpărări | mare; vânzările: medie | o dată pe grup / cumpărare; totalul vânzărilor, cel mult o dată pe zi de depunere, la depuneri noi de ≥ 100.000 $; vânzarea mare, o dată pe persoană și zi |
 | `watch_rule` | prag din ultimul raport sau regulă proprie, îndeplinite pe datele zilei | mare | o dată pe raport sau pe perioada numită; regulile proprii lunar |
 | `earnings` | raportare în ≤ 5 zile; rezultate publicate în ultimele 7 zile, cu surpriza EPS | informativ / mare | o dată |
 | `valuation` | prețul a atins ținta de intrare sau de ieșire | mare | lunar, cât timp rămâne acolo |

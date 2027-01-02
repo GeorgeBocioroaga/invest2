@@ -501,10 +501,14 @@ def file_db(tmp_path, monkeypatch):
 
 
 def _together(path: str, forms: list[dict]) -> list[int]:
+    return _at_once(*((path, form) for form in forms))
+
+
+def _at_once(*requests: tuple[str, dict]) -> list[int]:
     async def send() -> list[int]:
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
-            answers = await asyncio.gather(*(http.post(path, data=form) for form in forms))
+            answers = await asyncio.gather(*(http.post(path, data=form) for path, form in requests))
         return sorted(answer.status_code for answer in answers)
 
     return asyncio.run(send())
@@ -548,3 +552,42 @@ def test_a_refused_form_releases_the_database(file_db):
     assert _together("/watchlist/NEW/thesis", [{"conviction": "9"}, {"status": "watching"}]) == [303, 400]
     with Session(file_db) as db:
         assert db.get(InvestmentThesis, "NEW").conviction is None
+
+
+@pytest.mark.parametrize("first", ["/watchlist", "/watchlist/toggle"])
+@pytest.mark.parametrize("second, model", [
+    (("/watchlist/NEW/thesis", {"status": "watching"}), InvestmentThesis),
+    (("/watchlist/NEW/journal", {"body": "x"}), ThesisJournalEntry), (("/watchlist", {"symbol": "NEW"}), WatchlistItem)])
+def test_a_new_company_followed_while_something_else_saves_it(file_db, first, second, model):
+    assert set(_at_once((first, {"symbol": "NEW"}), second)) <= {200, 303}
+    with Session(file_db) as db:
+        assert db.get(WatchlistItem, "NEW") is not None
+        assert db.scalar(select(func.count()).select_from(model).where(model.symbol == "NEW")) == 1
+
+
+def test_the_star_pressed_twice_at_once_ends_where_it_started(file_db):
+    assert _together("/watchlist/toggle", [{"symbol": "NEW"}] * 2) == [200, 200]
+    with Session(file_db) as db:
+        assert db.get(WatchlistItem, "NEW").active is False
+        db.get(WatchlistItem, "NEW").active = True
+        db.commit()
+    file_db.both_have_read.reset()
+    assert _together("/watchlist/toggle", [{"symbol": "NEW"}] * 2) == [200, 200]
+    with Session(file_db) as db:
+        assert db.get(WatchlistItem, "NEW").active is True
+
+
+def test_the_old_watchlist_forms_answer_and_save_as_before(client, db):
+    def sent(path: str, **form) -> tuple:
+        answer = client.post(path, data=form)
+        row = db.get(WatchlistItem, "MU")
+        warmed = list(client.warmed)
+        client.warmed.clear()
+        return answer.status_code, answer.headers.get("location"), row.active, row.notes, warmed
+
+    page = "/watchlist"
+    assert sent(page, symbol=" mu ", notes="a") == (303, page, True, "a", ["MU"])
+    assert sent(page, symbol="MU", notes="") == (303, page, True, "a", ["MU"])  # an empty note keeps the old one
+    assert sent(page, symbol="MU", action="remove") == (303, page, False, "a", [])
+    assert sent("/watchlist/toggle", symbol="mu") == (200, None, True, "a", ["MU"])
+    assert sent("/watchlist/toggle", symbol="MU") == (200, None, False, "a", [])

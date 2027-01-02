@@ -127,8 +127,9 @@ def save_rules(db: Session, symbol: str, rules: list[dict[str, Any]]) -> list[di
 # ── The decision journal ─────────────────────────────────────────────────────
 
 def _benchmark(db: Session, price: PricePoint | None) -> PricePoint | None:
-    """The last SPY close on the day the stock's price is from, so both returns cover the same days. None when the price
-    has no date, or when that close is more than MAX_BENCHMARK_LAG_DAYS older: no excess is better than a false one."""
+    """The last SPY close up to the day the stock's price is from, at most MAX_BENCHMARK_LAG_DAYS calendar days older. It
+    can be from an earlier day (a weekend, a holiday, prices not refreshed yet), and then the excess leaves out what SPY
+    did in between. None when the price has no date or the close is older than that."""
     if price is None or price.as_of is None:
         return None
     spy = latest_closes(db, [BENCHMARK], price.as_of).get(BENCHMARK)

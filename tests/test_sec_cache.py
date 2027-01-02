@@ -297,6 +297,48 @@ def test_form4_is_parsed_once_then_read_from_disk(tmp_path, monkeypatch):
     assert (disk.root / "form4" / "0001-26-000001.json").exists()
 
 
+@pytest.mark.parametrize("stored", [{"owners": [], "transactions": []}, [1, 2]])
+def test_a_form4_stored_before_the_issuer_was_read_is_downloaded_once_more(tmp_path, monkeypatch, stored):
+    disk = sec_cache.SecDiskCache(tmp_path / "sec")
+    monkeypatch.setattr(sec_cache, "default_cache", lambda: disk)
+    disk.write("form4", "0001-26-000001", stored)
+    fetched = []
+
+    class Client:
+        def get_text(self, url):
+            fetched.append(url)
+            return FORM4
+
+    filing = {"accession": "0001-26-000001", "xml_url": "https://www.sec.gov/x/form4.xml"}
+    for _ in range(3):
+        insiders._doc_cache.clear()  # a restart each time
+        assert insiders._load_document(Client(), filing)["issuer_cik"] == 1730168
+    assert len(fetched) == 1 and disk.read("form4", "0001-26-000001")["issuer_symbol"] == "AVGO"
+
+
+def test_a_form4_without_an_issuer_is_not_downloaded_again(tmp_path, monkeypatch):
+    disk = sec_cache.SecDiskCache(tmp_path / "sec")
+    monkeypatch.setattr(sec_cache, "default_cache", lambda: disk)
+    stored = {"owners": [], "transactions": [], "holdings": [], "issuer_cik": None, "issuer_symbol": None}
+    disk.write("form4", "0001-26-000001", stored)
+    insiders._doc_cache.clear()
+    assert insiders._load_document(None, {"accession": "0001-26-000001", "xml_url": "x"}) == stored
+
+
+def test_an_old_form4_that_cannot_be_downloaded_counts_as_failed_and_stays_on_disk(tmp_path, monkeypatch):
+    disk = sec_cache.SecDiskCache(tmp_path / "sec")
+    monkeypatch.setattr(sec_cache, "default_cache", lambda: disk)
+    disk.write("form4", "0001-26-000001", {"owners": []})
+
+    class Down:
+        def get_text(self, url):
+            raise RuntimeError("503")
+
+    insiders._doc_cache.clear()
+    assert insiders._load_document(Down(), {"accession": "0001-26-000001", "xml_url": "x"}) is None
+    assert disk.read("form4", "0001-26-000001") == {"owners": []}
+
+
 # ── Freshness for the analysis (P1): the cache must not hide a filing made today ──
 
 def test_company_facts_are_downloaded_again_after_a_newer_periodic_filing(cache):

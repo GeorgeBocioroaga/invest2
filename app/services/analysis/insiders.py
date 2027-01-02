@@ -80,7 +80,8 @@ def count_label(n: Any, one: str, many: str) -> str:
 
 def _load_document(client: SecClient, filing: dict[str, Any]) -> dict[str, Any] | None:
     """The parsed form: from memory, else from the disk cache (kept forever: data/cache/sec/form4), else downloaded,
-    parsed and stored on disk, so a regeneration or a restart reads it again without asking the SEC."""
+    parsed and stored on disk, so a regeneration or a restart reads it again without asking the SEC. A form stored
+    before its issuer was read (no "issuer_cik") is downloaded once more: it may be about another company's shares."""
     accession = filing["accession"]
     with _cache_lock:
         cached = _doc_cache.get(accession)
@@ -88,7 +89,7 @@ def _load_document(client: SecClient, filing: dict[str, Any]) -> dict[str, Any] 
         return cached
     disk = sec_cache.default_cache()
     doc = disk.read("form4", accession)
-    if doc is None:
+    if not isinstance(doc, dict) or "issuer_cik" not in doc:
         try:
             doc = parse_form4(client.get_text(filing["xml_url"]))
         except Exception as exc:

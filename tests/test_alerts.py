@@ -170,6 +170,61 @@ def test_the_limits_of_the_insider_alerts():
     assert det.insider_events("MU", _view(unknown, discretionary_sell_value=6e6), TODAY) == []
 
 
+# ── Insiders: only the shares of the company itself (QA-3.47) ────────────────
+
+def _form(code: str, value: float, cik: int | None, ticker: str | None, who: str = "Doe Jane", days_ago: int = 2,
+          title: str | None = None) -> dict:
+    """A parsed Form 4 with one trade at $10 a share."""
+    return {"owners": [{"name": who, "officer": title is not None, "title": title}], "issuer_cik": cik,
+            "issuer_symbol": ticker, "plan_box": False, "has_plan_notes": False, "holdings": [],
+            "transactions": [{"date": _days(days_ago).isoformat(), "code": code, "shares": value / 10, "price": 10.0,
+                              "disposed": code == "S", "after": 1e9, "ownership": "D", "nature": "", "plan_note": False}]}
+
+
+def _from_disk(symbol: str, *forms: dict) -> list[str]:
+    """The events found in these forms of the filing index of CIK 7, read from the disk as the daily run does."""
+    cache = sec_cache.default_cache()
+    numbers = [f"0000000007-26-{i:06d}" for i in range(len(forms))]
+    cache.write("company_tickers", "company_tickers", {"0": {"ticker": symbol, "cik_str": 7}})
+    cache.write("submissions", "CIK0000000007", {"filings": {"recent": {
+        "form": ["4"] * len(forms), "accessionNumber": numbers, "primaryDocument": ["f.xml"] * len(forms),
+        "filingDate": [_days(1).isoformat()] * len(forms)}}})
+    for number, form in zip(numbers, forms):
+        cache.write("form4", number, form)
+    insider_scoring._ticker_map.cache_clear()
+    return _keys(det.insider_events(symbol, insider_scoring.cached_insider_view(symbol, NOW), TODAY))
+
+
+def test_the_company_selling_another_company_is_not_an_insider_sale():
+    own, other = _form("S", 9e6, 7, "GOOGL"), _form("S", 9e7, 999, "OTHER", who="Alphabet Inc.")
+    sales = [f"insider:sales:GOOGL:{_days(1)}"]
+    assert _from_disk("GOOGL", other) == []
+    assert _from_disk("GOOGL", own, other) == sales
+    assert _from_disk("GOOGL", {**own, "issuer_symbol": "GOOG"}) == sales  # another class of the same company
+
+
+def test_a_purchase_in_another_company_neither_alerts_nor_hides_the_sales():
+    buys = [_form("P", 2e6, 999, "OTHER", who=who, title="Chief Executive Officer") for who in ("A", "B", "C")]
+    assert _from_disk("MU", *buys) == []
+    assert _from_disk("MU", _form("S", 9e6, 7, "MU"), *buys) == [f"insider:sales:MU:{_days(1)}"]
+
+
+def _unverified(symbol: str, *forms: dict) -> list[str]:
+    """Rows read without the CIK of the company: only the ticker of the form can tell."""
+    rows = [row for form in forms for row in insider_scoring.filing_rows(form, {"filed": _days(1).isoformat()})]
+    view = insider_scoring.build_insider_view({"transactions": rows, "filings": len(forms)}, [], NOW)
+    return _keys(det.insider_events(symbol, {**view, "transactions": rows}, TODAY))
+
+
+def test_without_a_cik_the_ticker_of_the_form_decides():
+    sales = [f"insider:sales:MU:{_days(1)}"]
+    assert _unverified("MU", _form("S", 9e7, 999, "OTHER")) == []
+    assert _unverified("MU", _form("S", 9e6, 7, "MU"), _form("P", 9e6, 999, "OTHER")) == sales
+    assert _unverified("MU", _form("S", 4e6, 7, "MU"), _form("S", 9e6, 999, "OTHER")) == []  # the total is made again
+    assert _unverified("MU", _form("S", 9e6, None, None)) == sales  # no issuer in the form: as before
+    assert _unverified("BRK-B", _form("S", 9e6, 8, "BRK.B")) == [f"insider:sales:BRK-B:{_days(1)}"]
+
+
 # ── Thresholds ───────────────────────────────────────────────────────────────
 
 VERIFIED = {"valuation_and_price": {"price_usd": 100.0}, "profitability_and_health": {"gross_margin_ttm_pct": 65.0},

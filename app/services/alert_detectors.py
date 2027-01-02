@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from app.services.alert_types import AlertDraft, SymbolContext
 from app.services.analysis import watch
-from app.services.analysis.insiders import BIG_SALE_PCT, CLUSTER_BUYERS, CLUSTER_DAYS, RECENT_DAYS
+from app.services.analysis.insiders import BIG_SALE_PCT, CLUSTER_BUYERS, CLUSTER_DAYS, RECENT_DAYS, build_insider_view
 from app.services.factor_score import number
 from app.services.finance_provider import snapshot_to_dict
 from app.services.insider_scoring import EXECUTIVE_BUY_USD, MASSIVE_SALES_USD, cluster_size
@@ -144,13 +144,30 @@ def _sales(symbol: str, summary: dict[str, Any], rows: list[dict[str, Any]], tod
     return drafts
 
 
+def _is_own(symbol: str, row: dict[str, Any]) -> bool:
+    """Whether a trade is in the shares of `symbol`: checked by CIK, else by the ticker on the form, when it has one."""
+    named = str(row.get("issuer_symbol") or "")
+    return bool(row.get("cik_verified")) or not named or named.replace(".", "-") == symbol.replace(".", "-")
+
+
+def _own_trades(symbol: str, view: dict[str, Any], today: date) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """(summary, rows) of the view without the trades in another company's shares; the summary is made again when
+    there are any."""
+    rows = view.get("transactions") or []
+    own = [row for row in rows if _is_own(symbol, row)]
+    if len(own) == len(rows):
+        return view.get("summary") or {}, rows
+    now = datetime.combine(today, time(), timezone.utc)
+    return build_insider_view({"transactions": own}, [], now)["summary"], own
+
+
 def insider_events(symbol: str, view: dict[str, Any] | None, today: date, *,
                    covered_sales_until: str | None = None) -> list[AlertDraft]:
     """From insider_scoring.cached_insider_view(). `covered_sales_until`: the newest filing of the total
     already announced (`latest_date`)."""
     if view is None:
         return []
-    summary, rows = view.get("summary") or {}, view.get("transactions") or []
+    summary, rows = _own_trades(symbol, view, today)
     since = (today - timedelta(days=CLUSTER_DAYS)).isoformat()
     return _purchases(symbol, summary, rows, since) + _sales(symbol, summary, rows, today, covered_sales_until)
 

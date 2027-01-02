@@ -153,6 +153,36 @@ def test_missing_forms_lower_the_coverage():
     assert compute_insider_score("ACME").weight_coverage == 0.5
 
 
+# ── Forms the company files as the owner of another company (QA-3.47) ─────────
+
+def _issued(form: dict, cik: int | None, ticker: str | None = None) -> dict:
+    return {**form, "issuer_cik": cik, "issuer_symbol": ticker}
+
+
+def test_trades_in_the_shares_of_another_company_do_not_count():
+    sale = _trade("S", 6e6)
+    assert _score(_issued(sale, 999, "OTHER")).score == 50.0
+    assert _score(_issued(_trade("P", 2e6, title="Chief Executive Officer"), 999, "OTHER")).score == 50.0
+    assert _score(_issued(sale, 7, "ACME")).score == _score(_issued(sale, 7, "ACME-B")).score == 35.0
+    assert _score(sale).score == _score(_issued(sale, None)).score == 35.0  # an issuer that is not known: as before
+
+
+def test_a_purchase_in_another_company_does_not_hide_the_sales():
+    assert _score(_trade("S", 6e6), _trade("P", 1e6, who="ACME Corp")).score == 50.0  # its own shares: it does
+    assert _score(_issued(_trade("S", 6e6), 7), _issued(_trade("P", 1e6, who="ACME Corp"), 999)).score == 35.0
+
+
+def test_the_analysis_ignores_the_shares_of_another_company(monkeypatch):
+    forms = [_issued(_trade("S", 6e6), 7), _issued(_trade("S", 9e6, who="ACME Corp"), 999)]
+    sec = FakeSec({"ACME": forms})
+    monkeypatch.setattr(sec, "submissions", lambda cik, max_age_hours=None: FakeSec.submissions(sec, 1))
+    monkeypatch.setattr(sec, "cik_for", lambda symbol: 7)
+    monkeypatch.setattr(insiders, "SecClient", sec)
+    monkeypatch.setattr(insiders, "parse_form4", lambda text: forms["000001" in text])
+    got = insiders.fetch_insider_transactions("ACME", "me@example.com")
+    assert [row["insider"] for row in got["transactions"]] == ["Doe Jane"] and got["failed"] == 0
+
+
 def test_an_index_older_than_the_window_is_not_used():
     _store("ACME", [])
     path = sec_cache.default_cache().path("submissions", "CIK0000000007")

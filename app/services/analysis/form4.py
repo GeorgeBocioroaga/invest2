@@ -74,6 +74,7 @@ def form4_filings(submissions: dict[str, Any], cik: int, since: date,
             "filed": filed,
             "xml_url": folder + document.rsplit("/", 1)[-1],  # documentul brut, fără prefixul de afișare xsl…/
             "url": folder + document,                          # pagina formatată, pentru oameni
+            "cik": int(cik),                                   # compania în al cărei index e formularul
         })
     return found[:limit], len(found)
 
@@ -92,8 +93,10 @@ def _flag(text: str | None) -> bool:
 
 
 def parse_form4(xml_text: str) -> dict[str, Any]:
-    """Un formular 4: cine raportează, tranzacțiile cu acțiuni (tabelul non-derivate) și deținerile rămase."""
+    """Un formular 4: ale cui acțiuni sunt (emitentul), cine raportează, tranzacțiile (tabelul non-derivate) și
+    deținerile rămase."""
     root = ET.fromstring(xml_text)
+    issuer_cik = _value(root, "issuer/issuerCik")
     owners = []
     for owner in root.findall("reportingOwner"):
         relation = owner.find("reportingOwnerRelationship")
@@ -140,6 +143,8 @@ def parse_form4(xml_text: str) -> dict[str, Any]:
         holdings.append({"after": _num(_value(holding, "postTransactionAmounts/sharesOwnedFollowingTransaction/value")),
                          "ownership": direct, "nature": nature})
     return {
+        "issuer_cik": int(issuer_cik) if issuer_cik and issuer_cik.isdigit() else None,
+        "issuer_symbol": (_value(root, "issuer/issuerTradingSymbol") or "").upper() or None,
         "owners": owners,
         "plan_box": _flag(_value(root, "aff10b5One")),
         "has_plan_notes": bool(plan_notes),
@@ -167,9 +172,21 @@ def _pct_of_holding(shares: float, after: float | None, disposed: bool) -> float
     return round(shares / before * 100, 2) if before > 0 else None
 
 
+def _issuer_mark(doc: dict[str, Any], filing: dict[str, Any]) -> dict[str, Any] | None:
+    """What the rows say about whose shares they are: checked by CIK, or the ticker the form names when one of the two
+    CIKs is not known. None for the shares of another company: its index also lists the forms it files as an owner."""
+    company, issuer = filing.get("cik"), doc.get("issuer_cik")
+    if company is None or issuer is None:
+        return {"issuer_symbol": doc.get("issuer_symbol")}
+    return {"cik_verified": True} if int(issuer) == int(company) else None
+
+
 def filing_rows(doc: dict[str, Any], filing: dict[str, Any]) -> list[dict[str, Any]]:
     """Tranzacțiile unui formular, grupate pe (dată, cod): vânzările făcute în zeci de tranșe devin un rând,
-    cu prețul mediu ponderat, intervalul de preț și valoarea totală."""
+    cu prețul mediu ponderat, intervalul de preț și valoarea totală. Niciun rând pentru acțiunile altei companii."""
+    issuer_mark = _issuer_mark(doc, filing)
+    if issuer_mark is None:
+        return []
     owners = doc.get("owners") or [{"name": "—"}]
     main = owners[0]
     name = " / ".join(o["name"] for o in owners[:2]) + (" …" if len(owners) > 2 else "")
@@ -197,7 +214,7 @@ def filing_rows(doc: dict[str, Any], filing: dict[str, Any]) -> list[dict[str, A
                 "code": tx["code"], "kind": kind, "kind_label": label, "disposed": tx["disposed"],
                 "shares": 0.0, "value": 0.0, "price": None, "price_low": None, "price_high": None,
                 "planned": False, "ownership": set(), "_priced": 0.0,
-                "url": filing.get("url"), "source": "SEC",
+                "url": filing.get("url"), "source": "SEC", **issuer_mark,
             }
         group["shares"] += tx["shares"]
         group["ownership"].add(tx["ownership"] or "?")

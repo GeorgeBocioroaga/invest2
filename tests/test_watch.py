@@ -230,9 +230,23 @@ def test_a_fiscal_year_missing_from_the_estimates_is_unknown(metric, period):
     assert _estimate(metric, period) == ("unknown", None, None)
 
 
-@pytest.mark.parametrize("period", ["growth over FY27", "year after FY27", "FY2027/28"])
-def test_a_period_that_only_mentions_a_year_reads_the_year_of_the_metric(period):
-    assert _estimate("eps_consensus_1y", period)[1:] == (8.0, "FY28")
+@pytest.mark.parametrize("metric, value", [("eps_rev_30d_pct", -20.0), ("eps_consensus_0y", 8.0), ("eps_consensus_1y", 8.0)])
+@pytest.mark.parametrize("period", ["anul 2028", "in FY28", "FY28 consensus", "în anul fiscal 2028", "for fiscal year 2028",
+                                    "consensus 2028", "FY28 (next fiscal year)", "FY 2028E estimates", "full-year FY2028",
+                                    "FY28 / fiscal 2028", "FY28 market consensus", "FY28 decline", "marja FY28, mai mică",
+                                    "FY28, over the last 30 days", "FY28 (30-day change)"])
+def test_a_period_with_a_year_among_other_words_reads_that_year(metric, value, period):
+    assert _estimate(metric, period)[1:] == (pytest.approx(value), "FY28")
+
+
+@pytest.mark.parametrize("metric", ESTIMATE_METRICS)
+@pytest.mark.parametrize("period", [
+    "anul 2029", "in FY29", "FY29 consensus",  # not in the table
+    "growth over FY27", "year after FY27", "FY28 vs FY27", "FY2027/28", "2027-28", "FY27-FY28", "CY2028", "CY28 and FY28",
+    "fiscal year ending January 2028", "before FY28", "după FY27",
+    "latest, as of Nov. 15, 2026", "raport din mai 2027", "2026-11-20", "H1 FY28", "first half of FY28", "9M FY28"])  # which year is not clear
+def test_a_named_year_is_never_answered_by_the_year_of_the_metric(metric, period):
+    assert _estimate(metric, period) == ("unknown", None, None)
 
 
 def test_the_latest_consensus_names_the_year_it_read():
@@ -352,3 +366,116 @@ def test_a_level_in_dollars_is_compared_with_the_consensus(threshold, met, not_m
 def test_a_consensus_that_only_says_where_it_started_is_unknown():
     for threshold in ("drops from $4.50", "decrease from 4.50 USD", "drops over the month from $5.00 to $3.00"):
         assert _revision(threshold) == "unknown"
+
+
+# ── A negated side says the opposite, or nothing (QA-3.48, QA-3.49) ──────────
+
+NEGATED = ("nu mai mult de {}", "nu mai puțin de {}", "nu mai mare de {}", "nu mai mic de {}", "nu sub {}", "nu peste {}",
+           "not below {}", "not above {}", "not under {}", "not over {}", "no more than {}", "no less than {}",
+           "not fall below {}", "does not exceed {}", "doesn't drop below {}", "nu scade sub {}", "no longer above {}",
+           "never above {}", "not <{}", "nu >{}", "without falling below {}", "nu va mai coborî sub {}",
+           "niciodată sub {}", "fails to drop below {}",
+           "unable to stay above {}", "{} and not above", "{}, dar nu sub")
+
+
+@pytest.mark.parametrize("words", NEGATED)
+def test_a_negated_threshold_is_unknown(words):
+    for level in ("1%", "99%"):
+        assert check("Gross margin", words.format(level))["status"] == "unknown"
+    assert check("Net Debt to EBITDA", words.format("3x"))["status"] == "unknown"
+    assert _revision(words.format("$3.00")) == _revision(words.format("$5.00")) == "unknown"
+
+
+@pytest.mark.parametrize("threshold", [
+    "no downward revisions", "no upward revisions", "no negative revisions", "no positive revisions", "fără revizii",
+    "fără revizii negative", "fără revizii în jos", "nu apar revizii în jos", "without any downward revisions",
+    "no further negative revisions", "non-negative revisions", "not positive", "no downward revisions of more than 5%",
+    "nicio revizie în jos", "lack of downward revisions", "absența reviziilor negative", "fewer downward revisions",
+    "mai puține revizii în jos"])
+def test_negated_revisions_are_unknown(threshold):
+    assert {_revision(threshold, change) for change in (-12.0, -0.1, 0.1, 12.0)} == {"unknown"}
+
+
+@pytest.mark.parametrize("threshold, status", [
+    ("below 70% (not adjusted)", "not_met"), ("above 70%, with no increase in costs", "met"),
+    ("sub 80%, fără îmbunătățire în trimestrul următor", "met"), ("Notably below 80%", "met")])
+def test_a_negation_about_something_else_keeps_the_threshold(threshold, status):
+    assert check("Gross margin", threshold)["status"] == status
+
+
+# ── The size of a change is not a level (QA-3.48, QA-3.49) ───────────────────
+
+@pytest.mark.parametrize("threshold", [
+    "from 72%, expands more than 3%", "de la 72%, urcă peste 3%", "from 72%, up >3%", "from 72%, rises over 3%",
+    "from 72%, improves at least 3%", "expands more than 3%", "improves at least 3%", "up over 3%", "up >3%", "down >3%",
+    "rises more than 3%", "increase of more than 3%", "increase of 3%", "increase 3%", "creștere de 3%", "up 3%",
+    "crește cu 3%", "crește cu peste 3%", "crește cu cel puțin 3%", "crește cu mai mult de 3%", "rises by 3%",
+    "improves by at least 3%", "drops by at most 80%", "scade cu mai puțin de 80%", "margin expands by more than 3%",
+    "increase in margin of at least 3%",
+    "improves by at least 2 points", "drops by at most 90 bps", "expands by at least 50 bps", "scade cu peste 2 puncte",
+    "above 2 points", "increase of 2 points", "over 2 percentage points", "peste 2 puncte procentuale", "below 200 bps",
+    "scădere de 90 de puncte de bază", "below 90 pp", "2-point increase", "peste 1,5 pp", "over 2 p.p. higher",
+    "more than 2 full points", "expansion over 3%", "gain over 3%", "increase greater than 3%", "creștere mai mare de 3%",
+    "avans de peste 3%", "grew more than 3%", "at least 3% better", "3% above last year", "cu 3% peste anul trecut",
+    "over 3% higher", "more than 3% improvement", "contracts more than 3%", "compression of more than 3%",
+    "deteriorates at least 3%", "se comprimă cu peste 3%", "by more than a further 2%", "by at least another 2%"])
+def test_the_size_of_a_change_is_unknown(threshold):
+    assert check("Gross margin", threshold)["status"] == "unknown"
+
+
+@pytest.mark.parametrize("indicator, threshold", [
+    ("EPS Q3 FY27", "from $1.50, up more than $0.10"), ("EPS Q3 FY27", "rises by at least $0.05"),
+    ("EPS Q3 FY27", "up more than $0.10"), ("Net debt", "reduced by more than $500 million"),
+    ("Net debt", "increase of more than $500 million"), ("Net debt", "over $500 million higher"),
+    ("Net debt", "an increase exceeding $500 million"), ("Net debt", "creștere cu peste 500 milioane USD"),
+    ("EPS Q3 FY27", "by more than USD 0.10"), ("EPS Q3 FY27", "up more than USD 0.10"),
+    ("EPS Q3 FY27", "by at least US$0.10"), ("EPS Q3 FY27", "cu peste USD 0,10"),
+    ("EPS FY27 revisions", "from $15, up more than $1"), ("EPS FY27 revisions", "up more than $1"),
+    ("EPS FY27 revisions", "rises by at least $0.05"), ("EPS FY27 revisions", "cuts of more than $20")])
+def test_the_size_of_a_change_in_dollars_is_unknown(indicator, threshold):
+    assert check(indicator, threshold)["status"] == "unknown"
+
+
+@pytest.mark.parametrize("threshold, status", [
+    ("falls below 80%", "met"), ("scade sub 70%", "not_met"), ("urcă peste 70%", "met"), ("rises above 80%", "not_met"),
+    ("Scădere sub 75%", "met"), ("drops to less than 80%", "met"), ("rises to more than 80%", "not_met"),
+    ("crește la cel puțin 70%", "met"), ("a margin of more than 70%", "met"), ("scade la mai puțin de 80%", "met"),
+    ("from 72% to more than 73%", "met"), ("from 72%, above 73%", "met"), ("de la 78%, sub 75%", "met"),
+    ("falls <80%", "met"), ("more than 70%", "met"), ("below 70%, down 2 points", "not_met"), ("at least 70%", "met"),
+    ("below 80% down from 85%", "met"), ("sub 70% în scădere de la 85%", "not_met"),
+    ("improves and stays at least 70%", "met"), ("drops and remains less than 80%", "met")])
+def test_a_level_next_to_a_change_is_still_a_level(threshold, status):
+    assert check("Gross margin", threshold)["status"] == status
+
+
+@pytest.mark.parametrize("threshold, met, not_met", [
+    ("downward revisions by more than 10%", -12.0, -9.0), ("more than 10% down", -12.0, -9.0),
+    ("consens în scădere cu peste 10%", -12.0, -9.0), ("down more than 10%", -12.0, -9.0), ("< −5%", -6.0, -4.0)])
+def test_the_size_of_a_revision_in_percent_is_still_read(threshold, met, not_met):
+    assert (_revision(threshold, met), _revision(threshold, not_met)) == ("met", "not_met")
+
+
+# ── The sign of a number, and a quarter the app has no margin for (QA-3.49) ───
+
+@pytest.mark.parametrize("indicator, threshold, status", [
+    ("Operating cash flow", "below -$4 billion", "met"), ("Operating cash flow", "below \u2212$4 billion", "met"),
+    ("Operating cash flow", "below -$7 billion", "not_met"), ("Operating cash flow", "below $-7 billion", "not_met"),
+    ("Operating cash flow", "sub \u22127 miliarde USD", "not_met"), ("Operating cash flow", "above -$7 billion", "met"),
+    ("Operating margin", "below \u22125%", "not_met"), ("Operating margin", "above \u22125%", "met"),
+    ("Gross margin", "$60-$80", "unknown")])
+def test_a_negative_number_keeps_its_sign(indicator, threshold, status):
+    assert check(indicator, threshold)["status"] == status
+
+
+def test_a_negative_consensus_in_dollars():
+    assert _revision("below -$4.00", current=-3.0) == "not_met"
+    assert _revision("below \u2212$2.00", current=-3.0) == "met"
+
+
+@pytest.mark.parametrize("indicator, status", [
+    ("Operating margin", "met"), ("Operating margin FY27", "met"), ("Operating margin Q1 FY28", "unknown"),
+    ("Operating margin Q3 FY27", "unknown"), ("Operating margin FY27 Q1", "unknown"), ("Marja operațională T1", "unknown"),
+    ("Operating margin, third quarter", "unknown")])
+def test_an_operating_margin_of_a_quarter_is_not_the_yearly_one(indicator, status):
+    got = check(indicator, "below 50%")
+    assert got["status"] == status and got["value"] == (48.8 if status == "met" else None)

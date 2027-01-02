@@ -142,6 +142,37 @@ def test_form_without_plan_box_or_notes_is_discretionary():
     assert row["pct_of_holding"] == pytest.approx(25000 / 219989 * 100, abs=0.01)
 
 
+# ── Whose shares they are: the issuer of the form (QA-3.47) ──────────────────
+
+def _issued_by(cik: str, ticker: str) -> dict:
+    issuer = f"<issuer><issuerCik>{cik}</issuerCik><issuerTradingSymbol>{ticker}</issuerTradingSymbol></issuer>"
+    return parse_form4(FORM4_NO_PLAN.replace("<reportingOwner>", issuer + "<reportingOwner>", 1))
+
+
+def test_parse_form4_reads_the_issuer():
+    doc = _issued_by("0001730168", " avgo ")
+    assert (doc["issuer_cik"], doc["issuer_symbol"]) == (1730168, "AVGO")
+    for cik, ticker in (("", ""), ("n/a", " ")):
+        doc = _issued_by(cik, ticker)
+        assert (doc["issuer_cik"], doc["issuer_symbol"]) == (None, None)
+
+
+def test_a_form_about_the_shares_of_another_company_has_no_rows():
+    filing = {"filed": "2026-07-14", "cik": 1730168}
+    assert filing_rows(_issued_by("0000000999", "OTHER"), filing) == []
+    assert filing_rows(_issued_by("0000000999", "AVGO"), filing) == []  # the CIK decides, not the ticker
+    [own] = filing_rows(_issued_by("0001730168", "AVGO.B"), filing)  # another class of its shares
+    assert own["cik_verified"] is True and "issuer_symbol" not in own
+
+
+def test_rows_not_checked_by_cik_say_which_ticker_the_form_names():
+    [row] = filing_rows(_issued_by("0000000999", "OTHER"), {"filed": "2026-07-14"})
+    assert row["issuer_symbol"] == "OTHER" and "cik_verified" not in row
+    for filing in ({"filed": "2026-07-14"}, {"filed": "2026-07-14", "cik": 7}):  # a form without an issuer: as before
+        [row] = filing_rows(parse_form4(FORM4_NO_PLAN), filing)
+        assert row["issuer_symbol"] is None and row["shares"] == 25000
+
+
 def test_form4_filings_window_limit_and_urls():
     submissions = {"filings": {"recent": {
         "form": ["4", "8-K", "4/A", "4", "4"],

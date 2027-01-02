@@ -38,18 +38,24 @@ def _warm_ticker(bind, symbol: str) -> None:
             logger.warning("watchlist_warm_failed", extra={"symbol": symbol, "error": str(exc)})
 
 
-def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None,
+# Every POST of this file reads and writes inside begin_immediate: two requests sent at once run one after the other, so
+# neither overwrites what the other saved nor inserts the same company twice. It commits at the end; an error undoes it.
+
+def _set_active(db: Session, symbol: str, active: bool | None, notes: str | None = None,
                 background: BackgroundTasks | None = None) -> WatchlistItem:
-    item = db.get(WatchlistItem, symbol)
-    if item is None:
-        ensure_ticker(db, symbol)
-        item = WatchlistItem(symbol=symbol, active=active, notes=notes)
-        db.add(item)
-    else:
-        item.active = active
-        if notes:
-            item.notes = notes
-    db.commit()
+    """Follows the company or stops following it; `active=None` turns around what is saved."""
+    with begin_immediate(db):
+        item = db.get(WatchlistItem, symbol)
+        if active is None:
+            active = not (item and item.active)
+        if item is None:
+            ensure_ticker(db, symbol)
+            item = WatchlistItem(symbol=symbol, active=active, notes=notes)
+            db.add(item)
+        else:
+            item.active = active
+            if notes:
+                item.notes = notes
     if active and background is not None:
         background.add_task(_warm_ticker, db.get_bind(), symbol)
     return item
@@ -59,8 +65,7 @@ def _set_active(db: Session, symbol: str, active: bool, notes: str | None = None
 def watchlist_toggle(request: Request, symbol: str = Form(...), background: BackgroundTasks = None,
                      db: Session = Depends(get_db)):
     symbol = symbol.strip().upper()
-    current = db.get(WatchlistItem, symbol)
-    item = _set_active(db, symbol, active=not (current and current.active), background=background)
+    item = _set_active(db, symbol, active=None, background=background)
     return templates.TemplateResponse(
         request, "partials/watchlist_button.html", {"symbol": symbol, "in_watchlist": item.active}
     )
@@ -87,8 +92,6 @@ def watchlist_post(
 
 
 # ── One company: thesis, rules, decision journal (WP-09) ─────────────────────
-# Every POST reads and writes inside begin_immediate: two requests sent at once run one after the other, so neither
-# overwrites what the other saved nor inserts the same company twice. It commits at the end; a refused form undoes it.
 
 @router.get("/watchlist/{symbol}", response_class=HTMLResponse)
 def thesis_view(request: Request, symbol: str, db: Session = Depends(get_db)):

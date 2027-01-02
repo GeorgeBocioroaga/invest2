@@ -25,7 +25,17 @@ from app.services.analysis.watch_text import QUARTER_RE, names_quarter, norm, re
 
 _FISCAL_YEAR_RE = re.compile(r"FY\s*'?\d{2,4}", re.IGNORECASE)
 _YEAR_RE = re.compile(r"\b(?:FY|fiscal(?:\s+year)?)[\s-]*'?(?:20)?(\d{2})E?\b|^20(\d{2})$", re.IGNORECASE)
-_YEAR_PERIOD_RE = re.compile(rf"(?:anul\s+)?(?:{_YEAR_RE.pattern})", re.IGNORECASE)
+# a year anywhere in the period of a predicate, for norm() text: "in fy28", "anul 2028", "consensus 2028"
+_PERIOD_YEAR_RE = re.compile(r"(?:\b(?:fy|cy|fiscal(?:\s+year)?|anul(?:\s+fiscal)?)[\s-]*'?(?:20)?|(?<!\d)20)(\d\d)(?!\d)")
+_FY_NUMBER_RE = re.compile(r"\bfy[\s-]*'?\d")
+# a year that is not the one asked for, or not surely: "growth over FY27", "FY2027/28", "CY2028", "H1 FY28", a date
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary|ruarie)?|mar(?:ch|tie)?|apr(?:il|ilie)?|may|june?|july?|aug(?:ust)?"
+          r"|sept?(?:ember|embrie)?|oct(?:ober|ombrie)?|nov(?:ember)?|dec(?:ember|embrie)?|ian(?:uarie)?|mai|iun(?:ie)?"
+          r"|iul(?:ie)?|noi(?:embrie)?)")
+_OTHER_YEAR_RE = re.compile(
+    r"\b(?:over|after|before|since|from|than|vs\.?|versus|against|dupa|inainte de|fata de)\s+"
+    r"(?:the\s+)?(?:fy|fiscal|anul|20\d\d)"
+    rf"|\bcy[\s-]*'?\d|\d\s*[/-]\s*\d|\b{_MONTH}\b\.?\s+\d|\b(?:h[12]|[369]m|half|semestr\w*)\b")
 
 
 def _quarter(history: list[dict[str, Any]], text: str) -> tuple[dict[str, Any] | None, bool]:
@@ -59,6 +69,8 @@ def _metric(indicator: str, verified: dict[str, Any]) -> tuple[str, float | None
             return "gross_margin_quarter", history[-1].get("gross_margin_gaap_pct"), "%", False
         return "gross_margin_ttm_pct", value, "%", False
     if "operating margin" in text or "marja operationala" in text:
+        if names_quarter(indicator):
+            return None  # only the figure of the last four quarters is verified
         return "operating_margin_ttm_pct", health.get("operating_margin_ttm_pct"), "%", False
     if "net debt to ebitda" in text or "datoria neta pe ebitda" in text or "net debt/ebitda" in text:
         return "net_debt_to_ebitda", health.get("net_debt_to_ebitda"), "x", False
@@ -164,17 +176,30 @@ def fiscal_years(rows: dict[str, Any]) -> list[str]:
     return [k for k in rows if _FISCAL_YEAR_RE.fullmatch(str(k).strip())]
 
 
+def _year_row(rows: dict[str, Any], text: str) -> tuple[bool, str | None]:
+    """(whether the period names a fiscal year, its row). No row when the table does not have that year, or when it is
+    not clear which one is asked for."""
+    plain = norm(text)
+    years = {match.group(1) for match in _PERIOD_YEAR_RE.finditer(plain)}
+    if not years:
+        return bool(_FY_NUMBER_RE.search(plain)), None
+    if len(years) > 1 or _OTHER_YEAR_RE.search(plain):
+        return True, None
+    return True, _year_key(rows, f"FY{years.pop()}")
+
+
 def _period_key(rows: dict[str, Any], period: str, offset: int) -> str | None:
-    """The row name of `period` (FY27, Q2 FY27) when given, else the fiscal year `offset` (0 = current, 1 = next). A
-    fiscal year or a quarter that is not in the table has none: another period must not answer for it."""
+    """The row name of `period` (FY27, Q2 FY27, "anul 2027") when given, else the fiscal year `offset` (0 = current, 1 =
+    next). A fiscal year or a quarter that is not in the table has none: another period must not answer for it."""
     text = (period or "").strip()
     if text in rows:
         return text
     is_quarter, key = _named_quarter(rows, text)
     if is_quarter:
         return key
-    if _YEAR_PERIOD_RE.fullmatch(text) or _FISCAL_YEAR_RE.fullmatch(text):
-        return _year_key(rows, text)
+    is_year, key = _year_row(rows, text)
+    if is_year:
+        return key
     years = fiscal_years(rows)
     return years[offset] if len(years) > offset else None
 

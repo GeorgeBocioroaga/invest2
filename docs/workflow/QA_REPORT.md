@@ -6,35 +6,32 @@
 
 ## Starea Curentă
 
-- **Ciclu / Sub-ciclu Auditare:** audit final `Ciclul 3 (WP-09)`, cu `Sub-ciclul 3.4 (WP-09.4)`
+- **Ciclu / Sub-ciclu Auditare:** audit final `Ciclul 3 (WP-09)`, cu `Sub-ciclul 3.5 (WP-09.5)`
 - **Status:** `QA_COMPLETED`
-- **Verdict Propus:** `FAIL_NEEDS_FIX` (0 `P0`, 1 `P1`, 3 `P2`, 7 `P3`)
+- **Verdict Propus:** `FAIL_NEEDS_FIX` (0 `P0`, 1 `P1`: `QA-3.62`; 4 `P2`, 3 `P3`)
 - **Model QA:** `Claude Sonnet 5.6 (claude-sonnet-5-6)` — **nu** `Gemini 4 Neon`
-- **Base Git SHA:** `e681c03` (Ciclul 3 și `main`: `8ff13e7`)
-- **HEAD SHA auditat:** `08a15b1` (cod și teste `a917658`)
-- **Data auditului:** `2026-12-30`
+- **Base Git SHA:** `b057aaf` (cod `a917658`; Ciclul 3 și `main`: `8ff13e7`)
+- **HEAD SHA auditat:** `1603574` (cod și teste `d1df97c`)
+- **Data auditului:** `2027-01-02`
 
 ### ⚠ Condiția de gate independent NU este îndeplinită
 
-Nu sunt `Gemini 4 Neon` și aceasta nu e o sesiune nouă: e sesiunea care a implementat sub-ciclul 3.1 și a scris toate auditurile anterioare, inclusiv constatările pe care 3.4 le repară. Codul 3.2 – 3.4 l-a scris `Claude Opus 5.6`, din același laborator.
+Nu sunt `Gemini 4 Neon` și aceasta nu e o sesiune nouă: e sesiunea care a implementat sub-ciclul 3.1 și a scris toate auditurile anterioare, inclusiv constatările pe care 3.5 le repară. Codul 3.2 – 3.5 l-a scris `Claude Opus 5.6`, din același laborator. Verdictul de mai sus **nu** ține loc de auditul cross-model.
 
-Atenuare parțială: doi agenți cu context curat (același model), fără `docs/` — unul a atacat citirea textului, unul a citit integral cele 45 de fișiere de cod și teste ale ciclului. Ce am preluat de la ei am reprodus cu scripturi proprii. Defectul `P1` l-a găsit al doilea.
+Atenuare parțială: doi agenți cu context curat (același model), fără `docs/` — unul a atacat citirea textului, unul a citit fișierele de cod și teste ale ciclului. Ce am preluat de la ei am reprodus cu scripturi proprii. **`QA-3.62` (`P1`), `3.63` și `3.64` existau și la auditurile mele anterioare, care le-au scăpat**: probam detectorii cu rânduri scrise de mână, nu și cum ajung rândurile în bază.
 
 ---
 
-## 1. Criteriile Sub-ciclului 3.4 (`AC-3.4.1` – `AC-3.4.5`)
-
-Toate cinci trec. Verdictul `FAIL` vine din criteriul de ciclu `AC-3.4` (§2), nu din fix-urile 3.4.
+## 1. Criteriile Sub-ciclului 3.5 (`AC-3.5.1` – `AC-3.5.4`)
 
 | Criteriu | Verdict | Dovada verificării |
 |---|---|---|
-| **`AC-3.4.1`** (cereri simultane) | `PASS` | 14 combinații (teză, regulă adăugată / ștearsă, notă adăugată / ștearsă, ștergere teză) × 25, apoi × 20 cu fereastra lărgită la 50 ms: 0 eșecuri; aceeași probă pică 10 din 14 pe `e681c03`. Formular refuzat: `400`, nimic scris, lock liber imediat. A doua ștergere a aceleiași note: `404`. Cu lock-ul de scriere ținut de altă conexiune, toate `GET`-urile probate răspund imediat. |
-| **`AC-3.4.2`** (praguri și perioade) | `PASS` (limite: `QA-3.48`, `3.49`, `3.51`) | Blocul din auditul 3.3 dă exact valorile cerute. Pe copia bazei migrată: codul nou dă 3 alerte `sec_filing`, apoi 0; codul vechi dă și alerta falsă `SMCI`. Toate cele 67 de praguri salvate: 4 diferențe față de `e681c03`, toate corecte. |
-| **`AC-3.4.3`** (SPY, jurnal orfan) | `PASS` (vezi `QA-3.50`) | SPY vechi de 0 / 1 / 5 zile: folosit; 6 / 30: `None`, la salvare și la afișare; preț fără dată: fără SPY; preț vechi de 10 zile: primește SPY din ziua lui. Simbolul cu note rămâne în `/watchlist` și are bara cu link pe `/analiza/{symbol}`, EN și RO; dispare odată cu ultima notă. |
-| **`AC-3.4.4`** (ziua tabelelor) | `PASS` | 0 / 13 / 14 zile: alertă; 15 / 21: nu. Tabele din 28.02 într-un snapshot din 03.03: cheia rămâne pe februarie. Fără `tables_at`: ziua snapshotului. |
-| **`AC-3.4.5`** (invarianți, Git) | `PASS` | `1401 passed`, 0 warnings, 0 încercări de rețea; maxim 399 de linii (`watch.py` 325, `watch_text.py` 169); SHA-256 pe `data/app.db*` identic; `HEAD` egal cu referința `origin`; `main` neschimbat. |
+| **`AC-3.5.1`** (emitentul din Form 4) | `PASS` | Blocul `QA-3.47` nu mai afișează nimic. Prin index și documente pe disc, cu client SEC fals: vânzare și 3 cumpărări de conducere ale altei companii → 0 rânduri, scor 50 (neutru), fără alerte; amestecate cu o vânzare proprie, rămâne doar ea. Același CIK cu alt simbol: păstrat; alt CIK cu același simbol: scos. `GOOGL`/`GOOG`, `BRK-B`/`BRK.B`/`BRK.A`: păstrate. CIK gol, `n/a`, `-7`, XML fără emitent: rândurile rămân, cu simbolul din formular. Document vechi: recitit o singură dată (și după repornire nu se mai cere); cu SEC indisponibil rămâne pe disc; document stricat: recitit. Calea analizei (`fetch_insider_transactions`): un singur rând, cel propriu, sumar corect. |
+| **`AC-3.5.2`** (praguri și perioade) | `PASS` (limite: `QA-3.58` – `3.61`) | Cele 5 cazuri `3.48` → `unknown`; din `3.49` rămân `met` doar `above $2,600 million` și `more than two downward revisions` (backlog), iar `below −5%` dă `not_met`; `3.51`: `not_met 18.0 FY28` de trei ori. 67 de praguri din 28 de analize: identice între `a917658` și `d1df97c`. |
+| **`AC-3.5.3`** (docstring, rute vechi) | `PASS` | Docstring-ul `thesis._benchmark` descrie codul. Server real, SQLite temporar, întârzieri după citiri: 7 scenarii × 50 de runde (simbol nou și existent, până la 5 cereri simultane): 0 răspunsuri `500`, 0 scrieri pierdute, două apăsări pe stea ajung de unde au plecat; aceeași probă pe `8ff13e7` dă `500` în 74 de cereri. Eroare în interiorul lock-ului: următoarea scriere trece în sub 0,3 s (lock eliberat); formular refuzat: nimic scris. Cu lock-ul ținut de altă conexiune, `GET`-urile răspund în sub 0,3 s, fără `BEGIN IMMEDIATE`. 16 pași pe formularele vechi: status, răspuns și bază identice cu `8ff13e7`. |
+| **`AC-3.5.4`** (invarianți, Git) | `PASS` | `1690 passed`, 0 warnings, 0 încercări de rețea; niciun `.py` din `app/` cu 400 de linii (maxim 399); SHA-256 pe `data/app.db*` identic; `data/cache` identic (106 fișiere); `HEAD` egal cu referința `origin`; `main` neschimbat (`8ff13e7`). |
 
-**Stare defecte din auditul 3.3:** închise `QA-3.30` – `QA-3.36`, `QA-3.38`, `QA-3.39`. Amânate conform planului: `QA-3.37`, `QA-3.40` – `QA-3.46`.
+**Stare defecte din auditul 3.4:** închise `QA-3.47`, `QA-3.48`, `QA-3.51` și cazul cu `500` de pe rutele vechi; `QA-3.49` închis parțial (rest în backlog); `QA-3.50` acceptat de Arhitect (toleranța de 5 zile); `QA-3.52` – `QA-3.57` în backlog (`QA-3.55`: `docs/CERINTE.md:199` spune încă „1401+”, sunt 1690).
 
 ---
 
@@ -42,12 +39,12 @@ Toate cinci trec. Verdictul `FAIL` vine din criteriul de ciclu `AC-3.4` (§2), n
 
 | Criteriu | Verdict | Dovada |
 |---|---|---|
-| **`AC-3.1`** (ponderi) | `PASS` | Bază goală: 0,30 / 0,25 / 0,20 / 0,25. Profil v1 (4 chei): revizii, calitate și insideri 0; `/settings` arată zerourile și le păstrează la salvarea formularului; reset: toate 7 salvate; salvare completă respectată. |
-| **`AC-3.2`** (schema `0014`) | `PASS` | `0006` → `0014` din CLI, cu un backup în `BACKUP_DIR` temporar; a doua rulare nu schimbă nimic; downgrade la `0013` scoate doar cele 3 tabele, rândurile rămân; din nou `head`; `init_db()` dă aceeași schemă; 0 încălcări FK, `integrity_check` ok. Copia bazei reale: `0013` → `0014`. |
-| **`AC-3.3`** (teze, reguli, jurnal) | `PASS`, cu `P2`: `QA-3.50` | 31 de formulare greșite (NaN, inf, „1,5”, negative, peste 20.000 de caractere, metrică sau tip necunoscut): `400`, nimic scris. Calcul manual: −25% / SPY +10% / exces −35%, identic. Preț tastat: fără exces. |
-| **`AC-3.4`** (motorul de alerte) | **`FAIL`**: `QA-3.47`; `P2`: `QA-3.48`, `QA-3.49` | Alertele de insideri pot număra vânzări ale **altei companii**. Restul probelor trec: limitele detectorilor, la prag și imediat sub / peste, 0 nepotriviri; copia bazei reale: 3 alerte, apoi 0 noi la o oră, la o zi, după ascunderea tuturor și la 35 de zile, chei unice; `S0` – `S5` dau `[]` (`S2`, `S4` cu scripturi proprii); blocul `3.15` – `3.18` ca înainte; pe cele mai noi rapoarte salvate niciun prag nu e `met` (27 de itemi). |
-| **`AC-3.5`** (UI, i18n) | `PASS` | 14 rute `GET`, EN și RO: `200`, 0 scrieri, maxim 297 ms; textele ostile apar escapate, linkurile `javascript:` și `http:` nu sunt legate. 14 cereri pe `POST /watchlist` și `/toggle`: răspuns și bază identice cu `8ff13e7`. Cererile HTMX și cele fără JavaScript, cu clientul de test. Browser, pe copie: `G L`, perioada dezactivată pe preț, XSS inert, consolă curată, 375 px fără depășire în afară de `/analiza/NVDA` (310 px, cunoscut). |
-| **`AC-3.6`** (invarianți, securitate) | `PASS` | Niciun import din `app/web` în afara stratului web și a `app/main.py`; niciun apel AI în motorul de alerte; 28 din 28 de analize salvate se încarcă; 0 secrete în diff; 10 `POST` cu `Origin` străin: `403`; ID uriaș / inexistent: `422` / `404`; nota altui simbol: `404`. |
+| **`AC-3.1`** (ponderi) | `PASS` | Bază goală: 0,30 / 0,25 / 0,20 / 0,25. Profil v1 (4 chei în `settings_kv`): revizii, calitate și insideri 0, suma 1; reset: toate 7 salvate; salvare completă respectată; NaN, inf și negativ refuzate, fără schimbări. |
+| **`AC-3.2`** (schema `0014`) | `PASS` | `0006` → `0014` din CLI, cu un backup în folder temporar; downgrade la `0013` scoate doar cele 3 tabele, rândurile rămân; din nou `head`; `init_db()` dă aceleași coloane; 0 încălcări FK, `integrity_check` ok. Copia bazei reale: `0013` → `0014`. |
+| **`AC-3.3`** (teze, reguli, jurnal) | `PASS` | 73 de formulare greșite (NaN, inf, „1,5”, negative, peste 20.000 de caractere, metrică, operator sau tip necunoscut): `400`, nimic scris; trei trec voit (status gol ia valoarea implicită; eticheta lungă a unei reguli e trunchiată). Maxim 30 de reguli. Calcul manual: −25% / SPY +10% / exces −35%, identic; preț tastat: fără exces. |
+| **`AC-3.4`** (motorul de alerte) | **`PARȚIAL`** (`QA-3.62`; limite `3.58`, `3.59`, `3.63`, `3.64`) | Fiecare detector exact la limită și imediat sub / peste (depuneri, raportări, ținte, revizii, hype, praguri, insideri): 0 nepotriviri. `S0` – `S5`: fără alerte. Prima rulare creează, a doua și a doua zi 0, la fel după ascunderea tuturor; în altă lună se repetă doar regula și ținta, cât rămân adevărate; preț vechi: nimic. Copia bazei reale, `now=2026-12-28 12:00 UTC`: 4 `sec_filing`, apoi 0. **Dar familia „raportări” alertează și pe o dată pe care Yahoo a înlocuit-o.** |
+| **`AC-3.5`** (UI, i18n) | `PASS` | 19 rute `GET` (inclusiv `/api/status/summary`), EN și RO: `200`, 0 scrieri, 0 rețea, maxim 159 ms; 378 de texte `_()` și 24 de texte de alertă au traducere. Browser, pe copie: `G L`, „Mark as read” și „Dismiss” prin HTMX actualizează rândul, sumarul și insigna; perioada e dezactivată la preț; 375 px fără scroll orizontal pe `/watchlist`, `/watchlist/MU`, `/alerts`; consolă curată. Fără JavaScript: formularele sunt `POST` obișnuite (probate cu clientul de test). |
+| **`AC-3.6`** (straturi, securitate) | `PASS` | Domeniul nu importă din `app/web`; niciun import de client AI în motorul de alerte; 28 din 28 de analize se încarcă; texte ostile escapate; dintre linkurile de alertă doar `https:` e legat; toate cele 9 rute `POST` ale paginilor, cu `Origin` străin: `403`, nimic schimbat; ID uriaș / inexistent: `422` / `404`; nota altui simbol: `404`; 0 secrete în diff. |
 
 ---
 
@@ -55,21 +52,22 @@ Toate cinci trec. Verdictul `FAIL` vine din criteriul de ciclu `AC-3.4` (§2), n
 
 ```text
 git status -sb                      cycle-3-thesis-alerts...origin/cycle-3-thesis-alerts (+ docs/OPUS_5_5_IMPLEMENTATION_PLAN.md, neurmărit)
-git diff --stat 8ff13e7..HEAD       52 fișiere, +5157 / -274
-git diff --stat e681c03..HEAD       14 fișiere, +761 / -149
-python -m pytest -q                 1401 passed, 0 warnings (un proces, cu rețeaua blocată: 0 încercări)
+git diff --shortstat 8ff13e7..HEAD  57 fișiere, +5546 / -292
+git diff --shortstat b057aaf..HEAD  14 fișiere, +573 / -64
+python -m pytest -q                 1690 passed, 0 warnings (un proces, cu rețeaua blocată: 0 încercări)
 python -m app.cli ticker-precision  94,6% pe etichete, 99,9% cu regulile curente
 python -m app.cli quality (copie)   6 din 10 măsurate, 5 trec, AVGO pică (17% roșu, ca înainte)
 module app/*.py >= 400 linii        niciunul (maxim 399, web_research.py)
 sha256 data/app.db*                 FCB34D43… / 3417CA4B… / 36C14DFC…, identic înainte și după
-blocurile din auditul 3.3 (§4)      3.31: pending + 3 × unknown; 3.32, 3.33a unknown; 3.33b not_met -0.1; 3.36 []; 3.30 kept 2 și [303, 303];
-                                    3.34 TypeError la formatare (excess_pct e None, cum se cere)
-run_alerts(cached_only) × 2 (copie) 3 create, apoi 0; fără SMCI (codul e681c03: 4, cu watch_rule SMCI)
+blocurile din auditul 3.4           3.47: nimic; 3.48: 5 × unknown; 3.49: 2 × met (backlog), below −5% not_met, rest unknown;
+                                    3.51: 3 × not_met 18.0 FY28
+praguri salvate a917658 / d1df97c   67 / 67, identice (6 met, 16 not_met, 40 unknown, 5 pending)
+run_alerts(cached_only), copie      2026-12-28: 4 create, apoi 0; 2026-12-29: 0; azi: 0 evenimente
 ```
 
-**Citirea textului:** 122 de praguri EN / RO și 79 de perioade, scrise de mine. După judecata mea, 48 de răspunsuri `met` / `not_met` greșite față de 59 la `e681c03`, și un singur răspuns corect pierdut (`up to 15% down`). Perioadele ies corect, în afară de `QA-3.51`. Pe texte de 2.000 de caractere, maxim 28 ms: nicio explozie de regex.
+**Citirea textului:** 222 de praguri EN / RO scrise de mine, cu răspunsul corect fixat dinainte: niciun răspuns fals nou și niciun nivel pierdut în corpusul meu; 70 de răspunsuri greșite la `a917658`, 28 acum (toate existau). Cele 72 de forme de perioadă × 3 metrici: forme cu anul numit citesc acum anul corect. Atacatorul cu context curat (535 de intrări) a găsit ce mie mi-a scăpat: `QA-3.58` – `3.61`. Pe texte ostile de 2.000 de caractere: maxim 13 ms la mine, 112 ms la el (115 ms pe codul vechi).
 
-**Mutanți proprii** pe codul din 3.4 (copie din `git archive`, fără `.env` și `data/`): 34, din care 31 opriți; 3 trec de toate cele 1401 teste (`QA-3.53`).
+**Mutanți proprii** pe codul din 3.5 (copie din `git archive`, fără `.env` și `data/`): 34, din care 33 opriți; cel rămas e echivalent (`cik_verified` ignorat: rândurile verificate nu au simbol). Un al 35-lea, care păstrează `commit` dar scoate `BEGIN IMMEDIATE`, e prins de testele de concurență în 3 rulări din 3.
 
 Toate probele au folosit copii temporare (șterse), iar serverul a rulat cu `SCHEDULER_ENABLED=0` pe alt port; „Check now” nu a fost apăsat.
 
@@ -81,129 +79,155 @@ Toate probele au folosit copii temporare (șterse), iar serverul a rulat cu `SCH
 
 ### `P1`
 
-**`QA-3.47` — Tranzacții în acțiunile altei companii sunt numărate ca tranzacții ale insiderilor.** `app/services/analysis/form4.py:94` (emitentul nu e citit), `app/services/insider_scoring.py:73-76` (alerte și clasament), `app/services/analysis/insiders.py:93, 129` (analiza).
+**`QA-3.62` — O dată de raportare pe care Yahoo a mutat-o rămâne și dă alertă.** `app/services/finance_provider.py:342-366` (`refresh_earnings` face upsert pe `(simbol, dată)` și nu scoate niciodată o dată neraportată care a dispărut din răspuns); o citesc `app/services/alert_detectors.py:219-234` și `app/services/latest_data.py:78-83`.
 
-Indexul SEC al unei companii conține și formularele pe care ea le depune ca **raportor** (deținător în altă companie). Toate sunt numărate drept insideri ai ei.
+- Yahoo spune întâi 12.01, apoi 26.01: șase zile mai târziu apare alerta „Earnings expected on 2027-01-12”, iar biroul de teze arată 12.01 drept următoarea raportare.
+- Compania raportează cu două zile înaintea estimării: apar deodată „Earnings reported on 2027-01-02” și „Earnings expected on 2027-01-04”, iar „următoarea raportare” e 04.01.
 
-- **Pe cache-ul real:** în indexul `Alphabet` sunt 5 formulare (din 80 de documente în cache) depuse de fondurile `GV`, cu vânzări la 18,68 – 19,66 $ pe acțiune — nu sunt acțiuni `GOOGL`. Cu formularele depuse până la 30.07.2026, detectorul dă `Insider sales without a 10b5-1 plan: $12 M in 90 days, no purchases`; cei 11,7 mil. $ sunt **în întregime** din aceste formulare. `GOOGL` nu e azi urmărit în baza reală, iar vânzările au ieșit din fereastră, deci nu există acum o alertă falsă.
-- **Efecte din cod, nereproduse separat:** o cumpărare a companiei în altă firmă pune `recent.buys > 0` și ascunde vânzările reale ale insiderilor ei (`alert_detectors.py:128`); formularele străine ocupă din limita de 80 (`QA-3.27`).
-- Cititorul e din Ciclul 2 (pe `main` distorsionează deja scorul de insideri); Ciclul 3 îl transformă în alertă care afirmă ceva fals. De aceea `P1`: `AC-3.4` cere alerte generate corect. Arhitectul poate decide că e defect de Ciclu 2, tratat separat; atunci verdictul devine `PASS_WITH_MINOR_NOTES`.
-
-*Remediere:* `parse_form4` citește `issuer/issuerCik`, iar rândurile al căror emitent nu e compania se ignoră. Documentele parsate din cache nu au câmpul, deci trebuie marcate cu versiune și recitite. Test: blocul de mai jos, plus o cumpărare străină care nu ascunde vânzările proprii.
-
-```python
-from datetime import date, datetime, timezone
-
-from app.services import alert_detectors as det, insider_scoring as ins
-from app.services.analysis import form4
-
-# the followed company (MU) is the reporting owner; the shares sold are OTHER's
-XML = """<ownershipDocument>
-<issuer><issuerCik>0000000999</issuerCik><issuerTradingSymbol>OTHER</issuerTradingSymbol></issuer>
-<reportingOwner><reportingOwnerId><rptOwnerName>MICRON TECHNOLOGY INC</rptOwnerName></reportingOwnerId>
-<reportingOwnerRelationship><isTenPercentOwner>1</isTenPercentOwner></reportingOwnerRelationship></reportingOwner>
-<nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2027-01-11</value></transactionDate>
-<transactionCoding><transactionCode>S</transactionCode></transactionCoding><transactionAmounts>
-<transactionShares><value>1000000</value></transactionShares>
-<transactionPricePerShare><value>90</value></transactionPricePerShare>
-<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode></transactionAmounts>
-<postTransactionAmounts><sharesOwnedFollowingTransaction><value>9000000</value></sharesOwnedFollowingTransaction>
-</postTransactionAmounts></nonDerivativeTransaction></nonDerivativeTable><aff10b5One>0</aff10b5One></ownershipDocument>"""
-
-rows = ins.filing_rows(form4.parse_form4(XML), {"accession": "a", "filed": "2027-01-12", "url": "https://x"})
-view = ins.build_insider_view({"transactions": rows, "filings": 1}, [], datetime(2027, 1, 13, tzinfo=timezone.utc))
-for draft in det.insider_events("MU", {**view, "transactions": rows}, date(2027, 1, 13)):
-    print(draft.event_key, draft.params["value"])
-```
-
-Rezultat pe `a917658`: `insider:sales:MU:2027-01-12 $90 M` (corect: nimic).
+*De ce `P1`:* `AC-3.4` cere ca cele 6 familii să fie generate corect, o dată mutată e un lucru obișnuit, iar precedentul `QA-3.1` (alertă din cifre depășite) a fost `P1`. *Pentru arbitraj:* upsert-ul e din v3 (`/calendar` de pe `main` arată și el ambele date), alerta e `info`, iar copia bazei reale (100 de rânduri, 4 simboluri) nu are azi niciun caz. Alertele și „următoarea raportare” sunt însă noi în acest ciclu. Coborât la `P2`, verdictul ar fi `PASS_WITH_MINOR_NOTES`.
+*Remediere:* după o descărcare reușită și nevidă, scoase (sau marcate înlocuite) rândurile neraportate ale simbolului, datate de la `azi − 45` de zile încolo, pe care răspunsul nu le mai conține; test cu dată mutată și cu raportare devreme.
 
 ### `P2`
 
-**`QA-3.48` — 3.4 aduce citiri `met` false pe care `e681c03` nu le avea.** `app/services/analysis/watch_text.py:30-31, 94-107`. Nu apar în cele 67 de praguri reale.
+**`QA-3.58` — Răspunsuri `met` / `not_met` false noi: „punct de plecare, o schimbare de `>X`”.** `app/services/analysis/watch_text.py:42, 58-61, 141-142`. Nu apar în pragurile salvate.
 
-| Formă | Exemple (toate `met`, fals) | La `e681c03` |
+| Prag (marja 72%, datorie netă / EBITDA 2,5) | `a917658` | Acum |
 |---|---|---|
-| Mărimea unei schimbări, după un punct de plecare, citită ca nivel | `from 72%, expands more than 3%` (marja 60); `de la 72%, urcă peste 3%`; `from $1.50, up more than $0.10`; revizii: `from $15, up more than $1` | `not_met` |
-| `at least` / `at most`, nou recunoscute, pe o mărime | `improves by at least 2 points`; `drops by at most 70 bps`; `rises by at least $0.05`; `expands by at least 50 bps` | `unknown` |
-| Negații românești citite pe dos | `nu mai mult de 3x`, `nu mai mare de 3x` (raportul 4); `nu mai puțin de 70%`, `nu mai mic de 70%` (marja 60) | `unknown` |
+| `from 72%, a change of >2%` | `unknown` | `met` |
+| `vs. 71%, a gap of below 2%` | `unknown` | `not_met` |
+| `from 72%, a swing of >2%` | `unknown` | `met` |
+| `from 2x, a change of >0.5x` | `unknown` | `met` |
 
-*Remediere:* un număr precedat de `by` / `cu` / `of` sau de un verb de schimbare, ori urmat de `points` / `pp` / `bps`, → `unknown` pe **toate** ramurile, nu doar după un punct de plecare; `nu` / `not` / `no` în fața comparatorului → `unknown`.
+Cauza: vechiul `_SIDE_BEFORE_RE` trata `of` dinaintea operatorului ca mărime a schimbării; cel nou nu, iar `_SIZE_BEFORE_RE` acceptă `of` doar după verbele de schimbare. Cu `more than` în loc de `>` răspunsul e corect (`unknown`).
+*Remediere:* după un punct de plecare, `of` / `de` imediat înaintea operatorului → `unknown`, cu aceste exemple în teste.
 
-**`QA-3.49` — rămân familii de citiri `met` false, preexistente.** Același rezultat la `e681c03` și pe `main` (`8ff13e7`); alerta pe baza lor e nouă în Ciclul 3. Niciuna nu apare în cele 67 de praguri reale.
+**`QA-3.59` — „plus or minus 5%” devine pragul `−5%`.** `app/services/analysis/watch_text.py:75` (`_SIGN_RE` rescrie `minus 5` în `-5`).
+Pe revizii de −4,8%: `change of more than plus or minus 5%` → `met`; `less than plus or minus 5%` → `not_met`; la fel `plus/minus` și `plus-minus`. La `a917658` toate erau `unknown`. (`+/-5%` dă `met` pe ambele versiuni.)
+*Remediere:* `plus … minus`, `+/-` și `±` → `unknown`.
 
-| Familie | Exemplu `met`, fals | Fișier:linie |
-|---|---|---|
-| Negații | `not below 70%`, `nu sub 70%`, `no more than 3x`, `no downward revisions`, `fără revizii negative` | `watch_text.py:119-121, 156-169` |
-| Mărime fără punct de plecare | `scade cu peste 2 puncte`, `increase of 2 points`, `reduced by more than $500 million` | `watch_text.py:94-103` |
-| Separator de mii | `above $2,600 million` citit 2,6 milioane | `watch_text.py:71` |
-| Alt număr luat drept prag | `CY27 above 65%`, `trimestrul 3 peste 65%`, `by 31 March above 65%` | `watch_text.py:64-69` |
-| Semn minus pierdut | `below −5%` (minus Unicode) cu marja −2; `below -$4 billion` | `watch_text.py:21` |
-| Trimestru din indicator răspuns cu TTM | `Operating margin Q1 FY28` (neraportat) `below 25%` | `watch.py:53-62` |
-| Număr scris în cuvinte | `more than two downward revisions` | `watch_text.py:156-169` |
+**`QA-3.63` — „no purchases” cu o depunere listată și necitită.** `app/services/insider_scoring.py:62-79`; `app/services/alert_detectors.py:120-135`. Rularea de alerte reîmprospătează indexul de depuneri (copie de cel mult o oră), dar documentele le descarcă doar jobul zilnic de fundamentale. Index cu o vânzare de 9 mil. $ citită și o cumpărare de 2 mil. $ listată, dar nedescărcată (`filings 2`, `filings_read 1`) → „Insider sales without a 10b5-1 plan: $9 M in 90 days, no purchases”. `filings_read < filings` e ignorat de detector.
+*Remediere:* fără alerta pe total cât timp există depuneri necitite mai noi decât cele numărate (sau descărcarea lor în rulare).
 
-*Remediere:* aceeași regulă de prudență (`unknown` la negație, la un număr care nu e nivelul sau la o formă neînțeleasă). Poate intra în backlog după `QA-3.48`.
-
-**`QA-3.50` — Excesul față de SPY poate compara zile diferite.** `app/services/thesis.py:129-137`; `app/services/momentum.py:45-57`. Jobul de prețuri sare peste simbolurile care au închiderea de ieri, deci descarcă o zi da, una nu: rulat marți și miercuri cu un `download` fals, miercuri a descărcat 0, iar un preț al acțiunii de miercuri e împerecheat cu `SPY` de marți. Perechea se salvează în jurnal (`spy_price_at_entry`). Toleranța de 5 zile e cerută de plan (`Task 3.4.3`), dar docstring-ul spune că ambele randamente acoperă aceleași zile; eroarea este mișcarea `SPY` în zilele de decalaj. *Remediere:* jobul să aducă `SPY` până azi, sau exces doar când datele coincid (cu excepția weekendului).
+**`QA-3.64` — O vânzare depusă în aceeași zi, după alertă, nu se mai anunță.** `app/services/alert_detectors.py:113-117` (`_sold_since` cere `filed > covered`, la nivel de zi). După alerta pe 6 mil. $, încă 30 mil. $ depuse în aceeași zi → nicio alertă; depuse a doua zi → „$36 M”. Cere ca jobul zilnic să citească documentele între cele două depuneri.
+*Remediere:* reținute în alertă numerele de acces (sau suma) deja numărate, nu doar ziua.
 
 ### `P3`
 
 | ID | Fișier:linie | Constatare |
 |---|---|---|
-| `QA-3.51` | `watch.py:28, 176-179` | Perioada de predicat `anul 2028`, `in FY28` sau `FY28 consensus` primește cifra `FY27`. `anul 20xx` e intenția expresiei, dar nu se potrivește niciodată (ancora `^20` din interior). Preexistent. |
-| `QA-3.52` | `watch.py:193-198`; `watch_text.py:142-153` | Pierderi spre `unknown`, noi: perioada `Latest` / `latest quarter` / `Q4-FY26`; `for at least two quarters` scris în cuvinte; `negative revisions (consensus now $14.20)`. Direcția e cea sigură. |
-| `QA-3.53` | `tests/test_watch.py` | 3 mutanți supraviețuiesc: `watch_text.py:100` (`from 70% then 60% below 65%`), `:137` (`above $2 billion` pe o marjă) și `:122` (`below 60% or above 70%`). Codul e corect pe toate trei. |
-| `QA-3.54` | `watch_text.py:139` | Exact pe prag, `≥ 68%`, `at least 68%`, `cel puțin 68%` dau `not_met` (comparație strictă). |
-| `QA-3.55` | `templates/watchlist.html:8`; `docs/CERINTE.md:199` | Subtitlul paginii nu pomenește companiile care au doar note; documentul spune „1068+” teste (sunt 1401). |
-| `QA-3.56` | `templates/thesis.html:147`; `web/routes/watchlist.py:50-51` | Nota de watchlist din pagina tezei vine precompletată, dar trimisă goală răspunde `303` și păstrează textul vechi: nu poate fi ștearsă. |
-| `QA-3.57` | `watch.py:324` | Sume sub 500.000 $ apar „$0 M” în textul regulii și în titlul alertei. Formatorul e de pe `main`; alerta e nouă. |
+| `QA-3.60` | `watch_text.py:58-65, 69-74, 141-142`; `watch.py:72` | **Niveluri legitime pierdute (regresie spre `unknown`, direcția sigură), noi:** `up from 68%, at least 70%`; `vs. $35 billion a year ago, at least $45 billion`; `at least $40 billion up sequentially`; `holds up at least 70%`; `stays up at least 70%`; `despite price cuts at least 70%`; `No deterioration: stays above 70%`; `Operating margin (trailing 4Q)` sau `(4Q average)` drept indicator. Niciunul dintre cele 67 de praguri salvate nu e atins. |
+| `QA-3.61` | `watch.py:29-38, 182-188` | Perioade de predicat în afara formatului cerut modelului: `beyond FY27` și `post-FY27` citesc acum chiar `FY27` la `eps_consensus_1y` (înainte `FY28`), la fel `by end of 2027` / `early 2027`; `1H FY28` / `2H FY28` citesc tot anul `FY28` (la `eps_consensus_0y` și revizii înainte `FY27`, tot greșit), deși `H1 FY28` e `unknown`; `Jan 2027` sau `FY27 (Jan 2027)` dau `unknown`. |
+| `QA-3.65` | `app/web/routes/watchlist.py:57`; `app/web/templates/thesis.html:144-149` | Caseta nouă „Watchlist note” nu poate fi golită: trimisă goală păstrează nota veche (`if notes:`) și duce la `/watchlist`. Păstrarea e comportamentul vechi al rutei, cu test. |
 
 ### Observații (nenumărate în verdict)
 
-- **`QA-3.25` (limită acceptată):** cititorul cu context curat o consideră gravă și de reparat înainte de merge — o vânzare de 50 mil. $ depusă în aceeași zi cu una deja anunțată, fără alte depuneri, nu e anunțată niciodată dacă nu trece de 20% din deținere. Efectul este cel deja documentat; nu am găsit unul mai grav.
-- `POST /watchlist` sau `/toggle` trimis odată cu un `POST` pe același simbol nou: ruta veche dă `500` (20 din 20 cu fereastra lărgită), datele rămân coerente. Două adăugări vechi simultane dau `500` și pe `main` (25 din 25). Protocolul pune o cursă reală la `P1`; o las aici fiindcă e a rutei vechi, preexistentă, în afara `Task 3.4.1`, și cere două formulare trimise în aceeași clipă. Arhitectul o poate reclasifica.
-- `below 70% for 2 consecutive quarters` se evaluează dintr-o singură cifră (preexistent).
-- „Numărul de revizii în jos” (raport `NVDA` mai vechi) e citit ca „există revizii în jos” → `met` (preexistent).
-- Rămân cele acceptate sau amânate: `QA-3.37`, `QA-3.40` – `QA-3.46`, antetul `Host` pe `GET` (`WP-14`), splitul de acțiuni la ținte.
+- **`QA-3.49`, restul familiei, identic la `a917658`** (pentru backlog-ul `WP-14`): negații cu mai mult de patru cuvinte între `not` și verb sau cu alți negatori (`nothing below 70%`, `not expected by the management team to fall below 65%`, `nu, sub nicio formă, sub 70%`, `stops falling below 65%`, `evită scăderea sub 65%`); mărimi de schimbare numite prin substantiv (`improvement above 2%`, `change of more than 2%`, `paydown of more than $500 million`, `adds more than $100 million`, `surprise above $0.05`, `negative revisions end`).
+- Formularele vechi `POST /watchlist` și `/toggle` acceptă orice text drept simbol (gol, `123`, `<B>`), ca pe `main`; paginile noi îl arată escapat și nimic nu cade.
+- O notă de jurnal pentru o companie cu preț vechi îl preia fără avertisment (probat: 120 de zile), deși pagina spune că păstrează prețul zilei: e `QA-3.7b`, acceptat; efectul nu e mai grav, iar jobul de prețuri acoperă acum și simbolurile din jurnal.
+- Rămân cele acceptate sau amânate: `QA-3.7b/c`, `3.10`, `3.13`, `3.19` – `3.22`, `3.24`, `3.25`, `3.27`, `3.28`, `3.37`, `3.40` – `3.46`, `3.50`, `3.52` – `3.57`, antetul `Host` pe `GET`, scrollul din `/analiza` la 375 px.
 
-### Reproducere (`QA-3.48`, `3.49`, `3.51`)
+### Reproducere
 
-Din rădăcina proiectului, cu `PYTHONPATH=.`; funcții pure, fără bază și fără rețea.
+Din rădăcina proiectului, cu `PYTHONPATH=.` și `DATABASE_URL` spre un fișier temporar; fără rețea.
+
+Citirea textului (`QA-3.58` – `3.61`):
 
 ```python
 from app.services.analysis import watch
 
 VERIFIED = {
-    "profitability_and_health": {"gross_margin_ttm_pct": 60.0, "operating_margin_ttm_pct": -2.0,
-                                 "net_debt_to_ebitda": 4.0},
-    "quarterly_history": [{"quarter": "Q4 FY26", "eps_actual_usd": 1.2, "revenue_usd": 2.5e9}],
-    "eps_estimate_revisions": {"FY27": {"current": 14.2, "days_ago_30": 15.0}},  # -5.3%
-    "consensus_estimates": {"eps_usd": {"FY27": {"mean": 14.2}, "FY28": {"mean": 18.0}}}}
+    "profitability_and_health": {"gross_margin_ttm_pct": 72.0, "operating_margin_ttm_pct": 60.0,
+                                 "net_debt_to_ebitda": 2.5},
+    "eps_estimate_revisions": {"FY27": {"current": 9.52, "days_ago_30": 10.0}},  # -4.8%
+    "consensus_estimates": {"eps_usd": {"FY27": {"mean": 10.0}, "FY28": {"mean": 14.0}}}}
 
 for qa, indicator, threshold in (
-        ("3.48", "Gross margin", "from 72%, expands more than 3%"),
-        ("3.48", "EPS Q4 FY26", "from $1.50, up more than $0.10"),
-        ("3.48", "Gross margin", "improves by at least 2 points"),
-        ("3.48", "Net debt to EBITDA", "nu mai mult de 3x"),
-        ("3.48", "Gross margin", "nu mai puțin de 70%"),
-        ("3.49", "Gross margin", "not below 70%"),
-        ("3.49", "EPS FY27 revisions", "no downward revisions"),
-        ("3.49", "Gross margin", "scade cu peste 2 puncte"),
-        ("3.49", "Revenue Q4 FY26", "above $2,600 million"),
-        ("3.49", "Gross margin", "CY27 above 65%"),
-        ("3.49", "Operating margin", "below −5%"),
-        ("3.49", "Operating margin Q1 FY28", "below 25%"),
-        ("3.49", "EPS FY27 revisions", "more than two downward revisions")):
+        ("3.58", "Gross margin", "from 72%, a change of >2%"),
+        ("3.58", "Gross margin", "vs. 71%, a gap of below 2%"),
+        ("3.58", "Net debt to EBITDA", "from 2x, a change of >0.5x"),
+        ("3.59", "EPS revision FY27", "change of more than plus or minus 5%"),
+        ("3.59", "EPS revision FY27", "less than plus or minus 5%"),
+        ("3.60", "Gross margin", "up from 68%, at least 70%"),
+        ("3.60", "Gross margin", "holds up at least 70%"),
+        ("3.60", "Operating margin (trailing 4Q)", "above 55%")):
     [r] = watch.check_watch([{"indicator": indicator, "threshold": threshold}], VERIFIED)
     print(qa, repr(threshold), r["status"])
 
-for period in ("anul 2028", "in FY28", "FY28 consensus"):
-    rule = {"metric_key": "eps_consensus_0y", "operator": "<", "value": 15, "period": period}
+for period in ("beyond FY27", "1H FY28"):
+    rule = {"metric_key": "eps_consensus_1y", "operator": ">", "value": 0, "period": period}
     [r] = watch.check_watch([{"indicator": "EPS", "threshold": "x", "predicate": rule}], VERIFIED)
-    print("3.51", repr(period), r["status"], r["value"], r["matched_period"])
+    print("3.61", repr(period), r["status"], r["matched_period"])
 ```
 
-Rezultat pe `a917658`: toate cele 13 rânduri `3.48` / `3.49` dau `met` (corect ar fi `not_met` sau `unknown`); cele 3 rânduri `3.51` dau `met 14.2 FY27`.
+Rezultat pe `d1df97c`: `3.58` → `met`, `not_met`, `met`; `3.59` → `met`, `not_met`; `3.60` → 3 × `unknown`; `3.61` → `met FY27`, `met FY28`.
+
+Dată de raportare mutată (`QA-3.62`; bază în memorie, Yahoo fals):
+
+```python
+from datetime import date, timedelta
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from app.db.models import Base, EarningsEvent, Ticker
+from app.services import alert_detectors as det, finance_provider as fp
+from app.services.alert_types import SymbolContext
+from app.services.latest_data import next_earnings
+
+engine = create_engine("sqlite://")
+Base.metadata.create_all(engine)
+today = date.today()
+
+
+def download(db, day, reported):
+    fp._fetch_earnings_events = lambda symbol: [{"earnings_date": day, "eps_estimate": 1.0, "eps_reported": reported,
+                                                 "revenue_estimate": None, "revenue_reported": None}]
+    fp.refresh_earnings(db, "MU")
+
+
+with Session(engine) as db:
+    db.add(Ticker(symbol="MU", is_valid=True))
+    db.flush()
+    download(db, today + timedelta(days=2), None)  # estimarea
+    download(db, today, 1.3)  # a raportat mai devreme; estimarea nu mai apare
+    events = tuple(db.execute(select(EarningsEvent)).scalars())
+    for draft in det.earnings_events(SymbolContext(symbol="MU", today=today, earnings=events)):
+        print(draft.text % draft.params)
+    print("next earnings:", next_earnings(db, ["MU"], today + timedelta(days=1)).get("MU"))
+```
+
+Rezultat: „expected on” azi + 2 zile, „reported on” azi, iar `next earnings` = azi + 2 zile.
+
+Insideri (`QA-3.63`, `3.64`; funcții pure):
+
+```python
+from datetime import date
+
+from app.services import alert_detectors as det
+
+today = date(2027, 1, 2)
+
+
+def sale(value, filed):
+    return {"kind": "sell", "planned": False, "date": "2026-12-28", "filed": filed, "value": value,
+            "insider": "A", "pct_of_holding": 1.0}
+
+
+def view(rows, listed):
+    return {"transactions": rows, "filings": listed, "filings_read": len(rows),
+            "summary": {"recent": {"buys": 0, "discretionary_sell_value": sum(r["value"] for r in rows)}}}
+
+
+first = [sale(6e6, "2026-12-30")]
+[draft] = det.insider_events("MU", view(first, 2), today)  # o depunere listată, necitită
+print("3.63", draft.params["value"], "no purchases")
+for filed in ("2026-12-30", "2026-12-31"):
+    got = det.insider_events("MU", view(first + [sale(30e6, filed)], 2), today,
+                             covered_sales_until=draft.params["latest_date"])
+    print("3.64 +$30M", filed, [g.params["value"] for g in got])
+```
+
+Rezultat: `3.63 $6 M no purchases`; `3.64` → `[]` pentru aceeași zi, `['$36 M']` pentru ziua următoare.
 
 ---
 
@@ -211,19 +235,18 @@ Rezultat pe `a917658`: toate cele 13 rânduri `3.48` / `3.49` dau `met` (corect 
 
 | Subiect | Judecată |
 |---|---|
-| Consecințele 1 – 4 (reguli cu semn, procent + dolari, preț fără dată, subtitlu) | Confirmate; subtitlul e `QA-3.55`. |
-| §6.1: alertele false găsite de revizorul DEV sunt reparate | Exemplele lui, da. Varianta finală are încă `QA-3.48`; „cu peste 2 puncte” e reparat doar după un punct de plecare. |
-| §6.3: marja cu trimestru în indicator citește TTM | Confirmat, preexistent (în `QA-3.49`). |
-| §6.4: „next report”, `CY2028` citesc anul metricii | Confirmat; la fel `anul 2028` (`QA-3.51`). |
+| **Documentele Form 4 din cache, fără emitent** (consecința 1) | **Nu cere o schimbare de cod înainte de merge; cere o instrucțiune de operare.** Până sunt recitite, motorul le numără ca înainte, deci `QA-3.47` rămâne posibil o singură dată, până la prima reîmprospătare. Pe datele de azi nu produce nimic: singurele 80 de documente din cache sunt din indexul `GOOGL` (urmărit fiindcă a fost analizat), iar motorul nu dă nicio alertă de insideri. **Atenție:** ordinea din scheduler **nu** garantează că jobul de fundamentale rulează înaintea alertelor: după o repornire, dacă el a rulat în ultimele 24 h, alertele rulează la 4 minute și jumătate, iar el abia la `last + 24 h`. Afirmația „în ordinea normală se întâmplă” e adevărată doar când fundamentalele sunt restante. Deci: după `db-upgrade`, cu aplicația oprită, `python -m app.cli fundamentals`, apoi pornirea. |
+| Consecințele 2 – 5 (`failed` în analiză; `rises > 3x` → `unknown`; `growth over FY27`; semnătura regulii cu minus Unicode) | Confirmate din cod și probe. |
+| §6: familiile `met` false rămase | Confirmate; lista completată în „Observații”. |
+| §6: `Gross margin FY27 Q1` citește TTM | Confirmat, preexistent. |
 
 ---
 
 ## 6. Ce nu am putut verifica
 
 - **Independența** (vezi avertismentul de la început).
-- **Emitentul celor 5 formulare `GV`** nu se poate citi din cache (nu e păstrat), iar în rețea nu am făcut cereri. Concluzia vine din raportori (fonduri `GV`, în indexul `Alphabet`) și din preț (~19 $ față de ~270 $).
-- Date SEC / Yahoo vii. Scheduler-ul nu a rulat viu.
-- Fișierele ciclului neschimbate după `bee7677` nu le-am recitit integral în această tură (le-a citit agentul cu context curat). CSS-ul și cataloagele RO nu le-am citit rând cu rând.
+- Date SEC / Yahoo vii, și recitirea reală a celor 80 de documente: nicio cerere în rețea. Scheduler-ul nu a rulat viu; ordinea de pornire am calculat-o cu `first_run_time`.
+- Butonul „Check now” (nu l-am apăsat).
 - Fără analiză statică: `ruff` nu e instalat.
 - Sincronizarea cu GitHub este cea din referința locală de urmărire.
 
@@ -231,7 +254,7 @@ Rezultat pe `a917658`: toate cele 13 rânduri `3.48` / `3.49` dau `met` (corect 
 
 ## 7. Concluzie pentru Arhitect
 
-Sub-ciclul 3.4 își îndeplinește criteriile: cursa de scriere, alerta falsă `SMCI`, SPY-ul vechi, jurnalul orfan și tabelele vechi sunt reparate. Ciclul nu trece din cauza `QA-3.47`, un defect mai vechi de citire pe care motorul de alerte îl face vizibil. Recomandare pentru Sub-ciclul 3.5, pe același branch: `QA-3.47` și `QA-3.48`; la `QA-3.50` decide Arhitectul; `QA-3.49` și `P3`-urile în backlog. **Merge-ul cere și auditul `Gemini 4 Neon` într-o sesiune nouă, sau renunțarea explicită a utilizatorului la el.**
+Sub-ciclul 3.5 repară ce avea de reparat și își îndeplinește cele 4 criterii. Ciclul nu trece din cauza `QA-3.62`, un defect pe care auditurile anterioare, inclusiv ale mele, l-au scăpat. Recomandare: un Sub-ciclu 3.6 mic pe același branch, în ordinea efectului: `QA-3.62` (obligatoriu, dacă rămâne `P1`), apoi la arbitraj `QA-3.63`, `QA-3.58`, `QA-3.59`, `QA-3.64`; `P3` în `WP-14`. **Merge-ul cere și după aceea auditul `Gemini 4 Neon` într-o sesiune nouă, sau renunțarea explicită a utilizatorului la el.**
 
 ---
 
@@ -246,3 +269,4 @@ Sub-ciclul 3.4 își îndeplinește criteriile: cursa de scriere, alerta falsă 
 - **Sub-ciclul 3.1 (`acb313a`, `Claude Sonnet 5.6`, neindependent):** `FAIL_NEEDS_FIX` — `QA-3.15` (P1), `QA-3.16`–`QA-3.18` și `QA-3.23` (P2), `QA-3.19`–`QA-3.22` și `QA-3.24` (P3). Raportul integral, cu blocul de reproducere `3.15`–`3.18`: `git show e221257:docs/workflow/QA_REPORT.md`.
 - **Sub-ciclul 3.2 (`fd1de4c`, `Claude Sonnet 5.6`, neindependent):** `PASS_WITH_MINOR_NOTES` — `QA-3.25`, `QA-3.26` (P2), `QA-3.27`–`QA-3.29` (P3). Raportul integral, cu blocul de reproducere `3.25`–`3.26`: `git show 527efff:docs/workflow/QA_REPORT.md`.
 - **Sub-ciclul 3.3 (`bee7677`, `Claude Sonnet 5.6`, neindependent):** `FAIL_NEEDS_FIX` — `QA-3.30` (P1), `QA-3.31`–`QA-3.37` (P2), `QA-3.38`–`QA-3.46` (P3). Raportul integral, cu blocurile de reproducere `3.30`–`3.37`: `git show e681c03:docs/workflow/QA_REPORT.md`.
+- **Sub-ciclul 3.4 (`08a15b1`, `Claude Sonnet 5.6`, neindependent):** `FAIL_NEEDS_FIX` — `QA-3.47` (P1), `QA-3.48`–`QA-3.50` (P2), `QA-3.51`–`QA-3.57` (P3). Raportul integral, cu blocurile de reproducere `3.47`–`3.51`: `git show b057aaf:docs/workflow/QA_REPORT.md`.

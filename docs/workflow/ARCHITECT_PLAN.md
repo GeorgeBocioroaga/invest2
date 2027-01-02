@@ -1,10 +1,10 @@
 # Evaluare Arhitecturală & Plan Master de Execuție (`Invest2`)
 
 > **Arhitect:** Gemini 4 Carbon (High)  
-> **Ultima actualizare:** 2026-12-30  
-> **Baseline Git SHA (`main`):** `8ff13e7` | **Branch Activ:** `cycle-3-thesis-alerts` (`HEAD` auditat în 3.4: `08a15b1`, cod `a917658`)  
-> **Ciclu Activ Curent:** **SUB-CICLUL 3.5 (`WP-09.5` — Filtrare Emitent `issuerCik` Form 4 `QA-3.47`, Negații & Variații `watch_text.py` `QA-3.48`, An Fiscal `QA-3.51` & Lock Rute Vechi Watchlist)**  
-> **Stare Ciclu Activ:** `READY_FOR_DEV` | **Gate QA 3.5 Obligatoriu înainte de Merge:** `Gemini 4 Neon (High)` *(sesiune nouă independentă; sau renunțarea explicită a utilizatorului)*
+> **Ultima actualizare:** 2027-01-02  
+> **Baseline Git SHA (`main`):** `8ff13e7` | **Branch Activ:** `cycle-3-thesis-alerts` (`HEAD` auditat în 3.5: `1603574`, cod `d1df97c`)  
+> **Ciclu Activ Curent:** **SUB-CICLUL 3.6 (`WP-09.6` — Curățare Date Earnings Mutate `QA-3.62`, Regresii `watch_text.py` `QA-3.58`/`3.59` & Guard Depuneri Form 4 Necitite `QA-3.63`)**  
+> **Stare Ciclu Activ:** `READY_FOR_DEV` | **Gate QA 3.6 Obligatoriu înainte de Merge:** `Gemini 4 Neon (High)` *(sesiune nouă independentă; sau renunțarea explicită a utilizatorului)*
 
 ---
 
@@ -29,7 +29,7 @@ Toate pachetele de mai jos sunt implementate și integrate pe `main` (și sincro
 |---|---|---|---|
 | **Ciclul 1** | **`WP-07B` (Hardening Post-v6)** | `.dockerignore` + `D5`, thread-safety `runs.py`, protocol tool-calls `web_research.py`, Windows-safe `SecDiskCache`, `GET /settings` read-only + `TRUSTED_PROXY_HOSTS`, fallback `trailingPegRatio`, 0 warnings, `cli db-upgrade`. | ✅ **ÎNCHIS (`0271942`)** |
 | **Ciclul 2** | **`WP-08` (Quant Engine v2)** | Split `runtime_settings.py`, `future_scoring` v2, `revision_scoring`, `quality_scoring`, `insider_scoring`, `mom_12_1_vol` + `sector_pct`, migrarea `0013`, UI & evaluare `/performance`. | ✅ **ÎNCHIS (`9957e3f`)** |
-| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟡 **SUB-CICLUL 3.5 ACTIV (`READY_FOR_DEV` pe `cycle-3-thesis-alerts`)** |
+| **Ciclul 3** | **`WP-09` (Thesis Desk, Decision Journal & Auto Alerts)** | Polish ponderi `settings_kv` & `.env.example`, migrarea `0014_thesis_and_alerts.py` (`investment_theses`, `thesis_journal_entries`, `market_alerts`), motorul determinist `alerts.py` (SEC 8-K/6-K/10-Q/10-K, Form 4, predicate `watch`, earnings, preț țintă, revizii, hype), pagina `/alerts` + badge în sidebar (`G L`) + `/watchlist` reproiectat ca Portfolio & Thesis Desk cu P&L și Excess vs SPY de la data notei. | 🟡 **SUB-CICLUL 3.6 ACTIV (`READY_FOR_DEV` pe `cycle-3-thesis-alerts`)** |
 | **Ciclul 4** | **`WP-10` + `WP-11` (Compare & Lab)** | Pagina `/compare` (matrice 2–6 simboluri pe 7 blocuri + preseturi AI Value-Chain + sinteză comparativă AI verificată) și `valuation_lab.js` (simulator interactiv client-side Reverse/Forward DCF & Burry Capex/SBC Stress-Test cu paritate matematică față de Python). | ⏳ `PLANNED` |
 | **Ciclul 5** | **`WP-12` + `WP-13` + `WP-14` (Search, Export & Ops)** | Migrarea `0015_fts5_search_index.py` + căutare globală `FTS5` sanitizată + Command Palette `Ctrl+K`, export dosar Markdown (`/analiza/{symbol}/export.md`) + selector versiuni istorice & diff arbitrar + `@media print`, comanda `python -m app.cli doctor` + `pyproject.toml` (`ruff`/`pytest`) + `scripts/verify.ps1` + notele `P3` (`Makefile`, `_binds`, `design-demos/`) + sincronizare finală documentație. | ⏳ `PLANNED` |
 
@@ -504,3 +504,60 @@ Sub-ciclul 3.4 (`a917658` / `08a15b1`, `1401 passed, 0 warnings`) a închis inte
 - **`AC-3.5.2` (`QA-3.48` + `QA-3.51` + negații/puncte/minus Unicode închise):** Toate cele 5 cazuri `3.48` din `QA_REPORT.md` §4 întorc `unknown` (niciun `met` fals); negațiile (`not below 70%`, `no downward revisions`), variațiile în puncte (`scade cu peste 2 puncte`), `Operating margin Q1 FY28` și `below −5%` nu mai dau `met` fals; iar în `3.51` toate cele 3 forme (`'anul 2028'`, `'in FY28'`, `'FY28 consensus'`) citesc `FY28` (`not_met 18.0 FY28`), nu `FY27`. Cele 67 de praguri reale din cele 28 de analize salvate rămân fără regresii.
 - **`AC-3.5.3` (`QA-3.50` docstring & lock pe rutele vechi `/watchlist`):** Docstring-ul `_benchmark` este aliniat, iar trimiterea simultană `POST /watchlist` + `POST /watchlist/NEW/thesis` (sau două `POST /watchlist` pe un simbol nou) nu produce niciun `500`, păstrând compatibilitatea 100% cu vechile `POST /watchlist` și `/watchlist/toggle`.
 - **`AC-3.5.4` (Invarianți Globali & Ștafetă către QA `Gemini 4 Neon`):** `python -m pytest -q` într-un singur proces trece 100% cu **`0` warnings** și **`0` rețea**; toate fișierele `.py` din `app/` au **`< 400` de linii**; `data/app.db*` are exact aceleași SHA-256 (`FCB34D43...`); commit curat & `git push origin cycle-3-thesis-alerts` (fără merge în `main`!), completarea `docs/workflow/DEV_REPORT.md` și **emiterea la final de către DEV a promptului gata de lipit pentru QA (`Gemini 4 Neon`, sesiune nouă)**.
+
+---
+
+## 3.14 Specificație Detaliată pentru SUB-CICLUL 3.6 (ACTIV) — `WP-09.6: Remediere QA-3.62, QA-3.58/3.59 & QA-3.63`
+
+### Context, Runbook Post-Merge & Decizii de Arbitraj Arhitect (după auditul Sub-ciclului 3.5 pe `b057aaf..1603574`, cod `d1df97c`)
+
+Sub-ciclul 3.5 (`d1df97c` / `1603574`, `1690 passed, 0 warnings`) a închis integral `AC-3.5.1`–`AC-3.5.4` (`QA-3.47`, `QA-3.48`, `QA-3.51` și lock-ul pe rutele vechi `/watchlist`). Auditul de pe `1603574` (rulat încă pe `Claude Sonnet 5.6`, deci **Gate-ul independent `Gemini 4 Neon` rămâne obligatoriu înainte de merge în `main`**) a semnalat `QA-3.62` (`P1`), 4 constatări `P2` (`QA-3.58`, `3.59`, `3.63`, `3.64`) și 3 note `P3` (`QA-3.60`, `3.61`, `3.65`), toate reproduse direct de Arhitect:
+
+1. **`QA-3.62` (`P1` — păstrat ca `P1`, intră în `Task 3.6.1`):** În `finance_provider.refresh_earnings`, un upsert pur pe `(symbol, earnings_date)` lăsa în `earnings_events` datele estimative neraportate (`eps_reported is None`) chiar după ce Yahoo muta raportarea sau după ce compania raporta mai devreme, producând alerte false `"Earnings expected on ..."` și o dată greșită la `"next earnings"` pe `/watchlist`. Reparația are ~6 linii și curăță estimările neraportate dispărute din răspunsul nevid al Yahoo (fără a șterge vreodată trimestre deja raportate `eps_reported is not None`). *(Atenție la `Q-10`: `app/services/finance_provider.py` are `375` de linii — păstrează-l strict `< 400` linii!)*
+2. **`QA-3.58` & `QA-3.59` (`P2` — regresii noi din `3.5` în `watch_text.py`, intră în `Task 3.6.2`):**
+   - `3.58`: după un punct de plecare (`from` / `vs.`), prepozițiile `of` / `de` înaintea comparatorului (`"from 72%, a change of >2%"`, `"vs. 71%, a gap of below 2%"`, `"from 2x, a change of >0.5x"`) descriu o variație, nu un nivel țintă → `"unknown"`;
+   - `3.59`: expresiile bilaterale de bandă (`"plus or minus 5%"`, `"plus/minus"`, `"plus-minus"`, `"+/-"`, `"±"`) erau transformate de `_SIGN_RE` în `"-5%"` → vor întoarce `"unknown"`.
+3. **`QA-3.63` (`P2` — `"no purchases"` cu depuneri Form 4 listate dar încă nedescărcate, intră în `Task 3.6.3`):** Jobul orar `alerts` reîmprospătează indexul SEC `submissions`, în timp ce documentele XML Form 4 se descarcă în jobul zilnic `fundamentals`. Dacă în fereastra recentă există depuneri Form 4 listate în index dar încă necitite de pe disc (`unread > 0`), `_sales` nu va afirma `"no purchases"` (suprimă emisia alertei de vânzări până la descărcarea formularelor lipsă, în timp ce alertele pozitive `_purchases` deja dovedite pe disc rămân active).
+4. **`QA-3.64` (`P2` — duplicat al lui `QA-3.25`, a doua vânzare depusă în aceeași zi după o alertă deja emisă):**
+   - **Decizie Arhitect: Menținem decizia din `§3.8` și `§3.12` — rămâne limită arhitecturală acceptată și documentată** în `docs/ARHITECTURA.md` §5 (cel mult o alertă agregată `insider:sales` pe simbol și zi de depunere `filed`; cu `QA-3.63` rezolvat, nici măcar un index parțial descărcat nu mai poate declanșa prematur alerta zilei, alertele individuale `> 20%` din deținere rămân active, iar suma intră în totalul următoarei zile de depunere).
+5. **`QA-3.60`, `QA-3.61`, `QA-3.65` (`P3`):** Trec în backlog-ul **Ciclului 5 (`WP-14 — Polish & Ops`)**, conform propunerii QA (`3.60` cade în direcția sigură `unknown` fără a atinge vreunul din cele 67 de praguri reale, `3.61` privește perioade în afara formatului cerut promptului, iar `3.65` ține de semantica veche a `POST /watchlist`).
+
+> **Condiție de Gate & Runbook Obligatoriu Post-Merge (`0013 → 0014` + Cache Form 4):**
+> 1. **Înainte de merge în `main` (`8ff13e7`):** este obligatoriu **auditul QA independent cu `Gemini 4 Neon (High)` într-o sesiune nouă** (sau **renunțarea explicită a utilizatorului** la această condiție). La momentul merge-ului în `main`, `docs/CERINTE.md:199` se aduce la numărul exact de teste din suită.
+> 2. **Imediat după merge în `main`, cu aplicația oprită**, utilizatorul rulează în această ordine:
+>    - `python -m app.cli db-upgrade` *(backup dedicat + migrare `0013 → 0014` pe `data/app.db`)*;
+>    - `python -m app.cli fundamentals` *(înainte de pornirea serverului și înainte de `alerts`, pentru ca cele 80 de documente Form 4 vechi din `data/cache/sec/form4` să fie recitite cu `issuer_cik`; după o repornire, dacă `fundamentals` a rulat în ultimele 24 h, scheduler-ul ar rula `alerts` la +4,5 min înaintea lui!)*.
+
+---
+
+### Sarcini Exacte de Remediere pentru DEV (pe branch-ul `cycle-3-thesis-alerts`)
+
+#### Task 3.6.1 — Curățarea Datelor Earnings Neraportate Mutate / Înlocuite (`QA-3.62`)
+- **Fișiere vizate:** `app/services/finance_provider.py` *(atenție: are `375` linii — păstrează-l strict `< 400`!)*, `tests/test_finance_and_settings.py`, `tests/test_alerts.py`.
+- **Design tehnic obligatoriu:**
+  1. În `finance_provider.refresh_earnings(db, symbol)`:
+     - dacă răspunsul `events` este vid (`if not events: return 0`), **nu șterge nimic** (o eroare/limitare temporară Yahoo nu trebuie să golească calendarul);
+     - după upsert-ul pe `events`, construiește `seen = {e["earnings_date"] for e in events}` și `cutoff = _now().date() - timedelta(days=45)`, apoi șterge din `existing` rândurile ale căror date **nu mai apar în `seen`**, sunt **neraportate** (`row.eps_reported is None`) și au `row.earnings_date >= cutoff` (`db.delete(row)` înainte de `db.flush()`). Astfel, niciun trimestru istoric deja raportat (`row.eps_reported is not None`) nu este șters vreodată, iar orice estimare mutată sau înlocuită de o raportare mai devreme dispare din `/alerts`, `/watchlist` (`next_earnings`) și `/calendar`.
+  2. Adaugă teste pentru: (a) dată estimată mutată de Yahoo (ex. `azi + 4z` → `azi + 18z`: vechea dată dispare, `0` alerte `upcoming` false); (b) raportare venită cu 2 zile mai devreme decât estimarea (`QA-3.62` din `QA_REPORT.md` §4: apare doar `Earnings reported`, nu și `Earnings expected`, iar `next_earnings` nu mai arată estimarea veche); (c) răspuns Yahoo gol (`[]`) sau excepție → rândurile existente rămân intacte, iar rândurile istorice cu `eps_reported is not None` nu sunt șterse niciodată.
+
+#### Task 3.6.2 — Repararea Regresiilor `QA-3.58` & `QA-3.59` în `watch_text.py`
+- **Fișiere vizate:** `app/services/analysis/watch_text.py`, `tests/test_watch.py`.
+- **Design tehnic obligatoriu:**
+  1. **`QA-3.58` (`"from 72%, a change of >2%"`, `"vs. 71%, a gap of below 2%"`, `"from 72%, a swing of >2%"`, `"from 2x, a change of >0.5x"` → `unknown`):** în `watch_text.py`, după un punct de plecare (`after_base`), prezența lui `of` / `de` imediat înaintea comparatorului/operatorului (`<`, `>`, `below`, `above`, `sub`, `peste`, etc.) marchează mărimea unei diferențe, nu un nivel țintă → `UNCLEAR` (`None` / `"unknown"`), păstrând intacte nivelurile legitime (`"from 72% to below 70%"`, `"from 72%, below 70%"`).
+  2. **`QA-3.59` (`"plus or minus 5%"`, `"plus/minus"`, `"plus-minus"`, `"+/-"`, `"±"` → `unknown`):** în `watch_text.py`, orice prag care conține un indicator bilateral de bandă (`±`, `\+/-`, `-/+`, `\bplus\s*(?:or|sau|/|-|\s)\s*minus\b`) întoarce `None` (`"unknown"`), astfel încât `_SIGN_RE` să nu mai transforme `"plus or minus 5%"` în `"-5%"` (păstrând funcțional `"minus 5%"` simplu fără `"plus"` în față!).
+
+#### Task 3.6.3 — Suprimarea Afirmației `"no purchases"` Când Există Depuneri Form 4 Necitite (`QA-3.63`)
+- **Fișiere vizate:** `app/services/insider_scoring.py`, `app/services/alert_detectors.py`, `tests/test_alerts.py`, `tests/test_insider_scoring.py`.
+- **Design tehnic obligatoriu:**
+  1. În `insider_scoring._read_cached_view(symbol, now)`: calculează numărul de formulare Form 4 din fereastra recentă de 90 de zile (`RECENT_DAYS`, `str(f.get("filed") or "") >= (now.date() - timedelta(days=RECENT_DAYS)).isoformat()`) care sunt listate în `filings`, dar lipsesc încă din cache-ul `form4` de pe disc (`unread_recent`), și include `"unread_recent": unread_recent` în dicționarul returnat.
+  2. În `alert_detectors.insider_events` / `_sales`: determină `unread = view.get("unread_recent")` (cu fallback la `max(0, int(listed) - int(read))` când `unread_recent is None` dar `filings` și `filings_read` sunt prezente în `view`, ca în blocul de reproducere `QA-3.63`). Când `unread > 0`, `_sales` întoarce **`[]`** (nu emite alerte de vânzări care afirmă `"no purchases"` până când formularele lipsă nu sunt descărcate, păstrând însă active alertele pozitive `_purchases` deja dovedite!).
+  3. Adaugă teste pentru blocul `QA-3.63` (o depunere listată și necitită în ultimele 90 de zile → `0` alerte de vânzări; după ce depunerea este citită și nu e cumpărare → alerta apare; o depunere necitită mai veche de 90 de zile, ex. ziua 105 din fereastra de 120z `READ_DAYS`, **nu** blochează alerta pe ultimele 90 de zile; o cumpărare în grup deja citită în `_purchases` rămâne activă).
+
+---
+
+### 3.15 Criterii de Acceptare (`AC`) pentru Sub-ciclul 3.6
+
+- **`AC-3.6.1` (`QA-3.62` închis):** Blocul `QA-3.62` din `QA_REPORT.md` §4 afișează doar `"Earnings reported on ..."` (fără `"Earnings expected"` pe estimarea veche) și `next_earnings` este `None` (sau următorul trimestru real), iar trimestre raportate anterior și răspunsuri Yahoo goale nu pierd niciodată date.
+- **`AC-3.6.2` (`QA-3.58` + `QA-3.59` închise):** Toate cazurile `3.58` și `3.59` din `QA_REPORT.md` §4 întorc `unknown` (inclusiv `+/-5%` și `±5%`), `"minus 5%"` simplu își păstrează semnul, iar cele 67 de praguri reale din cele 28 de analize salvate rămân fără regresii.
+- **`AC-3.6.3` (`QA-3.63` închis):** Blocul `QA-3.63` din `QA_REPORT.md` §4 produce `[]` cât timp există depuneri Form 4 recente necitite, fără a bloca `_purchases` sau cazurile cu depuneri necitite mai vechi de 90 de zile.
+- **`AC-3.6.4` (Invarianți Globali & Ștafetă către QA `Gemini 4 Neon`):** `python -m pytest -q` într-un singur proces trece 100% cu **`0` warnings** și **`0` rețea**; **toate** fișierele `.py` din `app/` (inclusiv `finance_provider.py`!) au **`< 400` de linii**; `data/app.db*` are exact aceleași SHA-256 (`FCB34D43...`); commit curat & `git push origin cycle-3-thesis-alerts` (fără merge în `main`!), completarea `docs/workflow/DEV_REPORT.md` și **emiterea la final de către DEV a promptului gata de lipit pentru QA (`Gemini 4 Neon`, sesiune nouă)**.
